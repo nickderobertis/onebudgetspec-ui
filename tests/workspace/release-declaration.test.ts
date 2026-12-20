@@ -14,10 +14,35 @@ interface Target {
   manifest: string;
 }
 
-const toml = <T>(path: string): T => Bun.TOML.parse(readFileSync(join(root, path), "utf8")) as T;
-const declaration = toml<{ schema_version: number; probe: string; target: Target[] }>(
-  "release-targets.toml",
-);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A TOML file's root table; what each test then reads from it, it checks with `expect`. */
+function toml(path: string): Record<string, unknown> {
+  const parsed: unknown = Bun.TOML.parse(readFileSync(join(root, path), "utf8"));
+  if (!isRecord(parsed)) throw new Error(`${path}: not a TOML table; restore the file`);
+  return parsed;
+}
+
+/** `value` at `keys` below `table`, or undefined where a key is missing or not a table. */
+function at(table: unknown, ...keys: string[]): unknown {
+  return keys.reduce<unknown>((value, key) => (isRecord(value) ? value[key] : undefined), table);
+}
+
+function readDeclaration(): { schema_version: unknown; probe: string; target: Target[] } {
+  const path = "release-targets.toml";
+  const { schema_version, probe, target } = toml(path);
+  if (typeof probe !== "string") throw new Error(`${path}: probe is not a script path`);
+  const fields = ["id", "name", "published_by", "manifest"] as const;
+  const isTarget = (entry: unknown): entry is Target =>
+    isRecord(entry) && fields.every((field) => typeof entry[field] === "string");
+  if (!Array.isArray(target) || !target.every(isTarget)) {
+    throw new Error(`${path}: each [[target]] needs string ${fields.join(", ")}`);
+  }
+  return { schema_version, probe, target };
+}
+
+const declaration = readDeclaration();
 const release = readWorkflow("release.yml");
 const runs = (job: string) =>
   (release.jobs[job]?.steps ?? []).map((step) => step.run ?? "").join("\n");
@@ -32,18 +57,16 @@ test("three targets, in publication order: the wheels, then npm, then the crate 
 });
 
 test("each target's id is the name its manifest publishes under, at the one lockstep version", () => {
-  const workspace = toml<{ workspace: { package: { version: string } } }>("Cargo.toml").workspace
-    .package.version;
-  expect(
-    toml<{ project: unknown }>("crates/onebudgetspec-ui/pyproject.toml").project,
-  ).toMatchObject({
+  const workspace = at(toml("Cargo.toml"), "workspace", "package", "version");
+  expect(workspace).toBeString();
+  expect(toml("crates/onebudgetspec-ui/pyproject.toml").project).toMatchObject({
     name: "onebudgetspec-ui-cli",
     dynamic: ["version"],
   });
   const npm = JSON.parse(readFileSync(join(root, "packages/ui/package.json"), "utf8"));
   expect(npm).toMatchObject({ name: "@onebudgetspec/ui", version: workspace });
   expect(npm.private).toBeUndefined();
-  expect(toml<{ package: unknown }>("crates/onebudgetspec-ui/Cargo.toml").package).toMatchObject({
+  expect(toml("crates/onebudgetspec-ui/Cargo.toml").package).toMatchObject({
     name: "onebudgetspec-ui",
     version: { workspace: true },
   });

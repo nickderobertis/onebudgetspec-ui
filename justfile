@@ -61,7 +61,6 @@ check tier="affected": && (test-e2e tier) (budgets tier)
 gate:
     @bash scripts/gate-time.sh just gate-body
 
-# What `just gate` times.
 gate-body: check supply-chain
 
 # The supply-chain checks the CI `lint` job runs once, platform-independent: dependency
@@ -85,9 +84,8 @@ ci-test:
 # restores it. Each Rust project owns how, declaring `test-compile` as its `test` command compiling
 # without running, under coverage instrumentation on Linux (references/languages/rust.md). A replayed task compiles nothing, so this never
 # reads an Nx cache, and with no project declaring the target it refuses rather than warm nothing.
-# Delete it in a repository with no Rust.
 ci-warm:
-    @bunx nx show projects --with-target test-compile | grep -q . || { echo "ci-warm: no project declares a test-compile target; add one beside each Rust project's test target (references/languages/rust.md)" >&2; exit 1; }
+    @projects="$(bunx nx show projects --with-target test-compile)" || { echo "ci-warm: nx could not list the projects; run 'bunx nx show projects' to see why" >&2; exit 1; }; [ -n "$projects" ] || { echo "ci-warm: no project declares a test-compile target; add one beside each Rust project's test target (references/languages/rust.md)" >&2; exit 1; }
     bunx nx run-many --skip-nx-cache -t build test-compile coverage-build
 
 # One phase of one release job (references/releasing.md): `just release <job> <phase>
@@ -114,8 +112,6 @@ test:
 # `e2e` target and depending only on what it tests, so the affected tier reaches
 # it exactly when a change can (references/project-graph.md). Cover the primary
 # happy path AND at least one meaningful failure/recovery path — not a smoke test.
-# If e2e genuinely does not apply (e.g. a pure library), delete this recipe, drop
-# it from `check`'s dependencies, and document why in AGENTS.md.
 test-e2e tier="affected":
     {{ if tier == "all" { "bunx nx run-many" } else if tier == "affected" { "bunx nx affected --base=" + base } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }} -t e2e
 

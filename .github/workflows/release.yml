@@ -258,7 +258,6 @@ jobs:
         run: just release publish publish --tag "$TAG"
       - name: Confirm the registries resolve the platform-independent artifacts
         run: just release publish verify --tag "$TAG"
-      # The release tail: onevcs and onebudgetspec at the versions .github/ci-tool-versions pins.
       - name: Install onevcs and onebudgetspec for the release tail
         shell: bash
         env:

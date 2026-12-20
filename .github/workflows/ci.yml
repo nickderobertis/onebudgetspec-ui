@@ -33,15 +33,15 @@ env:
 
 jobs:
   # Everything platform-independent, once: the pull-request title, the suppressions comment,
-  # format/lint/type checks over the affected projects, the supply chain, the judged lint
-  # (llmlint) and the visual docs.
+  # format/lint/type checks over the affected projects, the supply chain and the judged lint
+  # (llmlint).
   lint:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: write # the suppressions and visual docs comments; read the PR title
+      pull-requests: write # the suppressions comment; read the PR title
     steps:
       # The merge base, llmlint's diff and notignored's scan all need the full history.
       - uses: actions/checkout@v4
