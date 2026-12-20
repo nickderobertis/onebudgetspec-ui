@@ -4,7 +4,7 @@
   "projectType": "application",
   "sourceRoot": "tests/release",
   "tags": ["scope:release", "type:e2e"],
-  "implicitDependencies": ["onebudgetspec-ui", "ui", "onebudgetspec-ui-coverage"],
+  "implicitDependencies": ["onebudgetspec-ui", "ui", "onebudgetspec-ui-root"],
   "targets": {
     "e2e": {
       "command": "bun test --timeout 600000",

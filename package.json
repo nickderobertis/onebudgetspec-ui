@@ -6,7 +6,8 @@
   "packageManager": "bun@1.4.4",
   "workspaces": [
     "packages/*",
-    "apps/*"
+    "apps/*",
+    "tests/*"
   ],
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

@@ -56,6 +56,14 @@
         "react-dom": ">=18.3.0 <20",
       },
     },
+    "tests/release": {
+      "name": "@onebudgetspec/release-e2e",
+      "version": "0.0.0",
+    },
+    "tests/workspace": {
+      "name": "@onebudgetspec/workspace",
+      "version": "0.0.0",
+    },
   },
   "overrides": {
     "adm-zip": "0.6.1",
@@ -139,9 +147,13 @@
 
     "@onebudgetspec/explorer-e2e": ["@onebudgetspec/explorer-e2e@workspace:apps/explorer-e2e"],
 
+    "@onebudgetspec/release-e2e": ["@onebudgetspec/release-e2e@workspace:tests/release"],
+
     "@onebudgetspec/sdk": ["@onebudgetspec/sdk@0.2.0", "", { "optionalDependencies": { "@onebudgetspec/cli": "0.2.0" } }, "sha512-6NaQfuN7v2zo/5z+0P2HofyICzBmuoAA22dVZqzKOjfnbcue6dWQRDkcmjxlfzntbuFZaZ9reTqKoAkhUDuEcg=="],
 
     "@onebudgetspec/ui": ["@onebudgetspec/ui@workspace:packages/ui"],
+
+    "@onebudgetspec/workspace": ["@onebudgetspec/workspace@workspace:tests/workspace"],
 
     "@oxc-project/types": ["@oxc-project/types@0.163.0", "", {}, "sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w=="],
 

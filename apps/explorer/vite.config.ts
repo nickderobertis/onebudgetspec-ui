@@ -1,7 +1,31 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { createLogger, defineConfig } from "vite";
+
+// The gate has no warnings-only mode: a warning Vite or its bundler prints fails the build.
+const logger = createLogger();
+const warned: string[] = [];
+const warn = logger.warn.bind(logger);
+logger.warn = (message, options) => {
+  warned.push(message);
+  warn(message, options);
+};
+logger.warnOnce = logger.warn;
 
 export default defineConfig({
-  plugins: [react()],
+  customLogger: logger,
+  plugins: [
+    react(),
+    {
+      name: "fail-on-warnings",
+      apply: "build",
+      closeBundle() {
+        if (warned.length > 0) {
+          throw new Error(
+            `the build printed ${warned.length} warning(s), shown above; fix each, then rebuild`,
+          );
+        }
+      },
+    },
+  ],
   build: { outDir: "dist", emptyOutDir: true },
 });
