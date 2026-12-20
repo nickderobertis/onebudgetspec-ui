@@ -47,26 +47,15 @@ follow-ups (see "After the main task").
 
 ## Stack and composition
 
-Built with the create-repo skill (dero-skills v1.63.0). Its composer takes one shape per
-run, so the plan was composed three times — `--shape library`, `--shape cli` and
-`--shape react`, each with `--language rust --language typescript --releasing` — and the
-references below are their union; the CI/CD shape is `compose_repo_plan.py --ci-cd . --language rust --name onebudgetspec-ui`.
+Composed by the create-repo skill; the composer runs and full reference list are in
+[docs/composition.md](docs/composition.md).
 
 - **Product shape:** library (`@onebudgetspec/ui`, and the crate's library), cli (the
   `onebudgetspec-ui` binary) and react (the explorer app, which pulls in web-app).
 - **Language(s):** rust, typescript; bash only in the skill's copied scripts.
-- **References composed:** base.md, project-graph.md, shapes/library.md, shapes/cli.md, shapes/web-app.md, shapes/react.md, languages/rust.md, languages/typescript.md, intersections/rust-cli.md, ci.md, llmlint.md, releasing.md, tools/onebudgetspec.md
-- **Projects in the graph:** `onebudgetspec-ui` (the crate), `onebudgetspec-ui-e2e` (its
-  CLI journeys against the built binary, an unpublished crate so a change elsewhere never
-  reruns them), `ui` (the npm package), `explorer` (depends on `ui`), `explorer-e2e`
-  (Playwright against `explorer`'s production build, a project of its own so only a change
-  that reaches the app starts a browser), `release-e2e` (`tests/release`: the install and
-  staged-release journeys, depending on the crate, `ui` and the root scripts),
-  `workspace` (`tests/workspace`: the workflow contract, release declaration and graph
-  tests), the root `onebudgetspec-ui-coverage` (the merged Rust coverage floor) and the
-  composer's `report-job`. `tests/workspace/workspace-graph.test.ts` holds the edges, and
-  every project's `lint` runs `scripts/check-boundaries.mjs`, which holds its `type:` tag's
-  allowed dependencies and its `src/features/` import direction.
+- **Graph:** a change selects only the projects that depend on it, so each e2e suite is a
+  project of its own; `tests/workspace/workspace-graph.test.ts` holds the edges and
+  `scripts/check-boundaries.mjs` each `type:` tag's allowed dependencies.
 - **Excluded, and why:** asdf/direnv — `rust-toolchain.toml`, `package.json`'s
   `packageManager` and `.github/ci-tool-versions` already pin the toolchain. The skill's
   `--visual-docs` lane — nothing here needs a screenshot gallery yet. An npm launcher for
@@ -75,24 +64,11 @@ references below are their union; the CI/CD shape is `compose_repo_plan.py --ci-
 
 ## Command surface
 
-Use the `just` recipes; do not hand-roll equivalent commands. Each one
-delegates to the Nx project graph (`nx affected` / `nx run-many`) rather than
-looping over projects, and each project declares what its own targets do.
-
-- `just bootstrap` — set up from a clean clone: bun and cargo dependencies, the pinned
-  Python tools (`.tools/python`, from `scripts/python-tools.txt`) and Playwright's Chromium.
-- `just check` — full quality gate (format, lint, type check, tests incl. e2e, the Rust
-  coverage floor on Linux, budgets), run as the **affected tier** keyed off an explicitly
-  derived merge base. `just check all` is the **broader tier**, a full sweep.
-- `just test` / `just lint` / `just format` / `just test-e2e` — individual gate steps.
-- `just upgrade` — upgrade dependencies, then re-run the gate as a full sweep.
-- `just release <job> <phase> --tag vX.Y.Z` — one phase of one job of
-  `.github/workflows/release.yml` (`scripts/release.mjs` documents them).
-- `just lint-llm` / `just lint-llm-diff` / `just lint-llm-validate` — the LLM-judge tier
-  (llmlint, config in `llmlint.yml`), separate from `check`; `lint-llm-diff` is the
-  blocking, diff-scoped judge the CI `lint` job runs. `just setup-llmlint` installs it at
-  the `.github/ci-tool-versions` pin into `.tools/llmlint/`; `just session-setup` is what
-  the `SessionStart` hook runs.
+Use the `just` recipes (`just --list`); do not hand-roll equivalent commands. Each one
+delegates to the Nx project graph rather than looping over projects. `just check` is the
+affected tier, keyed off an explicitly derived merge base; `just check all` is the broader
+tier. The llmlint judge runs outside `check`; `just lint-llm-diff` is the blocking judge the
+CI `lint` job runs.
 
 ## Commits, releases, and merging
 
@@ -100,29 +76,17 @@ looping over projects, and each project declares what its own targets do.
   disabled, so one PR is one squash commit whose subject is the PR title and whose body is
   the PR description. Queue a PR with `gh pr merge --auto --squash`; merged head branches
   are deleted. Admins may bypass in a break-glass.
-- **Exactly five checks are required:** `lint` (which runs the llmlint judge),
-  `test-linux`, `test-windows`, `test-macos` and `budgets`, not required to be up to date
-  with `main` — recorded in `.github/governance.json` and held to `ci.yml`'s jobs by
-  `tests/workspace/workflow-contract.test.ts`. A renamed or added CI job changes both.
+- **The required checks are `.github/governance.json`'s,** held to `ci.yml`'s pull-request
+  jobs by the workflow contract test: a renamed or added CI job changes both.
 - **The broader gate tier runs at release-prep**, on the release PR: release-plz is a
   release-PR driver, so merge-to-main stays on the affected tier and the tag re-gates
   nothing.
 - **PRs follow the template.** `.github/pull_request_template.md`: a terse **What** and
   **Why**, which become the squash commit body.
-- **Releases.** Conventional Commits drive release-plz.yml: `scripts/release-select.mjs`
-  picks one lockstep version for every published manifest and opens the release PR, which
-  auto-merges once green; merging it tags `vX.Y.Z` and cuts the GitHub Release, which runs
-  release.yml. Pre-1.0 bump policy: `feat` → minor, `feat!`/`BREAKING CHANGE` → minor,
-  `fix`/`perf`/`refactor`/`build` → patch, other types release nothing. Nobody hand-edits a
-  version, hand-tags or hand-dispatches a publish.
-- **One version, three artifacts, crate last.** `release-targets.toml` declares
-  `pypi:onebudgetspec-ui-cli` (each platform build job's wheel), `npm:@onebudgetspec/ui`
-  and `crate:onebudgetspec-ui`; the `publish` job runs once every wheel is on PyPI,
-  checks the staged npm package, wheel and crate carry one version, and publishes npm
-  then the crate, so a crate at a version means the other two exist.
-- **v0.0.0 is a placeholder.** Every manifest starts at 0.0.0; release-plz tags v0.0.0 on
-  the first push to `main`, and every release phase for it exits 0 having published
-  nothing. The first `feat` after it proposes 0.1.0, the first real release.
+- **Releases.** Conventional Commits drive `release-plz.yml` and `scripts/release-select.mjs`,
+  which pick one lockstep version for every target in `release-targets.toml`. Nobody
+  hand-edits a version, hand-tags or hand-dispatches a publish. The crate publishes last, so
+  a crate at a version means the other artifacts exist.
 
 ## Invariants (non-negotiable)
 
@@ -190,9 +154,8 @@ work. Realism and coverage are a rule, not a preference (see Invariants).
   `[workspace.package]`, whose `version` is the lockstep version.
 - TypeScript: one bun workspace and `bun.lock`; siblings depend on each other with
   `workspace:*`. Biome formats and lints; `tsc` type-checks each project.
-- Rust coverage is merged across units and held at 96 on the LCOV basis; each TypeScript
-  project with tests holds 95% lines in its own `bunfig.toml`.
-- Release journeys stage in a scratch copy of the checkout (`tests/release/AGENTS.md`).
+- Rust coverage is merged across units into one floor; each TypeScript project with tests
+  holds its own in its `bunfig.toml`.
 
 ## After the main task: refine and hand off
 
@@ -209,17 +172,8 @@ Skip busywork. If nothing is materially helpful, say so and stop.
 
 ## Budget reports
 
-Approved budget thresholds alone decide failures: the required `budgets` check goes
-red only on an ordinary budget verdict, and the budget stays the requirement. CI
-artifacts retain the base branch's recent measurements for informational comparison,
-and each report states their provenance, retention and coverage. A stored measurement
-is never a line to hold.
-
-A row shows the figure its project's `budgets` target saved in `test-linux`, or a figure
-this job measured. A budget labelled `not-measured-on-pr` has no row and one line counts it:
-a pull request cannot measure it or move its figure, and its check elsewhere is unchanged. A
-base push takes the merged pull request's figures, so a pull request's value and its baseline
-are one measurement.
+Approved budget thresholds alone decide failures; a stored measurement in a report is for
+comparison and never a line to hold.
 
 1. When a performance problem appears that a failing budget check does not already identify (for example a CI timeout), read the PR report first through `onevcs change comments` or the host PR view. If the failing check already identifies it, skip the duplicate read. Read earlier PR comments and job results when several changes may contribute.
 2. Never time base versus branch on a shared host. Profile to investigate, and use CI comparisons through the repository's existing publication path.
