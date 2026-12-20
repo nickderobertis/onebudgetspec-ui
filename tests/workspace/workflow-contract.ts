@@ -20,10 +20,12 @@ export interface Step {
   run?: string;
   uses?: string;
   with?: Record<string, string>;
+  env?: Record<string, string>;
 }
 
 export interface Job {
   if?: string;
+  needs?: string[];
   steps?: Step[];
 }
 
@@ -32,12 +34,90 @@ export interface Workflow {
   jobs: Record<string, Job>;
 }
 
+/** A parsed file that is not the shape these tests read, named with where to look. */
+function malformed(path: string, what: string): Error {
+  return new Error(`${path}: ${what}; fix the file so it parses to the shape GitHub reads`);
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/** A mapping of names to scalar values, as `with:` and `env:` hold, read as strings. */
+function stringMap(path: string, where: string, value: unknown): Record<string, string> {
+  if (!isRecord(value)) throw malformed(path, `${where} is not a mapping`);
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => {
+      if (!["string", "number", "boolean"].includes(typeof item)) {
+        throw malformed(path, `${where}.${key} is not a scalar`);
+      }
+      return [key, String(item)];
+    }),
+  );
+}
+
+function parseStep(path: string, where: string, value: unknown): Step {
+  if (!isRecord(value)) throw malformed(path, `${where} is not a mapping`);
+  const step: Step = {};
+  for (const key of ["run", "uses"] as const) {
+    if (value[key] === undefined) continue;
+    if (typeof value[key] !== "string") throw malformed(path, `${where}.${key} is not a string`);
+    step[key] = value[key];
+  }
+  if (value.with !== undefined) step.with = stringMap(path, `${where}.with`, value.with);
+  if (value.env !== undefined) step.env = stringMap(path, `${where}.env`, value.env);
+  return step;
+}
+
+function parseJob(path: string, name: string, value: unknown): Job {
+  const where = `jobs.${name}`;
+  if (!isRecord(value)) throw malformed(path, `${where} is not a mapping`);
+  const job: Job = {};
+  if (value.if !== undefined) {
+    if (typeof value.if !== "string") throw malformed(path, `${where}.if is not a string`);
+    job.if = value.if;
+  }
+  if (value.needs !== undefined) {
+    const needs = typeof value.needs === "string" ? [value.needs] : value.needs;
+    if (!isStringArray(needs)) throw malformed(path, `${where}.needs is not a job name or list`);
+    job.needs = needs;
+  }
+  if (value.steps !== undefined) {
+    if (!Array.isArray(value.steps)) throw malformed(path, `${where}.steps is not a list`);
+    job.steps = value.steps.map((step, at) => parseStep(path, `${where}.steps[${at}]`, step));
+  }
+  return job;
+}
+
 export function readGovernance(): Governance {
-  return JSON.parse(readFileSync(join(root, ".github/governance.json"), "utf8"));
+  const path = ".github/governance.json";
+  const parsed: unknown = JSON.parse(readFileSync(join(root, path), "utf8"));
+  if (!isRecord(parsed)) throw malformed(path, "the document is not an object");
+  const { required_checks, strict } = parsed;
+  if (!isStringArray(required_checks)) {
+    throw malformed(path, "required_checks is not a list of check names");
+  }
+  if (typeof strict !== "boolean") throw malformed(path, "strict is not a boolean");
+  return { required_checks, strict };
 }
 
 export function readWorkflow(name = "ci.yml"): Workflow {
-  return Bun.YAML.parse(readFileSync(join(root, ".github/workflows", name), "utf8")) as Workflow;
+  const path = `.github/workflows/${name}`;
+  return parseWorkflow(path, readFileSync(join(root, path), "utf8"));
+}
+
+/** `text`, a workflow read from `path`, checked to be the shape these tests read. */
+export function parseWorkflow(path: string, text: string): Workflow {
+  const parsed: unknown = Bun.YAML.parse(text);
+  if (!isRecord(parsed)) throw malformed(path, "the document is not a mapping");
+  if (!isRecord(parsed.on)) throw malformed(path, "on is not a mapping of events");
+  if (!isRecord(parsed.jobs)) throw malformed(path, "jobs is not a mapping");
+  const jobs = Object.fromEntries(
+    Object.entries(parsed.jobs).map(([job, value]) => [job, parseJob(path, job, value)]),
+  );
+  return { on: parsed.on, jobs };
 }
 
 /** A job reports on a pull request unless its `if` names an event other than one. */

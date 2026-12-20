@@ -74,8 +74,6 @@ jobs:
       - name: Publish the Linux artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
         run: just release build-linux publish --tag "$TAG"
       - name: Install and run the Linux artifacts from the registries
@@ -120,8 +118,6 @@ jobs:
       - name: Publish the Linux arm64 artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
         run: just release build-linux-arm64 publish --tag "$TAG"
       - name: Install and run the Linux arm64 artifacts from the registries
@@ -166,8 +162,6 @@ jobs:
       - name: Publish the macOS artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
         run: just release build-macos publish --tag "$TAG"
       - name: Install and run the macOS artifacts from the registries
@@ -212,8 +206,6 @@ jobs:
       - name: Publish the Windows artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
           PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
         run: just release build-windows publish --tag "$TAG"
       - name: Install and run the Windows artifacts from the registries

@@ -60,16 +60,15 @@ test("each build job publishes its own platform's wheel", () => {
     expect(pypi?.published_by).toContain(job);
     expect(runs(job)).toContain(`just release ${job} publish --tag "$TAG"`);
     const publish = release.jobs[job]?.steps?.find((step) => step.run?.includes(`${job} publish`));
-    expect((publish as { env?: Record<string, string> })?.env?.PYPI_TOKEN).toBe(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: the literal GitHub Actions expression the workflow step must carry.
-      "${{ secrets.PYPI_TOKEN }}",
-    );
+    expect(publish?.env?.PYPI_TOKEN).toMatch(/^\$\{\{ secrets\.PYPI_TOKEN \}\}$/);
+    // A wheel publisher holds no credential for the registries the publish job owns.
+    expect(Object.keys(publish?.env ?? {})).not.toContain("NODE_AUTH_TOKEN");
+    expect(Object.keys(publish?.env ?? {})).not.toContain("CARGO_REGISTRY_TOKEN");
   }
 });
 
 test("the publish job runs only after every wheel, and publishes npm before the crate", () => {
-  const publish = release.jobs.publish as { needs?: string[] };
-  expect([...(publish.needs ?? [])].sort()).toEqual(Object.keys(BUILD_JOBS).sort());
+  expect([...(release.jobs.publish?.needs ?? [])].sort()).toEqual(Object.keys(BUILD_JOBS).sort());
   const steps = runs("publish");
   const order = ["publish available", "publish build", "publish publish", "publish verify"].map(
     (phase) => steps.indexOf(`just release ${phase}`),
@@ -83,8 +82,6 @@ test("the publish job runs only after every wheel, and publishes npm before the 
     );
   }
 });
-
-// ---- the probe, against a local registry double for each of the three registries -------
 
 let respond: (path: string) => Response = () => new Response("", { status: 404 });
 let registry: ReturnType<typeof Bun.serve>;

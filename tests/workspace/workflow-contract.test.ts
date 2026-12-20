@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   contractProblems,
   type Governance,
+  parseWorkflow,
   REQUIRED,
   readGovernance,
   readWorkflow,
@@ -74,4 +75,13 @@ test("a required job that only runs on push does not count as reporting", () => 
   expect(contractProblems(governance(REQUIRED), pushOnly)).toEqual([
     "governance requires 'lint', which no pull-request job of the workflow reports",
   ]);
+});
+
+test("a workflow that is not the shape GitHub reads fails, naming the field", () => {
+  expect(() => parseWorkflow("ci.yml", "on: [push]\njobs: {}\n")).toThrow(
+    "ci.yml: on is not a mapping of events",
+  );
+  expect(() =>
+    parseWorkflow("ci.yml", "on: {push: {}}\njobs:\n  lint:\n    steps:\n      - run: [1]\n"),
+  ).toThrow("ci.yml: jobs.lint.steps[0].run is not a string");
 });
