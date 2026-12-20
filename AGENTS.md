@@ -19,9 +19,10 @@ keep this file for constraints, tradeoffs, and judgment.
 
 ## What this repo is
 
-<One or two sentences: the artifact this repo produces — Python package /
-service / CLI, TS/Next.js app, Rust CLI, Bash/asdf plugin, skills repo, etc. —
-and who consumes it.>
+Budget history and trends for onebudgetspec: the `onebudgetspec-ui` crate and binary
+(`crates/onebudgetspec-ui`, also shipped as the `onebudgetspec-ui-cli` wheels), the
+`@onebudgetspec/ui` React library others embed (`packages/ui`), the standalone browser app the
+binary will serve (`apps/explorer`), and that app's browser journeys (`apps/explorer-e2e`).
 
 ## Two standing goals on every task
 
@@ -46,25 +47,29 @@ follow-ups (see "After the main task").
 
 ## Stack and composition
 
-How this repo was built up from the create-repo reference pieces. Record the
-decision so the next maintainer can see why the tooling is what it is — and so
-the choice was made deliberately rather than skipped.
+Built with the create-repo skill (dero-skills v1.63.0). Its composer takes one shape per
+run, so the plan was composed three times — `--shape library`, `--shape cli` and
+`--shape react`, each with `--language rust --language typescript --releasing` — and the
+references below are their union; the CI/CD shape is `compose_repo_plan.py --ci-cd . --language rust --name onebudgetspec-ui`.
 
-- **Product shape:** <cli / web-app / nextjs / library / skills-repo /
-  asdf-plugin / ...>
-- **Language(s):** <python / typescript / rust / bash / ...>
-- **References composed:** <the plan composer prints this line — e.g. `base.md,
-  project-graph.md, shapes/cli.md, languages/python.md, ci.md, llmlint.md`.
-  `base.md`, `project-graph.md`, `ci.md`, and `llmlint.md` are in every
-  composition; the shape, language(s), and intersections are this repo's.>
-- **Projects in the graph:** <the units the repo is split into and why — each
-  deliverable, plus the test tiers and the expensive/external-service suites that
-  are projects of their own so an unrelated change cannot reach them. Every repo
-  here is a monorepo with an Nx project graph, even with one deliverable.>
-- **Excluded, and why:** <optional tooling/layout that did not fit — asdf,
-  direnv, `src` layout, a release pipeline — each with a one-line rationale.
-  The non-negotiable invariants (strict gate, e2e of real journeys, CI that
-  proves the artifact, the project graph) are never excluded.>
+- **Product shape:** library (`@onebudgetspec/ui`, and the crate's library), cli (the
+  `onebudgetspec-ui` binary) and react (the explorer app, which pulls in web-app).
+- **Language(s):** rust, typescript; bash only in the skill's copied scripts.
+- **References composed:** base.md, project-graph.md, shapes/library.md, shapes/cli.md, shapes/web-app.md, shapes/react.md, languages/rust.md, languages/typescript.md, intersections/rust-cli.md, ci.md, llmlint.md, releasing.md, tools/onebudgetspec.md
+- **Projects in the graph:** `onebudgetspec-ui` (the crate; its CLI tests drive the
+  compiled binary), `ui` (the npm package), `explorer` (depends on `ui`), `explorer-e2e`
+  (Playwright against `explorer`'s production build, a project of its own so only a change
+  that reaches the app starts a browser), `release-e2e` (`tests/release`: the install and
+  staged-release journeys, depending on the crate, `ui` and the root scripts),
+  `workspace` (`tests/workspace`: the workflow contract, release declaration and graph
+  tests), the root `onebudgetspec-ui-coverage` (the merged Rust coverage floor) and the
+  composer's `report-job`. `tests/workspace/workspace-graph.test.ts` holds the edges.
+- **Excluded, and why:** asdf/direnv — `rust-toolchain.toml`, `package.json`'s
+  `packageManager` and `.github/ci-tool-versions` already pin the toolchain. The skill's
+  `--visual-docs` lane — nothing here needs a screenshot gallery yet. An npm launcher for
+  the binary and a desktop app — the wheels and the crate are its install surfaces.
+  A separate `<bin>-e2e` crate — the CLI suite is small and its binary is the crate's own,
+  so it stays in `crates/onebudgetspec-ui/tests`. No invariant is excluded.
 
 ## Command surface
 
@@ -72,63 +77,50 @@ Use the `just` recipes; do not hand-roll equivalent commands. Each one
 delegates to the Nx project graph (`nx affected` / `nx run-many`) rather than
 looping over projects, and each project declares what its own targets do.
 
-- `just bootstrap` — set up from a clean clone.
-- `just check` — full quality gate (format, lint, type check, tests incl. e2e),
-  run as the **affected tier**: the projects this change can reach, keyed off an
-  explicitly derived merge base. Must pass before any commit or PR.
-- `just check all` — the **broader tier**: one full sweep over every project. CI
-  runs it at the single lifecycle point recorded below; run it locally when a
-  change (an upgrade, a shared config edit) reaches further than the affected set
-  suggests.
-- `just test` / `just lint` / `just format` — individual gate steps.
-- `just test-e2e` — the e2e tier on its own, for iterating; `just check` runs it
-  last, at the same tier, so e2e is gated on every change.
+- `just bootstrap` — set up from a clean clone: bun and cargo dependencies, the pinned
+  Python tools (`.tools/python`, from `scripts/python-tools.txt`) and Playwright's Chromium.
+- `just check` — full quality gate (format, lint, type check, tests incl. e2e, the Rust
+  coverage floor on Linux, budgets), run as the **affected tier** keyed off an explicitly
+  derived merge base. `just check all` is the **broader tier**, a full sweep.
+- `just test` / `just lint` / `just format` / `just test-e2e` — individual gate steps.
 - `just upgrade` — upgrade dependencies, then re-run the gate as a full sweep.
-- `just lint-llm` / `just lint-llm-diff` / `just lint-llm-validate` — the
-  LLM-judge tier (llmlint), separate from `check` and non-deterministic; config in
-  `llmlint.yml`. `lint-llm` runs on demand locally; `lint-llm-diff` is the
-  blocking, diff-scoped PR check; `lint-llm-validate` is the deterministic,
-  model-free gate (config + ignore directives + version bumps) CI runs first.
-  `just setup-llmlint` installs the llmlint toolchain at the
-  `.github/ci-tool-versions` pin into the gitignored `.tools/llmlint/` (never the
-  shared `~/.local/bin`; recipes run it by path); `just session-setup`
-  provisions the session's dev toolchain (ensures `just`, then runs setup-llmlint)
-  and is what the `SessionStart` hook runs so a fresh web/cloud session is ready.
+- `just release <job> <phase> --tag vX.Y.Z` — one phase of one job of
+  `.github/workflows/release.yml` (`scripts/release.mjs` documents them).
+- `just lint-llm` / `just lint-llm-diff` / `just lint-llm-validate` — the LLM-judge tier
+  (llmlint, config in `llmlint.yml`), separate from `check`; `lint-llm-diff` is the
+  blocking, diff-scoped judge the CI `lint` job runs. `just setup-llmlint` installs it at
+  the `.github/ci-tool-versions` pin into `.tools/llmlint/`; `just session-setup` is what
+  the `SessionStart` hook runs.
 
 ## Commits, releases, and merging
 
-How changes land on the protected default branch. Set these on the GitHub repo
-with `gh` (see the create-repo skill's `references/ci.md`); record the model here
-so it is auditable and re-appliable.
-
-- **Squash-merge only, via PR, with auto-merge.** The default branch is
-  protected: merge commits and rebase-merging are disabled, so one PR is one
-  squash commit whose subject is the PR title. Open a PR and queue it with
-  `gh pr merge --auto --squash`; it merges itself once every required check is
-  green. Merged head branches auto-delete. Admins may bypass in a break-glass.
-- **All gating checks are required.** Branch protection requires every CI status
-  check that gates correctness — including the full-e2e gate job (`just check`),
-  the `llmlint` LLM-judge job (separate from `check`), and any others — plus
-  linear history, conversation resolution, and no force-push / branch-deletion.
-- **The broader gate tier runs at <merge-to-main / release-prep>.** <Which one
-  follows from the release model: a repo that releases on merge sweeps at
-  merge-to-main and re-gates nothing afterwards; a repo that batches releases
-  sweeps at release-prep and leaves merge-to-main on the affected tier. Each
-  commit is gated once per tier. See the skill's `references/ci.md`.>
-- **PRs follow the template.** `.github/pull_request_template.md` asks for a
-  terse **What** (the behavior change) and **Why** (its driver and impact), with
-  an optional **Additional info** section — describe the change and its driver,
-  not a walkthrough of the diff. It also becomes the squash commit body.
-- **Releases (when applicable).** <Describe the release model, or remove this
-  bullet. If the repo publishes, say what drives a release — e.g. Conventional
-  Commits + semantic-release / release-plz on push to the default branch — and
-  where the changelog lives. Releasing is fully automated with no manual deploy
-  step: the only human action is merging a PR; nobody hand-edits a version,
-  hand-tags, or hand-dispatches a publish. Note which shape you chose —
-  push-to-main or a bot release-PR gate; a release PR has auto-merge armed by the
-  release workflow and merges itself, unless this file records the opt-out phrase
-  `references/releasing.md` defines. See the create-repo skill's
-  `references/releasing.md`.>
+- **Squash-merge only, via PR, with auto-merge.** Merge commits and rebase-merging are
+  disabled, so one PR is one squash commit whose subject is the PR title and whose body is
+  the PR description. Queue a PR with `gh pr merge --auto --squash`; merged head branches
+  are deleted. Admins may bypass in a break-glass.
+- **Exactly five checks are required:** `lint` (which runs the llmlint judge),
+  `test-linux`, `test-windows`, `test-macos` and `budgets`, not required to be up to date
+  with `main` — recorded in `.github/governance.json` and held to `ci.yml`'s jobs by
+  `tests/workspace/workflow-contract.test.ts`. A renamed or added CI job changes both.
+- **The broader gate tier runs at release-prep**, on the release PR: release-plz is a
+  release-PR driver, so merge-to-main stays on the affected tier and the tag re-gates
+  nothing.
+- **PRs follow the template.** `.github/pull_request_template.md`: a terse **What** and
+  **Why**, which become the squash commit body.
+- **Releases.** Conventional Commits drive release-plz.yml: `scripts/release-select.mjs`
+  picks one lockstep version for every published manifest and opens the release PR, which
+  auto-merges once green; merging it tags `vX.Y.Z` and cuts the GitHub Release, which runs
+  release.yml. Pre-1.0 bump policy: `feat` → minor, `feat!`/`BREAKING CHANGE` → minor,
+  `fix`/`perf`/`refactor`/`build` → patch, other types release nothing. Nobody hand-edits a
+  version, hand-tags or hand-dispatches a publish.
+- **One version, three artifacts, crate last.** `release-targets.toml` declares
+  `pypi:onebudgetspec-ui-cli` (each platform build job's wheel), `npm:@onebudgetspec/ui`
+  and `crate:onebudgetspec-ui`; the `publish` job runs once every wheel is on PyPI,
+  checks the staged npm package, wheel and crate carry one version, and publishes npm
+  then the crate, so a crate at a version means the other two exist.
+- **v0.0.0 is a placeholder.** Every manifest starts at 0.0.0; release-plz tags v0.0.0 on
+  the first push to `main`, and every release phase for it exits 0 having published
+  nothing. The first `feat` after it proposes 0.1.0, the first real release.
 
 ## Invariants (non-negotiable)
 
@@ -192,8 +184,13 @@ work. Realism and coverage are a rule, not a preference (see Invariants).
 
 ## Conventions
 
-<Project-specific layout, naming, and testing conventions. Add a nested
-`AGENTS.md` (for example, `tests/AGENTS.md`) where a subtree's rules differ.>
+- Rust: one Cargo workspace (root `Cargo.toml`, one `Cargo.lock`); members inherit
+  `[workspace.package]`, whose `version` is the lockstep version.
+- TypeScript: one bun workspace and `bun.lock`; siblings depend on each other with
+  `workspace:*`. Biome formats and lints; `tsc` type-checks each project.
+- Rust coverage is merged across units and held at 96 on the LCOV basis; each TypeScript
+  project with tests holds 95% lines in its own `bunfig.toml`.
+- Release journeys stage in a scratch copy of the checkout (`tests/release/AGENTS.md`).
 
 ## After the main task: refine and hand off
 
