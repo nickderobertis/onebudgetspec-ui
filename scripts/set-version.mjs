@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Moves every published manifest to one version: the Cargo workspace's
 // [workspace.package] version (which the crate and, through maturin, the wheel inherit),
-// packages/ui/package.json, and Cargo.lock. Each release job's build phase runs it with
+// packages/ui/package.json, and Cargo.lock's entries for the workspace's own crates. Each release job's build phase runs it with
 // the tag's version before it packages anything, so what it stages carries the tag.
 //
 // Usage: node scripts/set-version.mjs <X.Y.Z> [--root DIR]
@@ -29,22 +29,27 @@ class Refusal extends Error {
   }
 }
 
+/** Move [workspace.package] version, answering whether it was anything else before. */
 function setWorkspaceVersion(path, version) {
   const lines = readFileSync(path, "utf8").split("\n");
   let table = "";
+  let found = false;
   let moved = false;
   for (const [index, line] of lines.entries()) {
     const header = /^\s*\[([^[\]]+)\]\s*(#.*)?$/.exec(line);
     if (header) table = header[1].trim();
     else if (table === "workspace.package" && /^version\s*=\s*"[^"]*"/.test(line)) {
-      lines[index] = line.replace(/^version\s*=\s*"[^"]*"/, `version = "${version}"`);
-      moved = true;
+      const updated = line.replace(/^version\s*=\s*"[^"]*"/, `version = "${version}"`);
+      moved ||= updated !== line;
+      lines[index] = updated;
+      found = true;
     }
   }
-  if (!moved) {
+  if (!found) {
     throw new Refusal(`${path} has no [workspace.package] version = "..." line to move`);
   }
-  writeFileSync(path, lines.join("\n"));
+  if (moved) writeFileSync(path, lines.join("\n"));
+  return moved;
 }
 
 function setPackageVersion(path, version) {
@@ -59,9 +64,13 @@ export function setVersion(root, version) {
   if (!VERSION_RE.test(version)) {
     throw new Refusal(`'${version}' is not a release version X.Y.Z`, 2);
   }
-  setWorkspaceVersion(join(root, MANIFESTS.cargo), version);
+  const moved = setWorkspaceVersion(join(root, MANIFESTS.cargo), version);
   setPackageVersion(join(root, MANIFESTS.npm), version);
-  const lock = spawnSync("cargo", ["update", "--workspace", "--offline", "--quiet"], {
+  // A release job's checkout is normally at the tag's version already (the release pull
+  // request moved it), and needs no crate index then; a moved version re-resolves only the
+  // workspace's own entries in Cargo.lock.
+  if (!moved) return;
+  const lock = spawnSync("cargo", ["update", "--workspace", "--quiet"], {
     cwd: root,
     encoding: "utf8",
   });
