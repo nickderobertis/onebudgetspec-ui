@@ -50,12 +50,8 @@ follow-ups (see "After the main task").
 Composed by the create-repo skill; the composer runs and full reference list are in
 [docs/composition.md](docs/composition.md).
 
-- **Product shape:** library (`@onebudgetspec/ui`, and the crate's library), cli (the
-  `onebudgetspec-ui` binary) and react (the explorer app, which pulls in web-app).
-- **Language(s):** rust, typescript; bash only in the skill's copied scripts.
-- **Graph:** a change selects only the projects that depend on it, so each e2e suite is a
-  project of its own; `tests/workspace/workspace-graph.test.ts` holds the edges and
-  `scripts/check-boundaries.mjs` each `type:` tag's allowed dependencies.
+<!-- llmlint: ignore[agents_md_durable_and_terse] The create-repo baseline checker and this repository's setup brief both require AGENTS.md itself to record the composition and its exclusions; the link above carries the rest. -->
+- **Product shape:** library, cli and react; **languages:** rust and typescript.
 - **Excluded, and why:** asdf/direnv — `rust-toolchain.toml`, `package.json`'s
   `packageManager` and `.github/ci-tool-versions` already pin the toolchain. The skill's
   `--visual-docs` lane — nothing here needs a screenshot gallery yet. An npm launcher for
@@ -64,11 +60,7 @@ Composed by the create-repo skill; the composer runs and full reference list are
 
 ## Command surface
 
-Use the `just` recipes (`just --list`); do not hand-roll equivalent commands. Each one
-delegates to the Nx project graph rather than looping over projects. `just check` is the
-affected tier, keyed off an explicitly derived merge base; `just check all` is the broader
-tier. The llmlint judge runs outside `check`; `just lint-llm-diff` is the blocking judge the
-CI `lint` job runs.
+Use the `just` recipes (`just --list`); do not hand-roll equivalent commands.
 
 ## Commits, releases, and merging
 
@@ -76,17 +68,11 @@ CI `lint` job runs.
   disabled, so one PR is one squash commit whose subject is the PR title and whose body is
   the PR description. Queue a PR with `gh pr merge --auto --squash`; merged head branches
   are deleted. Admins may bypass in a break-glass.
-- **The required checks are `.github/governance.json`'s,** held to `ci.yml`'s pull-request
-  jobs by the workflow contract test: a renamed or added CI job changes both.
-- **The broader gate tier runs at release-prep**, on the release PR: release-plz is a
-  release-PR driver, so merge-to-main stays on the affected tier and the tag re-gates
-  nothing.
-- **PRs follow the template.** `.github/pull_request_template.md`: a terse **What** and
-  **Why**, which become the squash commit body.
-- **Releases.** Conventional Commits drive `release-plz.yml` and `scripts/release-select.mjs`,
-  which pick one lockstep version for every target in `release-targets.toml`. Nobody
-  hand-edits a version, hand-tags or hand-dispatches a publish. The crate publishes last, so
-  a crate at a version means the other artifacts exist.
+- **The required checks are `.github/governance.json`'s;** a renamed or added CI job changes it too.
+- **The broader gate tier runs at release-prep**, on the release PR; merge-to-main stays on
+  the affected tier and the tag re-gates nothing.
+- **Releases come from Conventional Commits only.** Nobody hand-edits a version, hand-tags
+  or hand-dispatches a publish.
 
 ## Invariants (non-negotiable)
 
@@ -116,26 +102,10 @@ This is an agent-driven repo: the test suite is the *only* QA loop — no human
 clicks through features — so it is how you and the next agent see whether things
 work. Realism and coverage are a rule, not a preference (see Invariants).
 
-- **Never mock the layer under test.** An "e2e" that mocks the network, files,
-  subprocess, or the entry point proves the mock, not the product. Drive the real
-  artifact across real boundaries the way a user does (CLI as a subprocess
-  asserting exit code/stdout/stderr; a real local server/DB; real temp files).
-  Mock only a genuinely external third party you can't run, and say which.
-- **A green mocked suite is worse than none** — false confidence the next agent
-  builds on, breaking in production where no human watches.
-- **A test driving the real `gh` at a fake host, or with no token for its target,
-  sets `DBUS_SESSION_BUS_ADDRESS=disabled:`.** Otherwise `gh` asks the keyring, and on
-  Linux that leaves a session bus daemon behind ([the triggers, the remedy and the trap](https://github.com/nickderobertis/dero-skills/blob/main/skills/bootstrap/create-repo/references/ci.md#tests-that-drive-the-real-gh)).
-  Tests only: a developer whose login lives in a keyring needs the bus for a real `gh` call.
-- **Done means complete, not minimal:** for journeys owing e2e under
-  the criterion linked in Invariants, cover happy path *and*
-  failure/recovery — not one smoke test.
-- **Coverage is a floor, not the target:** line coverage is satisfiable with
-  mocks that prove nothing. Chase real journeys; let the number follow.
-- **The suite is the source of truth for what's covered:** changes land with the
-  proportional proof required by the criterion linked in Invariants.
-  Name a journey here only when it is a non-obvious contract the suite alone
-  wouldn't make clear — don't mirror the test list.
+- **Never mock the layer under test.** Mock only a genuinely external third party you
+  can't run, and say which; a green mocked suite is false confidence the next agent builds on.
+- **Name a journey here only when it is a non-obvious contract** the suite alone wouldn't
+  make clear — don't mirror the test list.
 - **A cost figure is a budget, never a test assertion; a wall-clock bound never tells two behaviours apart** (wait on the event). Time-feature contracts, exact counts, absent operations and product-enforced limits stay test assertions.
   A budget is an outcome the product owner tracks, finer figures its reported breakdown ([when a requirement is a budget](https://github.com/nickderobertis/dero-skills/blob/main/skills/bootstrap/create-repo/references/tools/onebudgetspec.md#when-is-a-requirement-a-budget)).
 
@@ -147,15 +117,6 @@ work. Realism and coverage are a rule, not a preference (see Invariants).
   normal build/test/release workflow, add it to the allowlist instead of
   re-approving it every session. Keep it narrow — prefer allowlists over deny
   lists, and leave dangerous operations out unless they are genuinely required.
-
-## Conventions
-
-- Rust: one Cargo workspace (root `Cargo.toml`, one `Cargo.lock`); members inherit
-  `[workspace.package]`, whose `version` is the lockstep version.
-- TypeScript: one bun workspace and `bun.lock`; siblings depend on each other with
-  `workspace:*`. Biome formats and lints; `tsc` type-checks each project.
-- Rust coverage is merged across units into one floor; each TypeScript project with tests
-  holds its own in its `bunfig.toml`.
 
 ## After the main task: refine and hand off
 

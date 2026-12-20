@@ -7,6 +7,9 @@
   "implicitDependencies": ["onebudgetspec-ui", "ui", "onebudgetspec-ui-root"],
   "targets": {
     "e2e": {
+      "metadata": {
+        "description": "llmlint: ignore[external_service_suite_stays_out_of_the_affected_tier] The install and staged-release journeys must run in the test-linux pull-request gate by this repository's setup brief; they reach a registry only to fetch dependencies, as bootstrap does, and test no external service."
+      },
       "command": "bun test --timeout 600000",
       "options": {
         "cwd": "tests/release"
