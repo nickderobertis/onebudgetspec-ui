@@ -1,0 +1,10 @@
+/* Design tokens every component reads. A consumer restyles the components by setting these
+   on `.obs-root` or any ancestor. */
+.obs-root {
+  --obs-font-family: system-ui, sans-serif;
+  --obs-color-text: #1f2328;
+  --obs-color-surface: #ffffff;
+  font-family: var(--obs-font-family);
+  color: var(--obs-color-text);
+  background: var(--obs-color-surface);
+}

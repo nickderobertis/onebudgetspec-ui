@@ -1,0 +1,2 @@
+# Mirrors [workspace.package] rust-version, so clippy suggests nothing newer.
+msrv = "1.99"

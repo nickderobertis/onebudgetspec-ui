@@ -1,0 +1,66 @@
+{
+  "name": "ui",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "library",
+  "sourceRoot": "packages/ui/src",
+  "tags": ["scope:ui", "type:library"],
+  "targets": {
+    "build": {
+      "command": "bunx tsdown --fail-on-warn",
+      "options": {
+        "cwd": "packages/ui"
+      },
+      "cache": true,
+      "outputs": ["{projectRoot}/dist"],
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    },
+    "test": {
+      "command": "bun test",
+      "options": {
+        "cwd": "packages/ui"
+      },
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ],
+      "outputs": []
+    },
+    "lint": {
+      "command": "bunx biome check --error-on-warnings packages/ui",
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    },
+    "format": {
+      "command": "bunx biome check --write packages/ui"
+    },
+    "typecheck": {
+      "command": "bunx tsc --noEmit -p packages/ui/tsconfig.json",
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    }
+  },
+  "namedInputs": {
+    "testInputs": ["npmTestInputs", "{projectRoot}/**/*"]
+  }
+}

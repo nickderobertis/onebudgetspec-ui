@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// Moves every published manifest to one version: the Cargo workspace's
+// [workspace.package] version (which the crate and, through maturin, the wheel inherit),
+// packages/ui/package.json, and Cargo.lock. Each release job's build phase runs it with
+// the tag's version before it packages anything, so what it stages carries the tag.
+//
+// Usage: node scripts/set-version.mjs <X.Y.Z> [--root DIR]
+//   --root  the checkout to move (default: this one); the staged release journey moves a
+//           scratch copy rather than the checkout it runs in.
+//
+// Silent on success. Exit codes: 0 moved (or already there); 1 a step failed; 2 usage.
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const VERSION_RE = /^\d+\.\d+\.\d+$/;
+
+/** Every manifest one release moves, relative to the checkout's root. */
+export const MANIFESTS = {
+  cargo: "Cargo.toml",
+  npm: "packages/ui/package.json",
+};
+
+class Refusal extends Error {
+  constructor(message, status = 1) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function setWorkspaceVersion(path, version) {
+  const lines = readFileSync(path, "utf8").split("\n");
+  let table = "";
+  let moved = false;
+  for (const [index, line] of lines.entries()) {
+    const header = /^\s*\[([^[\]]+)\]\s*(#.*)?$/.exec(line);
+    if (header) table = header[1].trim();
+    else if (table === "workspace.package" && /^version\s*=\s*"[^"]*"/.test(line)) {
+      lines[index] = line.replace(/^version\s*=\s*"[^"]*"/, `version = "${version}"`);
+      moved = true;
+    }
+  }
+  if (!moved) {
+    throw new Refusal(`${path} has no [workspace.package] version = "..." line to move`);
+  }
+  writeFileSync(path, lines.join("\n"));
+}
+
+function setPackageVersion(path, version) {
+  const text = readFileSync(path, "utf8");
+  const data = JSON.parse(text);
+  data.version = version;
+  writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+/** Move the checkout at `root` to `version`. */
+export function setVersion(root, version) {
+  if (!VERSION_RE.test(version)) {
+    throw new Refusal(`'${version}' is not a release version X.Y.Z`, 2);
+  }
+  setWorkspaceVersion(join(root, MANIFESTS.cargo), version);
+  setPackageVersion(join(root, MANIFESTS.npm), version);
+  const lock = spawnSync("cargo", ["update", "--workspace", "--offline", "--quiet"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (lock.status !== 0) {
+    throw new Refusal(
+      `cargo could not move Cargo.lock to ${version}: ${lock.stderr || lock.error?.message}; run \`cargo update --workspace\` there and fix what it reports`,
+    );
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const at = args.indexOf("--root");
+  const root = at === -1 ? fileURLToPath(new URL("..", import.meta.url)) : args[at + 1];
+  const rest = at === -1 ? args : args.filter((_, index) => index !== at && index !== at + 1);
+  try {
+    if (rest.length !== 1 || !root) {
+      throw new Refusal("usage: set-version.mjs <X.Y.Z> [--root DIR]", 2);
+    }
+    setVersion(resolve(root), rest[0]);
+  } catch (error) {
+    process.stderr.write(`set-version: ${error.message}\n`);
+    process.exit(error instanceof Refusal ? error.status : 1);
+  }
+}

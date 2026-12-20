@@ -1,0 +1,28 @@
+{
+  "name": "release-e2e",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "tests/release",
+  "tags": ["scope:release", "type:e2e"],
+  "implicitDependencies": ["onebudgetspec-ui", "ui", "onebudgetspec-ui-coverage"],
+  "targets": {
+    "e2e": {
+      "command": "bun test --timeout 600000",
+      "options": { "cwd": "tests/release" },
+      "cache": true,
+      "inputs": ["default", "^production", { "runtime": "node -p process.platform" }],
+      "outputs": []
+    },
+    "lint": {
+      "command": "bunx biome check --error-on-warnings tests/release",
+      "cache": true
+    },
+    "format": {
+      "command": "bunx biome check --write tests/release"
+    },
+    "typecheck": {
+      "command": "bunx tsc --noEmit -p tests/release/tsconfig.json",
+      "cache": true
+    }
+  }
+}

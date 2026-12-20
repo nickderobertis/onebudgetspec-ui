@@ -1,0 +1,10 @@
+{
+  "name": "@onebudgetspec/explorer-e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@onebudgetspec/explorer": "workspace:*",
+    "@playwright/test": "1.66.1"
+  }
+}

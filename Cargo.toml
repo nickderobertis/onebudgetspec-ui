@@ -1,0 +1,27 @@
+# The Cargo workspace. Its one member is the crate published to crates.io, the same crate
+# whose binary the `onebudgetspec-ui-cli` wheels carry. `[workspace.package] version` is
+# the lockstep version every published manifest moves to (scripts/release-select.mjs).
+[workspace]
+resolver = "3"
+members = ["crates/onebudgetspec-ui"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/nickderobertis/onebudgetspec-ui"
+homepage = "https://github.com/nickderobertis/onebudgetspec-ui"
+
+[workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
+assert_cmd = "2"
+predicates = "3"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }

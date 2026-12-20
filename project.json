@@ -1,0 +1,21 @@
+{
+  "name": "onebudgetspec-ui-coverage",
+  "root": ".",
+  "implicitDependencies": [
+    "onebudgetspec-ui"
+  ],
+  "targets": {
+    "coverage": {
+      "command": "node scripts/coverage-merge.mjs --fail-under-lines 96 --dir target/coverage-units --unit onebudgetspec-ui",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": [
+            "onebudgetspec-ui"
+          ],
+          "target": "test"
+        }
+      ]
+    }
+  }
+}

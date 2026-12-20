@@ -1,0 +1,29 @@
+[package]
+name = "onebudgetspec-ui"
+description = "Budget history and trends for onebudgetspec: the server and CLI behind the onebudgetspec-ui dashboard."
+readme = "README.md"
+keywords = ["budgets", "performance", "dashboard", "onebudgetspec"]
+categories = ["command-line-utilities", "development-tools"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+# What crates.io receives: the sources, the manifest and the README.
+# The wheel's pyproject.toml and the tests stay out.
+include = ["/src/**/*.rs", "/Cargo.toml", "/README.md"]
+
+[[bin]]
+name = "onebudgetspec-ui"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+
+[dev-dependencies]
+assert_cmd.workspace = true
+predicates.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,3 @@
+# The Python tools the wheel journeys and the release jobs build and install with, installed by
+# scripts/python-tools.mjs into the gitignored .tools/python virtual environment.
+maturin==1.16.0
