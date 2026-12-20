@@ -15,6 +15,9 @@ unused-allowed-license = "allow"
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
+# A path dependency of an unpublished crate (the CLI journeys on the binary) is not a wildcard
+# a registry consumer could resolve.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

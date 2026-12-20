@@ -7,6 +7,7 @@ crates/onebudgetspec-ui//README.md
 crates/onebudgetspec-ui//src/**/*.rs
 crates/onebudgetspec-ui/Cargo.toml
 crates/onebudgetspec-ui/build.rs
+crates/onebudgetspec-ui/pyproject.toml
 crates/onebudgetspec-ui/src/**
 crates/onebudgetspec-ui/src/main.rs
 package-lock.json
@@ -16,3 +17,4 @@ packages/ui/package.json
 packages/ui/src/**
 pnpm-lock.yaml
 rust-toolchain.toml
+uv.lock

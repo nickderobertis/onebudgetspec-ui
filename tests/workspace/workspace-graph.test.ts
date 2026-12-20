@@ -50,17 +50,30 @@ test("the four projects are in the graph at their roots", () => {
   });
 });
 
-test("the edges run explorer-e2e -> explorer -> ui, and the crate depends on none of them", () => {
+test("the edges run explorer-e2e -> explorer -> ui and the CLI journeys -> the crate, which depends on none", () => {
   expect(edges("explorer-e2e")).toEqual(["explorer"]);
   expect(edges("explorer")).toEqual(["ui"]);
   expect(edges("ui")).toEqual([]);
   expect(edges("onebudgetspec-ui")).toEqual([]);
+  expect(edges("onebudgetspec-ui-e2e")).toEqual(["onebudgetspec-ui"]);
 });
 
 test.each([
   [
     "crates/onebudgetspec-ui/src/lib.rs",
-    ["onebudgetspec-ui", "onebudgetspec-ui-coverage", "release-e2e", "workspace"],
+    [
+      "onebudgetspec-ui",
+      "onebudgetspec-ui-coverage",
+      "onebudgetspec-ui-e2e",
+      "release-e2e",
+      "workspace",
+    ],
+  ],
+  // The root project merges every coverage unit, and the release and workspace suites read
+  // the root's manifests and scripts, so they depend on the CLI journeys through it.
+  [
+    "crates/onebudgetspec-ui-e2e/tests/cli.rs",
+    ["onebudgetspec-ui-coverage", "onebudgetspec-ui-e2e", "release-e2e", "workspace"],
   ],
   ["packages/ui/src/root.tsx", ["explorer", "explorer-e2e", "release-e2e", "ui", "workspace"]],
   ["apps/explorer/src/app.tsx", ["explorer", "explorer-e2e"]],

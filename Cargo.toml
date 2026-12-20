@@ -1,9 +1,10 @@
-# The Cargo workspace. Its one member is the crate published to crates.io, the same crate
-# whose binary the `onebudgetspec-ui-cli` wheels carry. `[workspace.package] version` is
+# The Cargo workspace: the crate published to crates.io (the same crate
+# whose binary the `onebudgetspec-ui-cli` wheels carry) and its unpublished CLI journeys.
+# `[workspace.package] version` is
 # the lockstep version every published manifest moves to (scripts/release-select.mjs).
 [workspace]
 resolver = "3"
-members = ["crates/onebudgetspec-ui"]
+members = ["crates/onebudgetspec-ui", "crates/onebudgetspec-ui-e2e"]
 
 [workspace.package]
 version = "0.0.0"

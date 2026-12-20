@@ -56,20 +56,22 @@ references below are their union; the CI/CD shape is `compose_repo_plan.py --ci-
   `onebudgetspec-ui` binary) and react (the explorer app, which pulls in web-app).
 - **Language(s):** rust, typescript; bash only in the skill's copied scripts.
 - **References composed:** base.md, project-graph.md, shapes/library.md, shapes/cli.md, shapes/web-app.md, shapes/react.md, languages/rust.md, languages/typescript.md, intersections/rust-cli.md, ci.md, llmlint.md, releasing.md, tools/onebudgetspec.md
-- **Projects in the graph:** `onebudgetspec-ui` (the crate; its CLI tests drive the
-  compiled binary), `ui` (the npm package), `explorer` (depends on `ui`), `explorer-e2e`
+- **Projects in the graph:** `onebudgetspec-ui` (the crate), `onebudgetspec-ui-e2e` (its
+  CLI journeys against the built binary, an unpublished crate so a change elsewhere never
+  reruns them), `ui` (the npm package), `explorer` (depends on `ui`), `explorer-e2e`
   (Playwright against `explorer`'s production build, a project of its own so only a change
   that reaches the app starts a browser), `release-e2e` (`tests/release`: the install and
   staged-release journeys, depending on the crate, `ui` and the root scripts),
   `workspace` (`tests/workspace`: the workflow contract, release declaration and graph
   tests), the root `onebudgetspec-ui-coverage` (the merged Rust coverage floor) and the
-  composer's `report-job`. `tests/workspace/workspace-graph.test.ts` holds the edges.
+  composer's `report-job`. `tests/workspace/workspace-graph.test.ts` holds the edges, and
+  every project's `lint` runs `scripts/check-boundaries.mjs`, which holds its `type:` tag's
+  allowed dependencies and its `src/features/` import direction.
 - **Excluded, and why:** asdf/direnv — `rust-toolchain.toml`, `package.json`'s
   `packageManager` and `.github/ci-tool-versions` already pin the toolchain. The skill's
   `--visual-docs` lane — nothing here needs a screenshot gallery yet. An npm launcher for
-  the binary and a desktop app — the wheels and the crate are its install surfaces.
-  A separate `<bin>-e2e` crate — the CLI suite is small and its binary is the crate's own,
-  so it stays in `crates/onebudgetspec-ui/tests`. No invariant is excluded.
+  the binary and a desktop app — the wheels and the crate are its install surfaces. No
+  invariant is excluded.
 
 ## Command surface
 

@@ -209,6 +209,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "onebudgetspec-ui-e2e"
+version = "0.0.0"
+dependencies = [
+ "assert_cmd",
+ "onebudgetspec-ui",
+ "predicates",
+]
+
+[[package]]
 name = "predicates"
 version = "3.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

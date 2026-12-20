@@ -8,28 +8,53 @@
   "targets": {
     "test": {
       "command": "bun test --timeout 120000",
-      "options": { "cwd": "tests/workspace" },
+      "options": {
+        "cwd": "tests/workspace"
+      },
       "cache": true,
-      "inputs": ["default", "^production", { "runtime": "node -p process.platform" }],
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ],
       "outputs": []
     },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
         "commands": [
-          "bunx biome check --error-on-warnings tests/workspace scripts/release.mjs scripts/release-artifacts.mjs scripts/release-probe.mjs scripts/set-version.mjs scripts/verify-staged-release.mjs scripts/python-tools.mjs biome.json package.json tsconfig.base.json .github/governance.json gh-secrets.json",
-          "bunx github-actionlint"
+          "bunx biome check --error-on-warnings tests/workspace scripts/release.mjs scripts/release-artifacts.mjs scripts/release-probe.mjs scripts/set-version.mjs scripts/verify-staged-release.mjs scripts/python-tools.mjs scripts/check-boundaries.mjs biome.json package.json tsconfig.base.json gh-secrets.json",
+          "bunx github-actionlint",
+          "node scripts/check-boundaries.mjs workspace"
         ],
         "parallel": false
       },
-      "cache": true
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml",
+        "{workspaceRoot}/scripts/check-boundaries.mjs"
+      ]
     },
     "format": {
-      "command": "bunx biome check --write tests/workspace scripts/release.mjs scripts/release-artifacts.mjs scripts/release-probe.mjs scripts/set-version.mjs scripts/verify-staged-release.mjs scripts/python-tools.mjs biome.json package.json tsconfig.base.json .github/governance.json gh-secrets.json"
+      "command": "bunx biome check --write tests/workspace scripts/release.mjs scripts/release-artifacts.mjs scripts/release-probe.mjs scripts/set-version.mjs scripts/verify-staged-release.mjs scripts/python-tools.mjs scripts/check-boundaries.mjs biome.json package.json tsconfig.base.json gh-secrets.json"
     },
     "typecheck": {
       "command": "bunx tsc --noEmit -p tests/workspace/tsconfig.json",
-      "cache": true
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     }
+  },
+  "namedInputs": {
+    "testInputs": ["cargoTestInputs", "{projectRoot}/**/*"]
   }
 }

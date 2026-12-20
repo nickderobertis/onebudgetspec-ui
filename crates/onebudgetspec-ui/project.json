@@ -36,13 +36,14 @@
       "cache": true
     },
     "lint": {
-      "command": "cargo fmt -p onebudgetspec-ui --check && cargo clippy --locked -p onebudgetspec-ui --all-targets -- -D warnings",
+      "command": "cargo fmt -p onebudgetspec-ui --check && cargo clippy --locked -p onebudgetspec-ui --all-targets -- -D warnings && node scripts/check-boundaries.mjs onebudgetspec-ui",
       "cache": true,
       "inputs": [
         "default",
         "^production",
         "{workspaceRoot}/.github/ci-tool-versions",
-        "{workspaceRoot}/rust-toolchain.toml"
+        "{workspaceRoot}/rust-toolchain.toml",
+        "{workspaceRoot}/scripts/check-boundaries.mjs"
       ]
     },
     "format": {
@@ -50,6 +51,10 @@
     },
     "test-compile": {
       "command": "bash scripts/coverage-unit.sh --cargo -- nextest run --no-run --locked -p onebudgetspec-ui",
+      "cache": false
+    },
+    "coverage-build": {
+      "command": "bash scripts/coverage-unit.sh --cargo -- build --locked -p onebudgetspec-ui",
       "cache": false
     }
   },
@@ -63,6 +68,31 @@
       "{workspaceRoot}/scripts/nx-version-free-inputs.mjs",
       {
         "runtime": "node scripts/nx-version-free-inputs.mjs --ecosystem cargo"
+      },
+      "{workspaceRoot}/scripts/coverage-unit.sh",
+      "{workspaceRoot}/scripts/coverage-merge.mjs",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/.config/nextest.toml",
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version rustc"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version cargo-llvm-cov"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version cargo-nextest"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version llvm-profdata"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version llvm-cov"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version llvm-readobj"
+      },
+      {
+        "env": "COVERAGE_UNIT_IGNORE_REGEX"
       }
     ]
   }

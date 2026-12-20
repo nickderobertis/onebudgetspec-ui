@@ -68,11 +68,12 @@ gate:
 gate-body: check supply-chain
 
 # The supply-chain checks the CI `lint` job runs once, platform-independent: dependency
-# licenses and advisories, and (Rust) the minimum supported Rust version.
+# licenses and advisories, the minimum supported Rust version, and unused Rust dependencies.
 # The CI `lint` job runs it, so the placeholder fails until it is filled.
 supply-chain:
     cargo deny --log-level error check
     cargo hack check --rust-version --workspace --all-targets --locked
+    @out="$(cargo machete 2>&1)" || { printf '%s\n' "$out" >&2; exit 1; }
     bun audit
 
 # What each CI test job runs on its platform: the tests, builds, e2e journeys and

@@ -28,13 +28,14 @@
       }
     },
     "lint": {
-      "command": "bunx biome check --error-on-warnings apps/explorer-e2e",
+      "command": "bunx biome check --error-on-warnings apps/explorer-e2e && node scripts/check-boundaries.mjs explorer-e2e",
       "cache": true,
       "inputs": [
         "default",
         "^production",
         "{workspaceRoot}/.github/ci-tool-versions",
-        "{workspaceRoot}/rust-toolchain.toml"
+        "{workspaceRoot}/rust-toolchain.toml",
+        "{workspaceRoot}/scripts/check-boundaries.mjs"
       ]
     },
     "format": {

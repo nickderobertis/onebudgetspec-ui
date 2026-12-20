@@ -37,13 +37,14 @@
       "outputs": []
     },
     "lint": {
-      "command": "bunx biome check --error-on-warnings packages/ui",
+      "command": "bunx biome check --error-on-warnings packages/ui && node scripts/check-boundaries.mjs ui",
       "cache": true,
       "inputs": [
         "default",
         "^production",
         "{workspaceRoot}/.github/ci-tool-versions",
-        "{workspaceRoot}/rust-toolchain.toml"
+        "{workspaceRoot}/rust-toolchain.toml",
+        "{workspaceRoot}/scripts/check-boundaries.mjs"
       ]
     },
     "format": {
