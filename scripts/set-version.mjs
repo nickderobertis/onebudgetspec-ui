@@ -46,7 +46,9 @@ function setWorkspaceVersion(path, version) {
     }
   }
   if (!found) {
-    throw new Refusal(`${path} has no [workspace.package] version = "..." line to move`);
+    throw new Refusal(
+      `${path} has no [workspace.package] version = "..." line to move; restore that line (every member inherits it through version.workspace = true), then rerun`,
+    );
   }
   if (moved) writeFileSync(path, lines.join("\n"));
   return moved;
@@ -59,7 +61,31 @@ function setPackageVersion(path, version) {
   writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
 }
 
-/** Move the checkout at `root` to `version`. */
+/**
+ * Whether Cargo.lock records one of the workspace's own crates (an entry with no `source`)
+ * at a version other than `version`, as a run interrupted between the two writes leaves it.
+ */
+function lockfileBehind(path, version) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return true;
+    throw new Refusal(
+      `could not read ${path} (${error.code ?? error.message}); check its permissions, then rerun`,
+    );
+  }
+  const entries = text.split(/\r?\n\[\[package\]\]\r?\n/).slice(1);
+  // A lockfile with no package entries is not one cargo wrote, so it is resolved again.
+  if (!entries.length) return true;
+  return entries.some((entry) => {
+    if (/^source = /m.test(entry)) return false;
+    const at = /^version = "([^"]*)"$/m.exec(entry)?.[1];
+    return at !== version;
+  });
+}
+
+/** Move the checkout at `root` to `version`: its manifests and its lockfile. */
 export function setVersion(root, version) {
   if (!VERSION_RE.test(version)) {
     throw new Refusal(`'${version}' is not a release version X.Y.Z`, 2);
@@ -67,9 +93,9 @@ export function setVersion(root, version) {
   const moved = setWorkspaceVersion(join(root, MANIFESTS.cargo), version);
   setPackageVersion(join(root, MANIFESTS.npm), version);
   // A release job's checkout is normally at the tag's version already (the release pull
-  // request moved it), and needs no crate index then; a moved version re-resolves only the
-  // workspace's own entries in Cargo.lock.
-  if (!moved) return;
+  // request moved it), and needs no crate index then; a moved version, or a lockfile an
+  // interrupted run left behind its manifest, re-resolves only the workspace's own entries.
+  if (!moved && !lockfileBehind(join(root, "Cargo.lock"), version)) return;
   const lock = spawnSync("cargo", ["update", "--workspace", "--quiet"], {
     cwd: root,
     encoding: "utf8",

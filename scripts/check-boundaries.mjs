@@ -61,8 +61,12 @@ function* sourceFiles(dir) {
   let entries;
   try {
     entries = readdirSync(dir);
-  } catch {
-    return;
+  } catch (error) {
+    // A project with no such directory has no sources there; any other failure is reported.
+    if (error.code === "ENOENT") return;
+    throw new Error(
+      `check-boundaries: could not read ${dir} (${error.code ?? error.message}); check its permissions, then rerun`,
+    );
   }
   for (const entry of entries) {
     if (entry === "node_modules" || entry === "dist") continue;

@@ -24,6 +24,10 @@
 // v0.0.0 is the placeholder release-plz tags before anything has been released: every phase
 // of it prints one line and exits 0 without building or publishing anything.
 //
+// ONEBUDGETSPEC_UI_REGISTRY_NPM, ONEBUDGETSPEC_UI_REGISTRY_PYPI and
+// ONEBUDGETSPEC_UI_REGISTRY_CRATES replace the origin each registry's release document is read
+// from, for the suite's local server; uploads and installs always go to the real registries.
+//
 // One line per phase on success. Exit codes: 0 done; 1 a step failed; 2 usage.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -109,20 +113,84 @@ async function retry(what, attempt, { tries = 30, delayMs = 20_000 } = {}) {
   }
 }
 
-async function fetchJson(url) {
-  const response = await fetch(url, { headers: { "User-Agent": "onebudgetspec-ui-release" } });
+/**
+ * The registry's document at `url`, or undefined when it serves none (404). A document
+ * `identifies` refuses is not the release asked for, so it is refused rather than read.
+ */
+async function fetchRelease(url, identifies) {
+  let response;
+  try {
+    response = await fetch(url, { headers: { "User-Agent": "onebudgetspec-ui-release" } });
+  } catch (error) {
+    throw new Refusal(
+      `could not reach ${url} (${error.cause?.code ?? error.message}); check the runner's network access, then rerun this phase`,
+    );
+  }
   if (response.status === 404) return undefined;
-  if (!response.ok) throw new Refusal(`${url} answered HTTP ${response.status}`);
-  return response.json();
+  if (!response.ok) {
+    throw new Refusal(
+      `${url} answered HTTP ${response.status}; check the registry's status page, then rerun this phase`,
+    );
+  }
+  let body;
+  try {
+    body = await response.json();
+  } catch (error) {
+    throw new Refusal(`${url} answered with no JSON (${error.message}); rerun this phase`);
+  }
+  if (!identifies(body)) {
+    throw new Refusal(
+      `${url} answered a document that does not describe this release; open it to see what the registry serves, then rerun this phase`,
+    );
+  }
+  return body;
 }
 
-const pypiRelease = (version) => fetchJson(`https://pypi.org/pypi/${WHEEL_NAME}/${version}/json`);
-const npmRelease = (version) =>
-  fetchJson(`https://registry.npmjs.org/${NPM_NAME.replace("/", "%2F")}/${version}`);
-const crateRelease = (version) =>
-  fetchJson(`https://crates.io/api/v1/crates/${CRATE_NAME}/${version}`);
+const isObject = (value) => typeof value === "object" && value !== null;
+// PyPI normalizes project names (PEP 503), so the name it answers may differ in case or separator.
+const pep503 = (name) =>
+  String(name)
+    .toLowerCase()
+    .replace(/[-_.]+/g, "-");
 
-// ---- the wheel ------------------------------------------------------------------------
+/** The registry origin `name` is read from: its override, held to a bare http(s) origin. */
+function origin(name, real) {
+  const variable = `ONEBUDGETSPEC_UI_REGISTRY_${name}`;
+  const value = process.env[variable];
+  if (value === undefined) return real;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    url = undefined;
+  }
+  if (!url || !["http:", "https:"].includes(url.protocol) || url.origin !== value) {
+    throw new Refusal(
+      `${variable} must be a bare http(s) origin such as http://127.0.0.1:8080, got '${value}'; unset it to read the real registry`,
+    );
+  }
+  return value;
+}
+const pypiRelease = (version) =>
+  fetchRelease(
+    `${origin("PYPI", "https://pypi.org")}/pypi/${WHEEL_NAME}/${version}/json`,
+    (body) =>
+      isObject(body?.info) &&
+      pep503(body.info.name) === WHEEL_NAME &&
+      body.info.version === version &&
+      Array.isArray(body.urls) &&
+      body.urls.every((file) => isObject(file) && typeof file.filename === "string"),
+  );
+const npmRelease = (version) =>
+  fetchRelease(
+    `${origin("NPM", "https://registry.npmjs.org")}/${NPM_NAME.replace("/", "%2F")}/${version}`,
+    (body) => body?.name === NPM_NAME && body.version === version,
+  );
+const crateRelease = (version) =>
+  fetchRelease(
+    `${origin("CRATES", "https://crates.io")}/api/v1/crates/${CRATE_NAME}/${version}`,
+    (body) => body?.version?.crate === CRATE_NAME && body.version.num === version,
+  );
 
 function buildWheel(ctx, job) {
   ensurePythonTools();
@@ -151,18 +219,20 @@ export function testInstallWheel(source, version, options) {
     const binary = installWheel(source, scratch, options);
     const printed = binaryVersion(binary);
     if (printed !== version) {
-      throw new Refusal(`the installed ${BINARY} prints ${printed}, not the release's ${version}`);
+      throw new Refusal(
+        `the installed ${BINARY} prints ${printed}, not the release's ${version}; rebuild the wheel from a checkout moved to ${version} (the build phase does), then rerun`,
+      );
     }
     const help = runBinary(binary, ["--help"]);
     if (help.status !== 0 || !help.stdout.includes(`Usage: ${BINARY}`)) {
-      throw new Refusal(`the installed ${BINARY} --help exited ${help.status}`);
+      throw new Refusal(
+        `the installed ${BINARY} --help exited ${help.status} without a "Usage: ${BINARY}" line, printing ${JSON.stringify(help.stdout + help.stderr)}; fix the binary's help, then rerun this phase`,
+      );
     }
   } finally {
     removeDir(scratch);
   }
 }
-
-// ---- the npm package and the crate --------------------------------------------------
 
 function buildNpm(ctx) {
   run("bun", ["install", "--frozen-lockfile"], {
@@ -196,7 +266,12 @@ createRequire(import.meta.url).resolve("${NPM_NAME}/styles.css");
 process.stdout.write(renderToStaticMarkup(createElement(BudgetUiRoot, { label: "Budgets" }, "ok")));
 `;
 
-/** Install the packed package into an empty directory and render its entry point. */
+/**
+ * Install the packed package into an empty directory and render its entry point. A package
+ * that installs yet renders other markup, or that npm cannot list, is reachable only by
+ * publishing a broken build with React from the registry, so those two refusals have no
+ * committed test; the install journeys hold the render and staged-release the version.
+ */
 export function testInstallNpm(source, version) {
   const scratch = scratchDir("npm-install");
   try {
@@ -214,15 +289,21 @@ export function testInstallNpm(source, version) {
     });
     const expected = '<section class="obs-root" aria-label="Budgets">ok</section>';
     if (rendered !== expected) {
-      throw new Refusal(`the installed ${NPM_NAME} rendered ${rendered}, not ${expected}`);
+      throw new Refusal(
+        `the installed ${NPM_NAME} rendered ${rendered}, not ${expected}; fix BudgetUiRoot in packages/ui or this check together, then rerun`,
+      );
     }
     const installed = run("npm", ["ls", NPM_NAME, "--json"], {
       cwd: scratch,
       problem: "npm could not list what it installed",
-      next: "rerun",
+      next: "rerun this phase",
     });
     const at = JSON.parse(installed).dependencies?.[NPM_NAME]?.version;
-    if (at !== version) throw new Refusal(`npm installed ${NPM_NAME}@${at}, not ${version}`);
+    if (at !== version) {
+      throw new Refusal(
+        `npm installed ${NPM_NAME}@${at}, not ${version}; pack packages/ui from a checkout moved to ${version} (the build phase does), then rerun`,
+      );
+    }
   } finally {
     removeDir(scratch);
   }
@@ -266,8 +347,12 @@ function stageHostWheel(ctx) {
   );
 }
 
-// ---- the phases ----------------------------------------------------------------------
-
+// The uploads (maturin, npm and cargo publish, gh release upload) and the installs back from
+// the registries need this repository's publishing credentials and the real registries, so no
+// committed test runs them: a journey would publish for real. Their proof is release.yml's own
+// `verify` phase. What the phases read from the registries before deciding is held by the
+// local-registry tests in tests/release/refusals.test.ts, and the build phases by the staged
+// release and install journeys there.
 async function buildJobPhase(ctx, job, phase) {
   if (phase === "build") {
     setVersion(ctx.root, ctx.version);
@@ -369,11 +454,14 @@ export function parseArgs(argv) {
   for (let index = 0; index < rest.length; index += 2) {
     const [flag, value] = [rest[index], rest[index + 1]];
     if (!["--tag", "--root", "--out"].includes(flag) || value === undefined) {
-      throw new Refusal(`unknown or valueless option '${flag}'`, 2);
+      throw new Refusal(
+        `unknown or valueless option '${flag}'; usage: just release <job> <phase> --tag vX.Y.Z [--root DIR] [--out DIR]`,
+        2,
+      );
     }
     options[flag.slice(2)] = value;
   }
-  const kind = job === "publish" ? "publish" : job in BUILD_JOBS ? "build" : undefined;
+  const kind = job === "publish" ? "publish" : Object.hasOwn(BUILD_JOBS, job) ? "build" : undefined;
   if (!kind) {
     throw new Refusal(
       `'${job}' is not a release job; use publish or ${Object.keys(BUILD_JOBS).join(", ")}`,

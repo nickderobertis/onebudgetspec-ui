@@ -33,13 +33,17 @@ export function venvPython(venv) {
 /** The repository's own tools environment, provisioned by {@link ensurePythonTools}. */
 export const TOOLS_VENV = join(root, ".tools", "python");
 
+/** @returns {never} */
 function fail(problem, next) {
   const error = new Error(`python-tools: ${problem}; ${next}`);
   error.quiet = true;
   throw error;
 }
 
-/** The host's Python 3.9 or newer, as the command and leading arguments that run it. */
+/**
+ * The host's Python 3.9 or newer, as the command and leading arguments that run it.
+ * @returns {[string, ...string[]]}
+ */
 export function hostPython() {
   const candidates = WINDOWS ? [["py", "-3"], ["python"], ["python3"]] : [["python3"], ["python"]];
   for (const [command, ...args] of candidates) {
@@ -68,29 +72,39 @@ export function createVenv(venv) {
   }
 }
 
-/** Install the pinned tools into {@link TOOLS_VENV} unless that exact pin set is already there. */
-export function ensurePythonTools() {
-  const pins = readFileSync(join(root, "scripts", "python-tools.txt"), "utf8");
-  const stamp = join(TOOLS_VENV, "installed-pins.txt");
-  if (existsSync(stamp) && readFileSync(stamp, "utf8") === pins) return;
-  if (!existsSync(venvPython(TOOLS_VENV))) createVenv(TOOLS_VENV);
+function readText(path, next) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    return fail(`could not read ${path} (${error.code ?? error.message})`, next);
+  }
+}
+
+/** The pin file {@link ensurePythonTools} installs by default. */
+export const TOOLS_PINS = join(root, "scripts", "python-tools.txt");
+
+/**
+ * Install the pins of `requirements` into `venv` unless that exact pin set is already there.
+ * The stamp is written only after pip succeeds, so a changed pin, an interrupted install or a
+ * removed interpreter is installed again on the next run.
+ */
+export function ensurePythonTools({ venv = TOOLS_VENV, requirements = TOOLS_PINS } = {}) {
+  const pins = readText(requirements, "restore it from git, or fix its permissions");
+  const stamp = join(venv, "installed-pins.txt");
+  const python = venvPython(venv);
+  const current =
+    existsSync(stamp) && readText(stamp, `delete ${stamp} so the next run installs again`);
+  if (existsSync(python) && current === pins) return;
+  if (!existsSync(python)) createVenv(venv);
   const installed = spawnSync(
-    venvPython(TOOLS_VENV),
-    [
-      "-m",
-      "pip",
-      "install",
-      "--quiet",
-      "--disable-pip-version-check",
-      "-r",
-      "scripts/python-tools.txt",
-    ],
+    python,
+    ["-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", requirements],
     { cwd: root, encoding: "utf8" },
   );
   if (installed.status !== 0) {
     fail(
-      `pip could not install scripts/python-tools.txt: ${installed.stderr || installed.error?.message}`,
-      "check network access to PyPI and rerun",
+      `pip could not install ${requirements}: ${installed.stderr || installed.error?.message}`,
+      "check the pins there and network access to PyPI, then rerun",
     );
   }
   writeFileSync(stamp, pins);

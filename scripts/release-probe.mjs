@@ -44,7 +44,7 @@ function refuse(reason, status = 1) {
 }
 
 async function probe(id) {
-  const target = TARGETS[id];
+  const target = Object.hasOwn(TARGETS, id) ? TARGETS[id] : undefined;
   if (!target)
     refuse(
       `'${id}' is not a target this repository declares; it declares ${Object.keys(TARGETS).join(", ")}`,

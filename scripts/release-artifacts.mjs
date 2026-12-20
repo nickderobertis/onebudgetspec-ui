@@ -54,22 +54,32 @@ export function tarMember(path, match) {
         .replace(/\0.*$/s, "");
     const prefix = field(345, 155);
     const name = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100);
-    const size = Number.parseInt(field(124, 12).trim() || "0", 8);
+    const sizeField = field(124, 12).trim() || "0";
+    const size = /^[0-7]+$/.test(sizeField) ? Number.parseInt(sizeField, 8) : Number.NaN;
     const type = field(156, 1);
     const body = offset + 512;
+    if (!Number.isSafeInteger(size) || body + size > tar.length) {
+      throw new Refusal(
+        `${path} is not a well-formed tarball (member ${JSON.stringify(name)} states size ${JSON.stringify(sizeField)}); stage it again with \`just release\``,
+      );
+    }
     if ((type === "0" || type === "") && match(name)) {
       return tar.subarray(body, body + size).toString("utf8");
     }
     offset = body + Math.ceil(size / 512) * 512;
   }
-  throw new Refusal(`${path} holds no member the release reads its version from`);
+  throw new Refusal(
+    `${path} holds no member the release reads its version from; stage it again with \`just release\``,
+  );
 }
 
 /** The version `package.json` inside the packed npm tarball states. */
 export function npmVersion(tgz) {
   const manifest = JSON.parse(tarMember(tgz, (name) => name === "package/package.json"));
   if (manifest.name !== NPM_NAME) {
-    throw new Refusal(`${tgz} packs ${manifest.name}, not ${NPM_NAME}`);
+    throw new Refusal(
+      `${tgz} packs ${manifest.name}, not ${NPM_NAME}; pack packages/ui again with \`just release\``,
+    );
   }
   return manifest.version;
 }
@@ -89,15 +99,19 @@ export function crateVersion(crate) {
   }
   const { name, version } = fields;
   if (name !== CRATE_NAME || !version) {
-    throw new Refusal(`${crate} packages ${name ?? "no crate"}, not ${CRATE_NAME}`);
+    throw new Refusal(
+      `${crate} packages ${name ?? "no crate"}${version ? "" : " with no version"}, not ${CRATE_NAME}; package crates/onebudgetspec-ui again with \`just release\``,
+    );
   }
   return version;
 }
 
-function python(args, problem) {
+function python(args, problem, next) {
   const done = spawnSync(args[0], args.slice(1), { encoding: "utf8" });
   if (done.status !== 0) {
-    throw new Refusal(`${problem}: ${done.stderr || done.error?.message || `exit ${done.status}`}`);
+    throw new Refusal(
+      `${problem}: ${done.stderr || done.error?.message || `exit ${done.status}`}; ${next}`,
+    );
   }
   return done.stdout;
 }
@@ -115,16 +129,26 @@ export function wheelVersion(wheel, interpreter) {
       wheel,
     ],
     `could not read the METADATA of ${wheel}`,
+    "build the wheel again with `just release`, or run `just bootstrap` if the interpreter is missing",
   );
   const name = /^Name: (.+)$/m.exec(metadata)?.[1]?.trim();
-  if (name !== WHEEL_NAME) throw new Refusal(`${wheel} is a wheel of ${name}, not ${WHEEL_NAME}`);
-  return /^Version: (.+)$/m.exec(metadata)?.[1]?.trim();
+  const version = /^Version: (.+)$/m.exec(metadata)?.[1]?.trim();
+  if (name !== WHEEL_NAME || !version) {
+    throw new Refusal(
+      `${wheel} is a wheel of ${name ?? "no project"}${version ? "" : " with no Version"}, not ${WHEEL_NAME}; build it again with \`just release\``,
+    );
+  }
+  return version;
 }
 
 /** Run the installed binary with `args`, answering its exit code and output. */
 export function runBinary(path, args) {
   const done = spawnSync(path, args, { encoding: "utf8" });
-  if (done.error) throw new Refusal(`could not run ${path}: ${done.error.message}`);
+  if (done.error) {
+    throw new Refusal(
+      `could not run ${path}: ${done.error.message}; install the wheel again into an empty environment, or rebuild it with \`just release\``,
+    );
+  }
   return { status: done.status, stdout: done.stdout, stderr: done.stderr };
 }
 
@@ -138,7 +162,13 @@ export function installWheel(source, scratch, { fromIndex = false } = {}) {
   const args = ["-m", "pip", "install", "--quiet", "--disable-pip-version-check"];
   if (fromIndex) args.push("--no-cache-dir", source);
   else args.push("--no-index", source);
-  python([venvPython(venv), ...args], `pip could not install ${source}`);
+  python(
+    [venvPython(venv), ...args],
+    `pip could not install ${source}`,
+    fromIndex
+      ? "check that the version is on PyPI for this platform, then retry"
+      : "build the wheel again with `just release` for this platform",
+  );
   return venvScript(venv, BINARY);
 }
 
@@ -148,7 +178,7 @@ export function binaryVersion(binary) {
   const version = /^onebudgetspec-ui (\S+)\n$/.exec(stdout)?.[1];
   if (status !== 0 || !version) {
     throw new Refusal(
-      `${binary} --version exited ${status} printing ${JSON.stringify(stdout + stderr)}, not "onebudgetspec-ui <version>"`,
+      `${binary} --version exited ${status} printing ${JSON.stringify(stdout + stderr)}, not "onebudgetspec-ui <version>"; rebuild the binary's wheel with \`just release\` and install it again`,
     );
   }
   return version;

@@ -3,6 +3,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { cpSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { testInstallNpm } from "../../scripts/release.mjs";
 import { root, run, type Staged, scratch, stage } from "./support";
 
 let release: Staged;
@@ -75,4 +76,10 @@ test("a staging missing an artifact is refused, naming what is missing", () => {
   const result = verify(dir, "1.2.3");
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("expected one crate (*.crate)");
+});
+
+test("the staged npm package installed for another release's version is refused", () => {
+  expect(() => testInstallNpm(release.npm, "9.9.9")).toThrow(
+    "npm installed @onebudgetspec/ui@1.2.3, not 9.9.9; pack packages/ui from a checkout moved to 9.9.9",
+  );
 });

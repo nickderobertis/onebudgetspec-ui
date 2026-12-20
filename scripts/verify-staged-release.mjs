@@ -67,7 +67,9 @@ export function verifyStaged(stage, version) {
     .filter(([artifact]) => versions[artifact] !== version)
     .map(([artifact, what]) => `${what} is ${versions[artifact]}, not the release's ${version}`);
   if (problems.length) {
-    throw new Refusal(`the staged artifacts differ:\n  ${problems.join("\n  ")}`);
+    throw new Refusal(
+      `the staged artifacts differ:\n  ${problems.join("\n  ")}\nstage them again from one checkout with \`just release publish build --tag v${version}\`, which moves every manifest to the tag first`,
+    );
   }
   return versions;
 }
