@@ -113,6 +113,7 @@ jobs:
       - name: Bootstrap
         run: just bootstrap
       - name: Format, lint and type-check the affected projects
+        # llmlint: ignore[ci_invokes_gate_recipe_not_inline_stages] CI splits the gate into `just lint` once and `just ci-test` per platform rather than running `just check` on each; tests/workspace/gate-parity.test.ts fails when the two stop covering every target `just check` runs.
         run: just lint
       - name: Check the supply chain and the MSRV
         run: just supply-chain
@@ -156,7 +157,6 @@ jobs:
           retention-days: 7
       - cancel: nx-cache
 
-  # The tests, coverage, budgets and e2e journeys of the affected projects on Linux.
   test-linux:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -221,6 +221,7 @@ jobs:
         run: just bootstrap
       - name: Test the affected projects
         shell: bash
+        # llmlint: ignore[ci_invokes_gate_recipe_not_inline_stages] CI splits the gate into `just lint` once and `just ci-test` per platform rather than running `just check` on each; tests/workspace/gate-parity.test.ts fails when the two stop covering every target `just check` runs.
         run: just ci-test
       # What each `budgets` target saved, which the `budgets` job's rows read. Uploaded even
       # after a failure, so the rest of the report keeps its figures, and absent when this
@@ -245,7 +246,6 @@ jobs:
           retention-days: 7
       - cancel: nx-cache
 
-  # The tests, coverage, budgets and e2e journeys of the affected projects on Windows.
   test-windows:
     if: github.event_name == 'pull_request'
     runs-on: windows-latest
@@ -310,6 +310,7 @@ jobs:
         run: just bootstrap
       - name: Test the affected projects
         shell: bash
+        # llmlint: ignore[ci_invokes_gate_recipe_not_inline_stages] CI splits the gate into `just lint` once and `just ci-test` per platform rather than running `just check` on each; tests/workspace/gate-parity.test.ts fails when the two stop covering every target `just check` runs.
         run: just ci-test
 
       - name: Report cache entries and task executions
@@ -324,7 +325,6 @@ jobs:
           retention-days: 7
       - cancel: nx-cache
 
-  # The tests, coverage, budgets and e2e journeys of the affected projects on macOS.
   test-macos:
     if: github.event_name == 'pull_request'
     runs-on: macos-latest
@@ -389,6 +389,7 @@ jobs:
         run: just bootstrap
       - name: Test the affected projects
         shell: bash
+        # llmlint: ignore[ci_invokes_gate_recipe_not_inline_stages] CI splits the gate into `just lint` once and `just ci-test` per platform rather than running `just check` on each; tests/workspace/gate-parity.test.ts fails when the two stop covering every target `just check` runs.
         run: just ci-test
 
       - name: Report cache entries and task executions

@@ -111,9 +111,7 @@ work. Realism and coverage are a rule, not a preference (see Invariants).
 
 ## Keeping the allowlist current
 
-- The agent command allowlist lives in `.claude/settings.json`; the tool
-  enforces it, so this file does not restate "follow the allowlist."
-- Your job is to keep it current: when a new routine command becomes part of the
+- The agent command allowlist lives in `.claude/settings.json`. Keep it current: when a new routine command becomes part of the
   normal build/test/release workflow, add it to the allowlist instead of
   re-approving it every session. Keep it narrow — prefer allowlists over deny
   lists, and leave dangerous operations out unless they are genuinely required.

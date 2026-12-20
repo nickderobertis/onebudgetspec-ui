@@ -19,17 +19,56 @@ function nx(args: string[]): string {
   return done.stdout;
 }
 
-const affected = (file: string): string[] =>
-  (
-    JSON.parse(nx(["show", "projects", "--affected", `--files=${file}`, "--json"])) as string[]
-  ).sort();
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** What nx printed is not the shape these tests read: a changed nx, so name it. */
+function unexpected(what: string): Error {
+  return new Error(`nx ${what} is not the shape these tests read; check the nx version it ran`);
+}
+
+function affected(file: string): string[] {
+  const names: unknown = JSON.parse(
+    nx(["show", "projects", "--affected", `--files=${file}`, "--json"]),
+  );
+  if (!Array.isArray(names) || !names.every((name) => typeof name === "string")) {
+    throw unexpected("show projects --json");
+  }
+  return names.sort();
+}
+
+interface Graph {
+  nodes: Record<string, { data: { root: string } }>;
+  dependencies: Record<string, { target: string }[]>;
+}
+
+function parseGraph(document: unknown): Graph {
+  const graph = isRecord(document) ? document.graph : undefined;
+  if (!isRecord(graph) || !isRecord(graph.nodes) || !isRecord(graph.dependencies)) {
+    throw unexpected("graph --file");
+  }
+  const nodes: Graph["nodes"] = {};
+  for (const [name, node] of Object.entries(graph.nodes)) {
+    const projectRoot = isRecord(node) && isRecord(node.data) ? node.data.root : undefined;
+    if (typeof projectRoot !== "string") throw unexpected(`graph node ${name}`);
+    nodes[name] = { data: { root: projectRoot } };
+  }
+  const dependencies: Graph["dependencies"] = {};
+  for (const [name, list] of Object.entries(graph.dependencies)) {
+    if (!Array.isArray(list)) throw unexpected(`graph dependencies of ${name}`);
+    dependencies[name] = list.map((edge) => {
+      if (!isRecord(edge) || typeof edge.target !== "string") {
+        throw unexpected(`graph dependency of ${name}`);
+      }
+      return { target: edge.target };
+    });
+  }
+  return { nodes, dependencies };
+}
 
 const graphFile = join(tmpdir(), `onebudgetspec-ui-graph-${process.pid}.json`);
 nx(["graph", `--file=${graphFile}`]);
-const graph = JSON.parse(readFileSync(graphFile, "utf8")).graph as {
-  nodes: Record<string, { data: { root: string } }>;
-  dependencies: Record<string, { target: string }[]>;
-};
+const graph = parseGraph(JSON.parse(readFileSync(graphFile, "utf8")));
 rmSync(graphFile, { force: true });
 const edges = (from: string) =>
   [...new Set(graph.dependencies[from]?.map(({ target }) => target))].sort();

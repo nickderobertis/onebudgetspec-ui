@@ -67,7 +67,7 @@ gate-body: check supply-chain
 # licenses and advisories, the minimum supported Rust version, and unused Rust dependencies.
 supply-chain:
     cargo deny --log-level error check
-    cargo hack check --rust-version --workspace --all-targets --locked
+    RUSTFLAGS="-D warnings" cargo hack check --rust-version --workspace --all-targets --locked
     @out="$(cargo machete 2>&1)" || { printf '%s\n' "$out" >&2; exit 1; }
     bun audit
 
@@ -85,7 +85,7 @@ ci-test:
 # without running, under coverage instrumentation on Linux (references/languages/rust.md). A replayed task compiles nothing, so this never
 # reads an Nx cache, and with no project declaring the target it refuses rather than warm nothing.
 ci-warm:
-    @projects="$(bunx nx show projects --with-target test-compile)" || { echo "ci-warm: nx could not list the projects; run 'bunx nx show projects' to see why" >&2; exit 1; }; [ -n "$projects" ] || { echo "ci-warm: no project declares a test-compile target; add one beside each Rust project's test target (references/languages/rust.md)" >&2; exit 1; }
+    @projects="$(bunx nx show projects --with-target test-compile 2>&1)" || { printf '%s\n' "$projects" >&2; echo "ci-warm: nx could not list the projects (above); fix the graph error it names, then rerun" >&2; exit 1; }; [ -n "$projects" ] || { echo "ci-warm: no project declares a test-compile target; add one beside each Rust project's test target (references/languages/rust.md)" >&2; exit 1; }
     bunx nx run-many --skip-nx-cache -t build test-compile coverage-build
 
 # One phase of one release job (references/releasing.md): `just release <job> <phase>
@@ -106,8 +106,9 @@ release job phase *args:
 test:
     bunx nx affected --base={{base}} -t test
 
-# Run the end-to-end suites, which exercise the built artifact the way users run
-# it. `check` runs this last, so e2e is gated on every change; run it alone while
+# Run the `e2e` targets — the browser and release journeys, which exercise the built
+# artifacts the way users run them; the CLI journeys run under `test`, where coverage
+# counts them. `check` runs this last, so e2e is gated on every change; run it alone while
 # you iterate on that tier. Each e2e suite is a project of its own declaring an
 # `e2e` target and depending only on what it tests, so the affected tier reaches
 # it exactly when a change can (references/project-graph.md). Cover the primary
@@ -156,9 +157,10 @@ setup-llmlint:
 # demand locally over the configured set (or pass paths to narrow); config is the
 # composed `llmlint.yml`. In a terminal run `just setup-llmlint` once first. See
 # references/llmlint.md.
+[positional-arguments]
 lint-llm *paths:
-    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)"; exit 1; }
-    {{quote(llmlint)}} {{paths}}
+    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)" >&2; exit 1; }
+    {{quote(llmlint)}} "$@"
 
 # Fast, deterministic llmlint gate — NO model calls, no harness credential. Runs
 # every static check in one pass: config structure, `llmlint: ignore` directives
@@ -166,9 +168,10 @@ lint-llm *paths:
 # the cheap pre-flight CI runs before the model tier spends a harness call; run it
 # locally before pushing a config edit. Pass `--diff-base origin/main` to scope the
 # version-bump check to the branch's changes.
+[positional-arguments]
 lint-llm-validate *args:
-    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)"; exit 1; }
-    {{quote(llmlint)}} validate {{args}}
+    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)" >&2; exit 1; }
+    {{quote(llmlint)}} validate "$@"
 
 # llmlint scoped to the files this branch changed since it forked from main. A
 # plain `--diff-base <ref>` uses three-dot/merge-base semantics (the `BASE...HEAD`
@@ -177,11 +180,12 @@ lint-llm-validate *args:
 # (skipping empty diffs) and the judge to the changed lines, so a PR is judged on
 # what it introduced. This is the blocking `llmlint` PR check; run it locally
 # before pushing. BASE defaults to origin/main (fetch it first if your clone lacks
-# it). It is interpolated into a shell command, so anything but a plain git ref or
-# SHA is refused here rather than handed to a shell.
+# it). Anything but a plain git ref or SHA is refused; every argument reaches llmlint
+# positionally, never through the recipe's shell source.
+[positional-arguments]
 lint-llm-diff base="origin/main" *args:
-    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)"; exit 1; }
-    {{quote(llmlint)}} --diff --diff-base "{{ if base =~ '^[A-Za-z0-9._/-]+$' { base } else { error("--diff-base must be a plain git ref or SHA — letters, digits and . _ / - only; got: " + base) } }}" {{args}}
+    @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)" >&2; exit 1; }
+    @{{ if base =~ '^[A-Za-z0-9._/-]+$' { "" } else { error("--diff-base must be a plain git ref or SHA — letters, digits and . _ / - only; got: " + base) } }}base="$1"; shift; {{quote(llmlint)}} --diff --diff-base "$base" "$@"
 
 # The onebudgetspec budgets `check` runs at its tier: every domain's budget
 # targets, then the root `budgets.yaml` (references/tools/onebudgetspec.md) —
