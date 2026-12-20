@@ -16,6 +16,15 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[command(name = "onebudgetspec-ui", version = VERSION, about, long_about = None)]
 pub struct Cli {}
 
+/// The standard stream an [`Outcome`]'s text is printed on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stream {
+    /// Standard output: an answer the caller asked for.
+    Stdout,
+    /// Standard error: a diagnostic.
+    Stderr,
+}
+
 /// What one invocation ended with: the text to print, where to print it, and the
 /// process exit code.
 #[derive(Debug, PartialEq, Eq)]
@@ -24,8 +33,8 @@ pub struct Outcome {
     pub code: i32,
     /// The text to print.
     pub text: String,
-    /// Whether `text` goes to standard error rather than standard output.
-    pub to_stderr: bool,
+    /// The stream `text` is printed on.
+    pub stream: Stream,
 }
 
 /// Parse `args` (the program name first) and answer the invocation.
@@ -43,25 +52,29 @@ where
             text: format!(
                 "onebudgetspec-ui {VERSION}\nNo command yet: run `onebudgetspec-ui --help`.\n"
             ),
-            to_stderr: false,
+            stream: Stream::Stdout,
         },
         Err(error) => Outcome {
             code: error.exit_code(),
             text: error.render().to_string(),
-            to_stderr: error.use_stderr(),
+            stream: if error.use_stderr() {
+                Stream::Stderr
+            } else {
+                Stream::Stdout
+            },
         },
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{VERSION, run};
+    use super::{Stream, VERSION, run};
 
     #[test]
     fn version_names_the_crate_version() {
         let outcome = run(["onebudgetspec-ui", "--version"]);
         assert_eq!(outcome.code, 0);
-        assert!(!outcome.to_stderr);
+        assert_eq!(outcome.stream, Stream::Stdout);
         assert_eq!(outcome.text, format!("onebudgetspec-ui {VERSION}\n"));
     }
 
@@ -69,7 +82,7 @@ mod tests {
     fn an_unknown_flag_is_a_usage_error() {
         let outcome = run(["onebudgetspec-ui", "--frobnicate"]);
         assert_eq!(outcome.code, 2);
-        assert!(outcome.to_stderr);
+        assert_eq!(outcome.stream, Stream::Stderr);
         assert!(outcome.text.contains("--frobnicate"), "{}", outcome.text);
     }
 

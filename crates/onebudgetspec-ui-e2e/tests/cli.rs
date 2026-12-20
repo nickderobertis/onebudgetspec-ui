@@ -50,3 +50,42 @@ fn no_arguments_points_at_help() {
         .success()
         .stdout(predicate::str::contains("run `onebudgetspec-ui --help`"));
 }
+
+/// The binary as a plain process, for a test that hands it its own stdout.
+fn process() -> std::process::Command {
+    std::process::Command::new(assert_cmd::cargo::cargo_bin("onebudgetspec-ui"))
+}
+
+/// Output that cannot be written is a failure, never a silent success: `/dev/full`
+/// refuses every write with "no space left on device".
+#[cfg(target_os = "linux")]
+#[test]
+fn output_that_cannot_be_written_fails_naming_the_cause() {
+    let full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .expect("Linux provides /dev/full");
+    let output = process()
+        .arg("--version")
+        .stdout(full)
+        .output()
+        .expect("the binary runs");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("could not write its output"), "{stderr}");
+}
+
+/// A reader that has already gone closes the pipe before the binary writes; the
+/// program it fed stopped reading on purpose, so this is no failure.
+#[test]
+fn a_closed_pipe_is_not_a_failure() {
+    let (reader, writer) = std::io::pipe().expect("an anonymous pipe");
+    drop(reader);
+    let output = process()
+        .arg("--help")
+        .stdout(writer)
+        .output()
+        .expect("the binary runs");
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
