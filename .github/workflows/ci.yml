@@ -116,16 +116,16 @@ jobs:
         run: just lint
       - name: Check the supply chain and the MSRV
         run: just supply-chain
-      # setup-llmlint.sh installs llmlint with `uv tool install`, and the runner image ships no uv.
+      # setup-llmlint installs llmlint with `uv tool install`, and the runner image ships no uv.
       - uses: astral-sh/setup-uv@v6
         with:
           version: ${{ steps.pins.outputs.uv }}
           enable-cache: false
-      # Into the repository's own .tools/llmlint at the llmlint-cli pin above: the same script
+      # Into the repository's own .tools/llmlint at the llmlint-cli pin above: the same recipe
       # and release a session installs, and the recipes below run it by that path.
       - name: Install oneharness and llmlint
-        run: ./scripts/setup-llmlint.sh
-      # setup-llmlint.sh installs no harness, so without this the lint would skip every file.
+        run: just setup-llmlint
+      # setup-llmlint installs no harness, so without this the lint would skip every file.
       - name: Install the coding harness (claude-code)
         env:
           CLAUDE_CODE_VERSION: ${{ steps.pins.outputs.claude-code }}

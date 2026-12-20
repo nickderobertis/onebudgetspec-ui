@@ -6,10 +6,7 @@
 # graph, so these recipes DELEGATE to the orchestrator — never a hand-rolled loop
 # over packages. What a target *does* stays with the project that declares it
 # (its own formatter, linter, test runner); the root only decides which projects
-# run it. Replace the placeholder bodies, and adjust the target names below to
-# the ones your projects declare — see references/project-graph.md and
-# references/ci.md, then the matching references/languages/<lang>.md and
-# references/shapes/<shape>.md for the per-stack tools.
+# run it.
 
 # The merge base the affected tier keys off, as it arrives from the environment.
 # Derive it EXPLICITLY: Nx's implicit default is not deterministic across a
@@ -69,7 +66,6 @@ gate-body: check supply-chain
 
 # The supply-chain checks the CI `lint` job runs once, platform-independent: dependency
 # licenses and advisories, the minimum supported Rust version, and unused Rust dependencies.
-# The CI `lint` job runs it, so the placeholder fails until it is filled.
 supply-chain:
     cargo deny --log-level error check
     cargo hack check --rust-version --workspace --all-targets --locked
@@ -190,14 +186,6 @@ lint-llm-validate *args:
 lint-llm-diff base="origin/main" *args:
     @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)"; exit 1; }
     {{quote(llmlint)}} --diff --diff-base "{{ if base =~ '^[A-Za-z0-9._/-]+$' { base } else { error("--diff-base must be a plain git ref or SHA — letters, digits and . _ / - only; got: " + base) } }}" {{args}}
-
-# Optional, but a common addition: a diagnostics recipe so `check` can stay
-# quiet on success. Push environment/version reporting here (toolchain versions,
-# tool presence, outdated deps) instead of letting it leak into the gate's
-# output. Add `setup`/`setup-check` recipes too if first-run machine setup is
-# more than `bootstrap`.
-# doctor:
-#     @echo "TODO: report toolchain + tool versions and flag anything missing"
 
 # The onebudgetspec budgets `check` runs at its tier: every domain's budget
 # targets, then the root `budgets.yaml` (references/tools/onebudgetspec.md) —

@@ -25,8 +25,7 @@ budgets:
     description: >-
       The longest counted job of each pull request's last-commit CI runs, over the pull
       requests one release carries, from GitHub's job timestamps. It protects every
-      contributor's turnaround, because one slow check holds every change behind it;
-      ci.yml's `timeout-minutes: 30` enforces the same line on each pull request.
+      contributor's turnaround, because one slow check holds every change behind it.
   # llmlint: ignore[budgets_track_product_owner_outcomes] The brief requires a 30-minute line per CI check and per CD job beside the 90-minute release cycle that contains them, job counts per PR push and per release, and GitHub reads per release and per pull request; the skill ships these constraints plus the requested shared-cache replay figure.
   - id: onebudgetspec-ui-cd-job-time
     measure: reported
@@ -111,10 +110,9 @@ budgets:
     threshold: 1800
     labels: [host-variable, not-measured-on-pr]
     description: >-
-      The wall clock of one `just gate` run on a development machine, from the start and
-      end the recipe records on that run. It holds the local gate to the line each CI job
-      is held to, as a warning, since a development machine's timing varies too much to
-      refuse on.
+      How long one `just gate` run takes on a development machine, from the start and end
+      the recipe records on that run. It protects a contributor's turnaround before they
+      push, as a warning, since a development machine's timing varies too much to refuse on.
 
   - id: onebudgetspec-ui-nx-cache-use
     measure: reported
@@ -138,7 +136,7 @@ budgets:
     threshold: 3.05
     labels: [release-tail]
     description: >-
-      The room left under GitHub's Actions cache line, in gigabytes, counting each named
+      The room left under GitHub's Actions cache line, counting each named
       family's newest copy and every other entry in full. GitHub removes the least recently
       read entries once a save finds the listing over the line, so it protects the proven
       test results a release reuses from being removed by this repository's own builds.

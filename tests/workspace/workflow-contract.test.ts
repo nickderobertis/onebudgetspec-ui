@@ -28,12 +28,12 @@ test("the lint job runs the llmlint judge over the change, with its credential",
   expect(Object.keys(readWorkflow().jobs)).not.toContain("llmlint");
 });
 
-// setup-llmlint.sh exits 0 when it cannot install, so without uv the judge only fails later,
+// setup-llmlint exits 0 when it cannot install, so without uv the judge only fails later,
 // as a validate step that finds no llmlint.
 test("the lint job installs uv at its pin before it installs llmlint", () => {
   const steps = readWorkflow().jobs.lint?.steps ?? [];
   const uv = steps.findIndex((step) => step.uses?.startsWith("astral-sh/setup-uv@"));
-  const llmlint = steps.findIndex((step) => step.run?.includes("scripts/setup-llmlint.sh"));
+  const llmlint = steps.findIndex((step) => step.run === "just setup-llmlint");
   expect(uv).toBeGreaterThanOrEqual(0);
   expect(uv).toBeLessThan(llmlint);
   expect(steps[uv]?.with?.version).toMatch(/^\$\{\{ steps\.pins\.outputs\.uv \}\}$/);
