@@ -15,11 +15,11 @@ test("without JavaScript the explorer does not render, and the page carries why"
 }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
-  await page.goto("/");
-  // Chromium keeps parsing <noscript> as text when Playwright turns scripts off, so the
-  // document's fallback is read rather than seen.
-  expect(await page.locator("noscript").textContent()).toBe(
-    "The onebudgetspec explorer needs JavaScript. Enable it and reload the page.",
+  const response = await page.goto("/");
+  // Chromium keeps parsing <noscript> as raw text when Playwright turns scripts off, so the
+  // fallback has no rendered text or role to find: the document served is what carries it.
+  expect(await response?.text()).toContain(
+    "<noscript>The onebudgetspec explorer needs JavaScript. Enable it and reload the page.</noscript>",
   );
   await expect(page.getByRole("region", { name: "onebudgetspec explorer" })).toHaveCount(0);
   await context.close();

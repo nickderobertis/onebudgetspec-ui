@@ -6,6 +6,11 @@ import { defineConfig, devices } from "@playwright/test";
 // chooses it and its workers, which load this file again, inherit it through the environment.
 process.env.EXPLORER_E2E_PORT ??= String(4600 + (process.pid % 300));
 const port = Number(process.env.EXPLORER_E2E_PORT);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+  throw new Error(
+    `EXPLORER_E2E_PORT must be a port number from 1024 to 65535, got '${process.env.EXPLORER_E2E_PORT}'; unset it to let the run choose one`,
+  );
+}
 const explorer = fileURLToPath(new URL("../explorer", import.meta.url));
 
 export default defineConfig({
