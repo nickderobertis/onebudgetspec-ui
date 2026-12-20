@@ -27,17 +27,18 @@ base := if _nx_base_input =~ '^[A-Za-z0-9._/-]+$' { _nx_base_input } else { erro
 default:
     @just --list
 
-# Set up the project from a clean clone: the Node toolchain Nx runs on, then each
-# ecosystem's own workspace install — one lockfile per ecosystem, not one per
-# project. Every CI job runs this first, so the placeholder fails until it is filled:
-# an unimplemented install must fail its job rather than pass it.
+# Set up the project from a clean clone: each ecosystem's own workspace install — one
+# lockfile per ecosystem, not one per project — then the pinned Python tools the wheel is
+# built with and the browser the explorer's journeys drive. On a Linux CI runner the browser's
+# system libraries are installed too (the runner's passwordless sudo); a contributor's
+# machine provides its own. Every CI job runs this first.
 bootstrap:
     @command -v bun >/dev/null 2>&1 || { echo "bootstrap: bun is required; install the version package.json's packageManager names" >&2; exit 1; }
     @command -v cargo >/dev/null 2>&1 || { echo "bootstrap: cargo is required; install rustup, which reads rust-toolchain.toml" >&2; exit 1; }
     @bun install --frozen-lockfile --silent
     @cargo fetch --locked --quiet
     @node scripts/python-tools.mjs
-    @cd apps/explorer-e2e && bunx playwright install chromium > /dev/null
+    @cd apps/explorer-e2e && bunx playwright install {{ if env("CI", "") != "" { if os() == "linux" { "--with-deps " } else { "" } } else { "" } }}chromium > /dev/null
 
 # Full quality gate. Defaults to the AFFECTED tier: every target that this change
 # can reach, and nothing else — the tier development and review run. `just check
@@ -97,8 +98,11 @@ ci-warm:
 # build-linux-arm64, build-macos, build-windows) or `publish`, and <phase> is `build`,
 # `publish`, `verify` or `available`. Each build job builds its platform's artifacts once,
 # installs and runs those files, publishes them and verifies them from the registries.
+# Positional, so a Windows path in `--root` or `--out` reaches the script as one argument
+# with its backslashes, rather than re-split and unescaped by the recipe's shell.
+[positional-arguments]
 release job phase *args:
-    @node scripts/release.mjs {{job}} {{phase}} {{args}}
+    @node scripts/release.mjs "$@"
 
 # The test tier on its own, for iterating: the same `test` target the gate fans
 # out over, scoped to the projects this change can reach. Each project's `test`
