@@ -3,6 +3,7 @@
 # is provisional until real runs have measured it.
 schema_version: 1
 budgets:
+  # llmlint: ignore[budgets_track_product_owner_outcomes] the create-repo CI/CD shape requires this as a budget of its own: it is the only CI-time figure the required `budgets` check measures and reports on each pull request, while ci-check-time is a release-tail figure measured after a release and never on a pull request.
   - id: onebudgetspec-ui-budget-report-command-seconds
     description: >-
       The budget report job from its cold install through the checks, the merged-run and history
