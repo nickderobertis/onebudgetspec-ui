@@ -19,6 +19,7 @@ export interface Governance {
 export interface Step {
   run?: string;
   uses?: string;
+  with?: Record<string, string>;
 }
 
 export interface Job {

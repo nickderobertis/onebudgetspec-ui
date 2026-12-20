@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   contractProblems,
   type Governance,
   REQUIRED,
   readGovernance,
   readWorkflow,
+  root,
   type Workflow,
 } from "./workflow-contract";
 
@@ -22,6 +25,19 @@ test("the lint job runs the llmlint judge over the change, with its credential",
   expect(judge?.run).toContain("CLAUDE_CODE_OAUTH_TOKEN");
   expect(steps.some((step) => step.run?.includes("just lint-llm-validate"))).toBe(true);
   expect(Object.keys(readWorkflow().jobs)).not.toContain("llmlint");
+});
+
+// setup-llmlint.sh exits 0 when it cannot install, so without uv the judge only fails later,
+// as a validate step that finds no llmlint.
+test("the lint job installs uv at its pin before it installs llmlint", () => {
+  const steps = readWorkflow().jobs.lint?.steps ?? [];
+  const uv = steps.findIndex((step) => step.uses?.startsWith("astral-sh/setup-uv@"));
+  const llmlint = steps.findIndex((step) => step.run?.includes("scripts/setup-llmlint.sh"));
+  expect(uv).toBeGreaterThanOrEqual(0);
+  expect(uv).toBeLessThan(llmlint);
+  expect(steps[uv]?.with?.version).toMatch(/^\$\{\{ steps\.pins\.outputs\.uv \}\}$/);
+  const pins = readFileSync(join(root, ".github/ci-tool-versions"), "utf8");
+  expect(pins).toMatch(/^uv=\d+\.\d+\.\d+$/m);
 });
 
 const workflow = (): Workflow => readWorkflow();
