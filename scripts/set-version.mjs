@@ -31,7 +31,6 @@ class Refusal extends Error {
   }
 }
 
-/** Move [workspace.package] version, answering whether it was anything else before. */
 /** The `[workspace.package]` version the checkout at `root` states, which every crate inherits. */
 export function workspaceVersion(root) {
   const path = join(root, "Cargo.toml");
@@ -49,6 +48,7 @@ export function workspaceVersion(root) {
   );
 }
 
+/** Move [workspace.package] version, answering whether it was anything else before. */
 function setWorkspaceVersion(path, version) {
   const lines = readFileSync(path, "utf8").split("\n");
   let table = "";
