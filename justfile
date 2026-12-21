@@ -37,7 +37,7 @@ install-js:
 bootstrap:
     @command -v bun >/dev/null 2>&1 || { echo "bootstrap: bun is required; install the version package.json's packageManager names" >&2; exit 1; }
     @command -v cargo >/dev/null 2>&1 || { echo "bootstrap: cargo is required; install rustup, which reads rust-toolchain.toml" >&2; exit 1; }
-    @{{ just_executable() }} install-js
+    @{{ quote(just_executable()) }} install-js
     @cargo fetch --locked --quiet
     @node scripts/python-tools.mjs
     @cd apps/explorer-e2e && out="$(bunx playwright install {{ if env("CI", "") != "" { if os() == "linux" { "--with-deps " } else { "" } } else { "" } }}chromium 2>&1)" || { printf '%s\n' "$out" >&2; echo "bootstrap: Playwright could not install Chromium (above); fix what it reports (on Linux CI its system libraries need sudo), then rerun just bootstrap" >&2; exit 1; }
