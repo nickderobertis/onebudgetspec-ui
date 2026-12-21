@@ -96,7 +96,7 @@ test("a path the package does not export is refused, not reached into", () => {
  * compiler and the @types/react packages/ui itself builds against, so this checks only what
  * the package ships.
  */
-function typecheck(source: string) {
+function typecheck(source: string, packages?: string[]) {
   const dir = scratch("ts-user");
   writeFileSync(
     join(dir, "package.json"),
@@ -105,12 +105,9 @@ function typecheck(source: string) {
   const pins = JSON.parse(readFileSync(join(root, "packages/ui/package.json"), "utf8"));
   const types = pins.devDependencies?.["@types/react"];
   if (typeof types !== "string") throw new Error("packages/ui pins no @types/react; restore it");
+  const extra = packages ?? [`@types/react@${types}`];
   ok(
-    run(
-      "npm",
-      ["install", "--silent", "--no-audit", "--no-fund", staged.npm, `@types/react@${types}`],
-      dir,
-    ),
+    run("npm", ["install", "--silent", "--no-audit", "--no-fund", staged.npm, ...extra], dir),
     "npm install for the TypeScript consumer",
   );
   writeFileSync(
@@ -130,7 +127,7 @@ function typecheck(source: string) {
   );
   writeFileSync(join(dir, "consumer.tsx"), source);
   const tsc = join(root, "node_modules", "typescript", "bin", "tsc");
-  return run("node", [tsc, "-p", join(dir, "tsconfig.json")], dir);
+  return { dir, ...run("node", [tsc, "-p", join(dir, "tsconfig.json")], dir) };
 }
 
 const TS_CONSUMER = (label: string) => `
@@ -140,11 +137,38 @@ export const view = <BudgetUiRoot {...props}>ok</BudgetUiRoot>;
 `;
 
 test("a TypeScript consumer compiles against the package's exported declarations", () => {
-  expect(typecheck(TS_CONSUMER('"Budgets"'))).toEqual({ status: 0, stdout: "", stderr: "" });
+  expect(typecheck(TS_CONSUMER('"Budgets"'))).toMatchObject({ status: 0, stdout: "", stderr: "" });
 });
 
 test("a TypeScript consumer passing the wrong prop type is refused by those declarations", () => {
   const refused = typecheck(TS_CONSUMER("3"));
   expect(refused.status).not.toBe(0);
   expect(refused.stdout).toContain("Type 'number' is not assignable to type 'string'");
+});
+
+// The oldest React the peer range admits, which a host embedding the package may still run.
+test("a consumer on React 18.3 type-checks against the package and renders it", () => {
+  const react18 = [
+    "react@18.3.1",
+    "react-dom@18.3.1",
+    "@types/react@18.3",
+    "@types/react-dom@18.3",
+  ];
+  const checked = typecheck(TS_CONSUMER('"Budgets"'), react18);
+  expect(checked).toMatchObject({ status: 0, stdout: "", stderr: "" });
+  const listed = JSON.parse(ok(run("npm", ["ls", "react", "--json"], checked.dir), "npm ls react"));
+  expect(listed?.dependencies?.react?.version).toBe("18.3.1");
+  const path = join(checked.dir, "render.mjs");
+  writeFileSync(
+    path,
+    `import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BudgetUiRoot } from "@onebudgetspec/ui";
+process.stdout.write(renderToStaticMarkup(createElement(BudgetUiRoot, { label: "Budgets" }, "ok")));`,
+  );
+  expect(run("node", [path], checked.dir)).toEqual({
+    status: 0,
+    stdout: '<section class="obs-root" aria-label="Budgets">ok</section>',
+    stderr: "",
+  });
 });
