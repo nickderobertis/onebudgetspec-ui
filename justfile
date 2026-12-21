@@ -109,9 +109,9 @@ release job phase *args:
     @node scripts/release.mjs "$@"
 
 # The test tier on its own, for iterating: the same `test` target the gate fans
-# out over, scoped to the projects this change can reach. Each project's `test`
-# target enforces coverage (95% line coverage is the default bar); lower the bar
-# only with a documented reason in AGENTS.md — never leave it unmeasured.
+# out over, scoped to the projects this change can reach. Each TypeScript project's
+# `test` target holds its own coverage floor in its bunfig.toml; Rust coverage is held
+# by the separate `coverage` target, which `check` and `ci-test` run on Linux.
 test:
     bunx nx affected --base={{base}} -t test
 
@@ -164,7 +164,7 @@ setup-llmlint:
     ./scripts/setup-llmlint.sh
 
 # LLM-judge lint (llmlint) — the non-deterministic, harness-backed tier. Kept OUT
-# of `check` on purpose: the gate stays deterministic and offline. Run it on
+# of `check` on purpose: the gate stays deterministic and needs no model credential. Run it on
 # demand locally over the configured set (or pass paths to narrow); config is the
 # composed `llmlint.yml`. In a terminal run `just setup-llmlint` once first. See
 # references/llmlint.md.

@@ -1,5 +1,6 @@
 // scripts/python-tools.mjs provisions a virtual environment once per pin set, and installs
-// again after anything that leaves the environment short of its pins. The pin file here asks
+// again when its pins change, its install was interrupted or its interpreter is gone; a
+// stamped environment is trusted otherwise (see installPythonToolsOnce). The pin file here asks
 // only for pip, which every new environment already holds, so pip resolves it offline.
 import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

@@ -411,6 +411,11 @@ export function testInstallNpm(source, version) {
   }
 }
 
+// `cargo package` verifies what it packs by building those sources alone, which is the build
+// `cargo install` runs, so a crate that would not install fails this phase. The binary those
+// sources make is run by the install journeys from the wheel, which maturin builds from the
+// same crate. A committed `cargo install` journey would compile the crate once more, minutes
+// per run, to reach no path these do not, so none exists.
 function buildCrate(ctx) {
   run("cargo", ["package", "--locked", "--allow-dirty", "-p", CRATE_NAME], {
     cwd: ctx.root,
