@@ -1,0 +1,19 @@
+{
+  "name": "report-job",
+  "tags": ["type:tooling"],
+  "targets": {
+    "budgets": {
+      "command": "bunx onebudgetspec check .github/reporting/budgets.yaml --exclude-label ci-report --save-results target/budget-results/report-job.json",
+      "outputs": ["{workspaceRoot}/target/budget-results/report-job.json"]
+    },
+    "lint": {
+      "command": "bunx onebudgetspec validate .github/reporting/budgets.yaml && node scripts/check-boundaries.mjs report-job",
+      "cache": true,
+      "inputs": [
+        "default",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/scripts/check-boundaries.mjs"
+      ]
+    }
+  }
+}

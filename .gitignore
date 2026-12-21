@@ -1,2 +1,13 @@
 # gh-secrets sync state (gh-secrets.json)
 .gh-secrets-state.json
+.gate-time.json
+/.tools/llmlint/
+target/budget-results/
+node_modules/
+/target/
+dist/
+/.tools/
+.nx/
+coverage/
+test-results/
+playwright-report/

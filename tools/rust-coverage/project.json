@@ -1,0 +1,31 @@
+{
+  "name": "onebudgetspec-ui-coverage",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "root": "tools/rust-coverage",
+  "tags": ["type:tooling"],
+  "implicitDependencies": ["onebudgetspec-ui", "onebudgetspec-ui-e2e", "onebudgetspec-ui-root"],
+  "targets": {
+    "coverage": {
+      "command": "node scripts/coverage-merge.mjs --fail-under-lines 96 --dir target/coverage-units --unit onebudgetspec-ui onebudgetspec-ui-e2e",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["onebudgetspec-ui", "onebudgetspec-ui-e2e"],
+          "target": "test"
+        }
+      ]
+    }
+  },
+  "namedInputs": {
+    "testInputs": [
+      "cargoTestInputs",
+      "{workspaceRoot}/.tool-versions",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.github/ci-tool-versions",
+      "{workspaceRoot}/scripts/nx-version-free-inputs.mjs",
+      {
+        "runtime": "node scripts/nx-version-free-inputs.mjs --ecosystem cargo"
+      }
+    ]
+  }
+}

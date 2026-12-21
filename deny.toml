@@ -1,0 +1,25 @@
+# cargo-deny policy, run by `just supply-chain` in the CI `lint` job.
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+ignore = []
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Unlicense", "ISC", "BSD-3-Clause", "Zlib"]
+confidence-threshold = 0.9
+# The list is the licences this repository accepts, not the ones today's tree happens to use.
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# A path dependency of an unpublished crate (the CLI journeys on the binary) is not a wildcard
+# a registry consumer could resolve.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

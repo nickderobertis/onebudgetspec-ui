@@ -1,0 +1,27 @@
+{
+  "name": "onebudgetspec-ui-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "bun@1.4.4",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "tests/*"
+  ],
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@onebudgetspec/cli": "0.2.0",
+    "@onebudgetspec/sdk": "0.2.0",
+    "@types/bun": "1.5.0",
+    "@types/node": "26.6.12",
+    "github-actionlint": "1.7.12",
+    "nx": "24.1.1",
+    "typescript": "6.0.3"
+  },
+  "overrides": {
+    "adm-zip": "0.6.1",
+    "minimatch": "11.0.19",
+    "tar": "8.1.10"
+  }
+}

@@ -1,0 +1,14 @@
+# Which harness and model the llmlint judge drives (https://github.com/nickderobertis/oneharness);
+# llmlint.yml pins none. Fallback mode stops at the first harness that can run at all, so one
+# file serves a contributor with Codex (codex + gpt-6.1-sol) and CI and cloud sessions, which
+# carry only claude-code (claude-code + opus-4.8) — no ONEHARNESS_* override is needed.
+# IS_SANDBOX lets claude-code run as root, as cloud sessions do.
+run_mode = "fallback"
+harnesses = ["codex", "claude-code"]
+
+[harness.codex]
+model = "gpt-6.1-sol"
+
+[harness.claude-code]
+model = "claude-opus-4-8"
+env = { IS_SANDBOX = "1" }

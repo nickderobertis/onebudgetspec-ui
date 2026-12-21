@@ -1,0 +1,32 @@
+# What this repository publishes, in onevcs's release-targets.toml schema (that repository's
+# docs/contract.md). Every target is released together at one version, the root Cargo.toml's
+# [workspace.package] version, and the tables are in publication order: the wheels first, as
+# each platform's build job finishes, then npm, then the crate last, so a crate at a version
+# means the other two exist at it. tests/workspace reconciles this file against
+# .github/workflows/release.yml and scripts/release.mjs.
+schema_version = 3
+
+# Answers what a registry currently serves for one id below (a tag is not a release; the
+# registry is).
+probe = "scripts/release-probe.mjs"
+
+[[target]]
+id = "pypi:onebudgetspec-ui-cli"
+name = "pypi"
+what = "The onebudgetspec-ui binary as wheels for Linux x86_64 and arm64, macOS arm64 and Windows x86_64."
+published_by = ".github/workflows/release.yml — the build-linux, build-linux-arm64, build-macos and build-windows jobs, each uploading its own platform's wheel with `just release <job> publish`, under crates/onebudgetspec-ui/pyproject.toml's [project] name, at Cargo.toml's [workspace.package] version."
+manifest = "Cargo.toml"
+
+[[target]]
+id = "npm:@onebudgetspec/ui"
+name = "npm"
+what = "The React components and the embeddable explorer experience, as ESM with types and a stylesheet."
+published_by = ".github/workflows/release.yml — the publish job's `just release publish publish` step, before the crate, under packages/ui/package.json's name."
+manifest = "packages/ui/package.json"
+
+[[target]]
+id = "crate:onebudgetspec-ui"
+name = "crate"
+what = "The onebudgetspec-ui library and binary, as a Rust dependent or `cargo install` takes them."
+published_by = ".github/workflows/release.yml — the publish job's `just release publish publish` step, last, under crates/onebudgetspec-ui/Cargo.toml's [package] name, at Cargo.toml's [workspace.package] version."
+manifest = "Cargo.toml"

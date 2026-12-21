@@ -1,0 +1,92 @@
+{
+  "name": "onebudgetspec-ui-e2e",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "crates/onebudgetspec-ui-e2e/tests",
+  "tags": [
+    "scope:server",
+    "type:e2e",
+    "tier:e2e"
+  ],
+  "implicitDependencies": [
+    "onebudgetspec-ui"
+  ],
+  "targets": {
+    "test": {
+      "command": "bash scripts/coverage-unit.sh onebudgetspec-ui-e2e -- nextest --locked -p onebudgetspec-ui-e2e",
+      "inputs": [
+        "testInputs",
+        "^coverageDependencyInputs",
+        "coverageTools"
+      ],
+      "outputs": [
+        "{workspaceRoot}/target/coverage-units/onebudgetspec-ui-e2e.lcov"
+      ],
+      "cache": true,
+      "dependsOn": [
+        {
+          "projects": [
+            "onebudgetspec-ui"
+          ],
+          "target": "coverage-build"
+        }
+      ]
+    },
+    "lint": {
+      "command": "cargo fmt -p onebudgetspec-ui-e2e --check && cargo clippy --locked -p onebudgetspec-ui-e2e --all-targets -- -D warnings && node scripts/check-boundaries.mjs onebudgetspec-ui-e2e",
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml",
+        "{workspaceRoot}/scripts/check-boundaries.mjs"
+      ]
+    },
+    "format": {
+      "command": "cargo fmt -p onebudgetspec-ui-e2e"
+    },
+    "test-compile": {
+      "command": "bash scripts/coverage-unit.sh --cargo -- nextest run --no-run --locked -p onebudgetspec-ui-e2e",
+      "cache": false
+    }
+  },
+  "namedInputs": {
+    "testInputs": [
+      "cargoTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/.tool-versions",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.github/ci-tool-versions",
+      "{workspaceRoot}/scripts/nx-version-free-inputs.mjs",
+      {
+        "runtime": "node scripts/nx-version-free-inputs.mjs --ecosystem cargo"
+      },
+      "{workspaceRoot}/scripts/coverage-unit.sh",
+      "{workspaceRoot}/scripts/coverage-merge.mjs",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/.config/nextest.toml",
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version rustc"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version cargo-llvm-cov"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version cargo-nextest"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version llvm-profdata"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version llvm-cov"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version llvm-readobj"
+      },
+      {
+        "env": "COVERAGE_UNIT_IGNORE_REGEX"
+      }
+    ]
+  }
+}

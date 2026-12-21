@@ -1,0 +1,21 @@
+# The onebudgetspec-ui binary as per-platform Python wheels: `pip install onebudgetspec-ui-cli`
+# puts `onebudgetspec-ui` on PATH. maturin reads the version from the crate, so the wheel is
+# always at the lockstep version.
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "onebudgetspec-ui-cli"
+description = "The onebudgetspec-ui binary: budget history and trends for onebudgetspec."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+dynamic = ["version"]
+classifiers = ["Programming Language :: Rust", "Topic :: Software Development :: Quality Assurance"]
+
+[project.urls]
+Repository = "https://github.com/nickderobertis/onebudgetspec-ui"
+
+[tool.maturin]
+bindings = "bin"

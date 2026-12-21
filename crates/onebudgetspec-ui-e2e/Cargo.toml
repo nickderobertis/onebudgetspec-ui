@@ -1,0 +1,22 @@
+[package]
+name = "onebudgetspec-ui-e2e"
+description = "The onebudgetspec-ui binary's command-line journeys, run against the built binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# Only tests/ holds anything: the suite spawns the onebudgetspec-ui binary, which the Nx
+# `test` target builds first through that crate's `coverage-build` (project.json).
+[lib]
+test = false
+doctest = false
+
+[dev-dependencies]
+onebudgetspec-ui = { path = "../onebudgetspec-ui" }
+assert_cmd.workspace = true
+predicates.workspace = true
+
+[lints]
+workspace = true

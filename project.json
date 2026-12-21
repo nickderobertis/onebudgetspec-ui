@@ -1,0 +1,6 @@
+{
+  "name": "onebudgetspec-ui-root",
+  "root": ".",
+  "tags": ["type:tooling"],
+  "targets": {}
+}

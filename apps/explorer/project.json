@@ -1,0 +1,70 @@
+{
+  "name": "explorer",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/explorer/src",
+  "tags": ["scope:explorer", "type:app"],
+  "targets": {
+    "build": {
+      "command": "bunx vite build --logLevel warn",
+      "options": {
+        "cwd": "apps/explorer"
+      },
+      "dependsOn": ["^build"],
+      "cache": true,
+      "outputs": ["{projectRoot}/dist"],
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    },
+    "test": {
+      "command": "bun test",
+      "options": {
+        "cwd": "apps/explorer"
+      },
+      "dependsOn": ["^build"],
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ],
+      "outputs": []
+    },
+    "lint": {
+      "command": "bunx biome check --error-on-warnings apps/explorer && node scripts/check-boundaries.mjs explorer",
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml",
+        "{workspaceRoot}/scripts/check-boundaries.mjs"
+      ]
+    },
+    "format": {
+      "command": "bunx biome check --write apps/explorer"
+    },
+    "typecheck": {
+      "command": "bunx tsc --noEmit -p apps/explorer/tsconfig.json",
+      "dependsOn": ["^build"],
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    }
+  },
+  "namedInputs": {
+    "testInputs": ["npmTestInputs", "{projectRoot}/**/*"]
+  }
+}
