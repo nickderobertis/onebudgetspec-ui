@@ -1,0 +1,3301 @@
+{
+  "schema_version": 1,
+  "repository": "example.test/acme/site",
+  "head_sha": "1212121212121212121212121212121212121212",
+  "base_ref": "main",
+  "run_id": "pull-12-run",
+  "run_url": "https://example.test/acme/site/actions/runs/12",
+  "attempt": 2,
+  "completed_at": "2026-01-09T07:00:00+00:00",
+  "catalog": [
+    {
+      "id": "lcp-ms",
+      "file": "pages/home/budgets.yaml",
+      "description": "lcp-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "lcp-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 300.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "frame-rate",
+      "file": "pages/home/budgets.yaml",
+      "description": "frame-rate as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "frame-rate"
+      ],
+      "unit": "fps",
+      "direction": "min",
+      "threshold": 30.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "tbt-ms",
+      "file": "pages/home/hero/budgets.yaml",
+      "description": "tbt-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "tbt-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 600.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "cls",
+      "file": "pages/blog/budgets.yaml",
+      "description": "cls as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "cls"
+      ],
+      "unit": "score",
+      "direction": "max",
+      "threshold": 30.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "js-kib",
+      "file": "pages/blog/post/budgets.yaml",
+      "description": "js-kib as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "js-kib"
+      ],
+      "unit": "kib",
+      "direction": "max",
+      "threshold": 800.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "image-kib",
+      "file": "pages/blog/post/budgets.yaml",
+      "description": "image-kib as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "image-kib"
+      ],
+      "unit": "kib",
+      "direction": "max",
+      "threshold": 1600.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "ttfb-ms",
+      "file": "pages/docs/budgets.yaml",
+      "description": "ttfb-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "ttfb-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 380.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "requests",
+      "file": "pages/docs/guide/deep/budgets.yaml",
+      "description": "requests as generated",
+      "labels": [],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "requests"
+      ],
+      "unit": "requests",
+      "direction": "max",
+      "threshold": 10.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "score",
+      "file": "pages/docs/budgets.yaml",
+      "description": "score as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "score"
+      ],
+      "unit": "ratio",
+      "direction": "min",
+      "threshold": 50.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "build-seconds",
+      "file": "pages/docs/budgets.yaml",
+      "description": "build-seconds as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure-v2.js",
+        "build-seconds"
+      ],
+      "unit": "s",
+      "direction": "max",
+      "threshold": 200.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "render-ms",
+      "file": "pages/docs/budgets.yaml",
+      "description": "render-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "render-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 800.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "heap-mib",
+      "file": "shared/budgets.yaml",
+      "description": "heap-mib as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "heap-mib"
+      ],
+      "unit": "mib",
+      "direction": "max",
+      "threshold": 600.0,
+      "timeout_seconds": null,
+      "commit_related": false
+    },
+    {
+      "id": "gap-up-ms",
+      "file": "pages/blog/budgets.yaml",
+      "description": "gap-up-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "gap-up-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 240.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "gap-down-ms",
+      "file": "pages/blog/budgets.yaml",
+      "description": "gap-down-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "gap-down-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 280.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "cache-hit-ms",
+      "file": "pages/home/budgets.yaml",
+      "description": "cache-hit-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "cache-hit-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 100.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "first-contentful-paint-ms",
+      "file": "pages/blog/budgets.yaml",
+      "description": "first-paint-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "first-paint-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 1600.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "broken-ms",
+      "file": "pages/docs/budgets.yaml",
+      "description": "broken-ms as generated",
+      "labels": [],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "broken-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 140.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "dependency-count",
+      "file": "shared/budgets.yaml",
+      "description": "dependency-count as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "dependency-count"
+      ],
+      "unit": "deps",
+      "direction": "max",
+      "threshold": 84.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-00-ms",
+      "file": "pages/home/budgets.yaml",
+      "description": "metric-00-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-00-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 200.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-01-ms",
+      "file": "pages/home/hero/budgets.yaml",
+      "description": "metric-01-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-01-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 206.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-02-ms",
+      "file": "pages/home/footer/budgets.yaml",
+      "description": "metric-02-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-02-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 212.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-03-ms",
+      "file": "pages/blog/budgets.yaml",
+      "description": "metric-03-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-03-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 218.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-04-ms",
+      "file": "pages/blog/post/budgets.yaml",
+      "description": "metric-04-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-04-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 224.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-05-ms",
+      "file": "pages/blog/post/comments/budgets.yaml",
+      "description": "metric-05-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-05-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 230.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-06-ms",
+      "file": "pages/docs/budgets.yaml",
+      "description": "metric-06-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-06-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 236.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-07-ms",
+      "file": "pages/docs/guide/budgets.yaml",
+      "description": "metric-07-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-07-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 242.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-08-ms",
+      "file": "pages/docs/guide/deep/budgets.yaml",
+      "description": "metric-08-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-08-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 248.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-09-ms",
+      "file": "shared/budgets.yaml",
+      "description": "metric-09-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-09-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 254.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-10-ms",
+      "file": "pages/home/budgets.yaml",
+      "description": "metric-10-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-10-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 260.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-11-ms",
+      "file": "pages/home/hero/budgets.yaml",
+      "description": "metric-11-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-11-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 266.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-12-ms",
+      "file": "pages/home/footer/budgets.yaml",
+      "description": "metric-12-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-12-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 272.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-13-ms",
+      "file": "pages/blog/budgets.yaml",
+      "description": "metric-13-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-13-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 278.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-14-ms",
+      "file": "pages/blog/post/budgets.yaml",
+      "description": "metric-14-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-14-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 284.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-15-ms",
+      "file": "pages/blog/post/comments/budgets.yaml",
+      "description": "metric-15-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-15-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 290.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-16-ms",
+      "file": "pages/docs/budgets.yaml",
+      "description": "metric-16-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-16-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 296.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-17-ms",
+      "file": "pages/docs/guide/budgets.yaml",
+      "description": "metric-17-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-17-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 302.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-18-ms",
+      "file": "pages/docs/guide/deep/budgets.yaml",
+      "description": "metric-18-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-18-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 308.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-19-ms",
+      "file": "shared/budgets.yaml",
+      "description": "metric-19-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-19-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 314.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-20-ms",
+      "file": "pages/home/budgets.yaml",
+      "description": "metric-20-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-20-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 320.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-21-ms",
+      "file": "pages/home/hero/budgets.yaml",
+      "description": "metric-21-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-21-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 326.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-22-ms",
+      "file": "pages/home/footer/budgets.yaml",
+      "description": "metric-22-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-22-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 332.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-23-ms",
+      "file": "pages/blog/budgets.yaml",
+      "description": "metric-23-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-23-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 338.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-24-ms",
+      "file": "pages/blog/post/budgets.yaml",
+      "description": "metric-24-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-24-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 344.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-25-ms",
+      "file": "pages/blog/post/comments/budgets.yaml",
+      "description": "metric-25-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-25-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 350.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-26-ms",
+      "file": "pages/docs/budgets.yaml",
+      "description": "metric-26-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-26-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 356.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-27-ms",
+      "file": "pages/docs/guide/budgets.yaml",
+      "description": "metric-27-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-27-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 362.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-28-ms",
+      "file": "pages/docs/guide/deep/budgets.yaml",
+      "description": "metric-28-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-28-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 368.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-29-ms",
+      "file": "shared/budgets.yaml",
+      "description": "metric-29-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-29-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 374.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-30-ms",
+      "file": "pages/home/budgets.yaml",
+      "description": "metric-30-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-30-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 380.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-31-ms",
+      "file": "pages/home/hero/budgets.yaml",
+      "description": "metric-31-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-31-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 386.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-32-ms",
+      "file": "pages/home/footer/budgets.yaml",
+      "description": "metric-32-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-32-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 392.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-33-ms",
+      "file": "pages/blog/budgets.yaml",
+      "description": "metric-33-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-33-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 398.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-34-ms",
+      "file": "pages/blog/post/budgets.yaml",
+      "description": "metric-34-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-34-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 404.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-35-ms",
+      "file": "pages/blog/post/comments/budgets.yaml",
+      "description": "metric-35-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-35-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 410.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-36-ms",
+      "file": "pages/docs/budgets.yaml",
+      "description": "metric-36-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-36-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 416.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-37-ms",
+      "file": "pages/docs/guide/budgets.yaml",
+      "description": "metric-37-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-37-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 422.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-38-ms",
+      "file": "pages/docs/guide/deep/budgets.yaml",
+      "description": "metric-38-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-38-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 428.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-39-ms",
+      "file": "shared/budgets.yaml",
+      "description": "metric-39-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-39-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 434.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-40-ms",
+      "file": "pages/home/budgets.yaml",
+      "description": "metric-40-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-40-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 440.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-41-ms",
+      "file": "pages/home/hero/budgets.yaml",
+      "description": "metric-41-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-41-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 446.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-42-ms",
+      "file": "pages/home/footer/budgets.yaml",
+      "description": "metric-42-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-42-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 452.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-43-ms",
+      "file": "pages/blog/budgets.yaml",
+      "description": "metric-43-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-43-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 458.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-44-ms",
+      "file": "pages/blog/post/budgets.yaml",
+      "description": "metric-44-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-44-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 464.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-45-ms",
+      "file": "pages/blog/post/comments/budgets.yaml",
+      "description": "metric-45-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-45-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 470.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-46-ms",
+      "file": "pages/docs/budgets.yaml",
+      "description": "metric-46-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-46-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 476.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-47-ms",
+      "file": "pages/docs/guide/budgets.yaml",
+      "description": "metric-47-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-47-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 482.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-48-ms",
+      "file": "pages/docs/guide/deep/budgets.yaml",
+      "description": "metric-48-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-48-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 488.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-49-ms",
+      "file": "shared/budgets.yaml",
+      "description": "metric-49-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-49-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 494.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-50-ms",
+      "file": "pages/home/budgets.yaml",
+      "description": "metric-50-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-50-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 500.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-51-ms",
+      "file": "pages/home/hero/budgets.yaml",
+      "description": "metric-51-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-51-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 506.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-52-ms",
+      "file": "pages/home/footer/budgets.yaml",
+      "description": "metric-52-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-52-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 512.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-53-ms",
+      "file": "pages/blog/budgets.yaml",
+      "description": "metric-53-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-53-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 518.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-54-ms",
+      "file": "pages/blog/post/budgets.yaml",
+      "description": "metric-54-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-54-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 524.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-55-ms",
+      "file": "pages/blog/post/comments/budgets.yaml",
+      "description": "metric-55-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-55-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 530.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-56-ms",
+      "file": "pages/docs/budgets.yaml",
+      "description": "metric-56-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-56-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 536.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-57-ms",
+      "file": "pages/docs/guide/budgets.yaml",
+      "description": "metric-57-ms as generated",
+      "labels": [
+        "lab"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-57-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 542.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-58-ms",
+      "file": "pages/docs/guide/deep/budgets.yaml",
+      "description": "metric-58-ms as generated",
+      "labels": [
+        "field"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-58-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 548.0,
+      "timeout_seconds": null
+    },
+    {
+      "id": "metric-59-ms",
+      "file": "shared/budgets.yaml",
+      "description": "metric-59-ms as generated",
+      "labels": [
+        "size"
+      ],
+      "measure": "reported",
+      "command": [
+        "node",
+        "measure.js",
+        "metric-59-ms"
+      ],
+      "unit": "ms",
+      "direction": "max",
+      "threshold": 554.0,
+      "timeout_seconds": null
+    }
+  ],
+  "results": {
+    "schema_version": 1,
+    "results": [
+      {
+        "id": "lcp-ms",
+        "file": "pages/home/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 300.0,
+        "verdict": "within",
+        "actual": 230.9031079155048,
+        "headroom": 69.09689208449521,
+        "headroom_percent": 23.0322973614984,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:10:00Z",
+        "ended_at": "2026-01-09T05:10:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        },
+        "samples": [
+          230.740487437568,
+          230.87977588504813,
+          231.45004457941496,
+          231.08490293756972,
+          230.9935904478072
+        ],
+        "link": {
+          "url": "https://example.test/example.test/acme/site/trace/c10dd77ba61b5f6d6ccef5b26ba2af35e3257127/lcp-ms",
+          "label": "trace"
+        }
+      },
+      {
+        "id": "frame-rate",
+        "file": "pages/home/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "fps",
+        "direction": "min",
+        "threshold": 30.0,
+        "verdict": "within",
+        "actual": 53.81570549504599,
+        "headroom": 23.81570549504599,
+        "headroom_percent": 79.38568498348663,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:10:10Z",
+        "ended_at": "2026-01-09T05:10:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "tbt-ms",
+        "file": "pages/home/hero/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 600.0,
+        "verdict": "within",
+        "actual": 358.4435485251358,
+        "headroom": 241.55645147486422,
+        "headroom_percent": 40.259408579144036,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:10:20Z",
+        "ended_at": "2026-01-09T05:10:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "cls",
+        "file": "pages/blog/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "score",
+        "direction": "max",
+        "threshold": 30.0,
+        "verdict": "within",
+        "actual": 11.84345741168049,
+        "headroom": 18.15654258831951,
+        "headroom_percent": 60.5218086277317,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:10:30Z",
+        "ended_at": "2026-01-09T05:10:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "js-kib",
+        "file": "pages/blog/post/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "kib",
+        "direction": "max",
+        "threshold": 800.0,
+        "verdict": "within",
+        "actual": 411.4529835682084,
+        "headroom": 388.5470164317916,
+        "headroom_percent": 48.56837705397395,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:10:40Z",
+        "ended_at": "2026-01-09T05:10:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "image-kib",
+        "file": "pages/blog/post/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "kib",
+        "direction": "max",
+        "threshold": 1600.0,
+        "verdict": "within",
+        "actual": 776.9053531584079,
+        "headroom": 823.0946468415921,
+        "headroom_percent": 51.443415427599504,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:10:50Z",
+        "ended_at": "2026-01-09T05:10:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "ttfb-ms",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 380.0,
+        "verdict": "within",
+        "actual": 109.84582219958105,
+        "headroom": 270.15417780041895,
+        "headroom_percent": 71.09320468432078,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:11:00Z",
+        "ended_at": "2026-01-09T05:11:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "requests",
+        "file": "pages/docs/guide/deep/budgets.yaml",
+        "labels": [],
+        "unit": "requests",
+        "direction": "max",
+        "threshold": 10.0,
+        "verdict": "within",
+        "actual": 3.0,
+        "headroom": 7.0,
+        "headroom_percent": 70.0,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:11:10Z",
+        "ended_at": "2026-01-09T05:11:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "score",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ratio",
+        "direction": "min",
+        "threshold": 50.0,
+        "verdict": "over",
+        "actual": 0.8536008574865654,
+        "headroom": -49.14639914251343,
+        "headroom_percent": -98.29279828502686,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:11:20Z",
+        "ended_at": "2026-01-09T05:11:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "build-seconds",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "s",
+        "direction": "max",
+        "threshold": 200.0,
+        "verdict": "within",
+        "actual": 106.70810808421163,
+        "headroom": 93.29189191578837,
+        "headroom_percent": 46.645945957894185,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:11:30Z",
+        "ended_at": "2026-01-09T05:11:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "render-ms",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 800.0,
+        "verdict": "within",
+        "actual": 421.35919468444143,
+        "headroom": 378.64080531555857,
+        "headroom_percent": 47.33010066444482,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:11:40Z",
+        "ended_at": "2026-01-09T05:11:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "heap-mib",
+        "file": "shared/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "mib",
+        "direction": "max",
+        "threshold": 600.0,
+        "verdict": "within",
+        "actual": 317.5662600824071,
+        "headroom": 282.4337399175929,
+        "headroom_percent": 47.07228998626549,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:11:50Z",
+        "ended_at": "2026-01-09T05:11:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "gap-up-ms",
+        "file": "pages/blog/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 240.0,
+        "verdict": "within",
+        "actual": 138.00774275987132,
+        "headroom": 101.99225724012868,
+        "headroom_percent": 42.496773850053614,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:12:10Z",
+        "ended_at": "2026-01-09T05:12:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "gap-down-ms",
+        "file": "pages/blog/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 280.0,
+        "verdict": "within",
+        "actual": 120.00770835711452,
+        "headroom": 159.99229164288548,
+        "headroom_percent": 57.140104158173386,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:12:20Z",
+        "ended_at": "2026-01-09T05:12:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "cache-hit-ms",
+        "file": "pages/home/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 100.0,
+        "verdict": "within",
+        "actual": 51.44350503341229,
+        "headroom": 48.55649496658771,
+        "headroom_percent": 48.55649496658771,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:12:30Z",
+        "ended_at": "2026-01-09T05:12:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "first-contentful-paint-ms",
+        "file": "pages/blog/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 1600.0,
+        "verdict": "within",
+        "actual": 798.3214862716696,
+        "headroom": 801.6785137283304,
+        "headroom_percent": 50.10490710802065,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:12:40Z",
+        "ended_at": "2026-01-09T05:12:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "broken-ms",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 140.0,
+        "verdict": "error",
+        "actual": null,
+        "headroom": null,
+        "headroom_percent": null,
+        "detail": null,
+        "error": "the command exited with status 1",
+        "started_at": "1970-01-01T00:00:00Z",
+        "ended_at": "1970-01-01T00:00:00Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "dependency-count",
+        "file": "shared/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "deps",
+        "direction": "max",
+        "threshold": 84.0,
+        "verdict": "within",
+        "actual": 42.0,
+        "headroom": 42.0,
+        "headroom_percent": 50.0,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:13:00Z",
+        "ended_at": "2026-01-09T05:13:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-00-ms",
+        "file": "pages/home/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 200.0,
+        "verdict": "within",
+        "actual": 103.76530517853168,
+        "headroom": 96.23469482146832,
+        "headroom_percent": 48.11734741073416,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:13:10Z",
+        "ended_at": "2026-01-09T05:13:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-01-ms",
+        "file": "pages/home/hero/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 206.0,
+        "verdict": "within",
+        "actual": 105.69473208701623,
+        "headroom": 100.30526791298377,
+        "headroom_percent": 48.69187762766202,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:13:20Z",
+        "ended_at": "2026-01-09T05:13:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-02-ms",
+        "file": "pages/home/footer/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 212.0,
+        "verdict": "within",
+        "actual": 106.08673404824903,
+        "headroom": 105.91326595175097,
+        "headroom_percent": 49.959087713090085,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:13:30Z",
+        "ended_at": "2026-01-09T05:13:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-03-ms",
+        "file": "pages/blog/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 218.0,
+        "verdict": "within",
+        "actual": 108.70270763958263,
+        "headroom": 109.29729236041737,
+        "headroom_percent": 50.13637264239329,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:13:40Z",
+        "ended_at": "2026-01-09T05:13:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-04-ms",
+        "file": "pages/blog/post/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 224.0,
+        "verdict": "within",
+        "actual": 111.1485382058425,
+        "headroom": 112.8514617941575,
+        "headroom_percent": 50.380116872391746,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:13:50Z",
+        "ended_at": "2026-01-09T05:13:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-05-ms",
+        "file": "pages/blog/post/comments/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 230.0,
+        "verdict": "within",
+        "actual": 116.62542352448486,
+        "headroom": 113.37457647551514,
+        "headroom_percent": 49.293294119789195,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:14:00Z",
+        "ended_at": "2026-01-09T05:14:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-06-ms",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 236.0,
+        "verdict": "within",
+        "actual": 116.7488576124296,
+        "headroom": 119.2511423875704,
+        "headroom_percent": 50.530145079478984,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:14:10Z",
+        "ended_at": "2026-01-09T05:14:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-07-ms",
+        "file": "pages/docs/guide/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 242.0,
+        "verdict": "within",
+        "actual": 119.32529146274223,
+        "headroom": 122.67470853725777,
+        "headroom_percent": 50.69202832118089,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:14:20Z",
+        "ended_at": "2026-01-09T05:14:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-08-ms",
+        "file": "pages/docs/guide/deep/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 248.0,
+        "verdict": "within",
+        "actual": 126.09948394924294,
+        "headroom": 121.90051605075706,
+        "headroom_percent": 49.153433891434304,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:14:30Z",
+        "ended_at": "2026-01-09T05:14:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-09-ms",
+        "file": "shared/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 254.0,
+        "verdict": "within",
+        "actual": 125.66080399407147,
+        "headroom": 128.33919600592853,
+        "headroom_percent": 50.5272425220191,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:14:40Z",
+        "ended_at": "2026-01-09T05:14:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-10-ms",
+        "file": "pages/home/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 260.0,
+        "verdict": "within",
+        "actual": 130.40881853832747,
+        "headroom": 129.59118146167253,
+        "headroom_percent": 49.842762100643284,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:14:50Z",
+        "ended_at": "2026-01-09T05:14:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-11-ms",
+        "file": "pages/home/hero/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 266.0,
+        "verdict": "within",
+        "actual": 134.19080279516308,
+        "headroom": 131.80919720483692,
+        "headroom_percent": 49.55232977625448,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:15:00Z",
+        "ended_at": "2026-01-09T05:15:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-12-ms",
+        "file": "pages/home/footer/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 272.0,
+        "verdict": "within",
+        "actual": 135.78944854722616,
+        "headroom": 136.21055145277384,
+        "headroom_percent": 50.07740862234332,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:15:10Z",
+        "ended_at": "2026-01-09T05:15:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-13-ms",
+        "file": "pages/blog/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 278.0,
+        "verdict": "within",
+        "actual": 138.3518071813987,
+        "headroom": 139.6481928186013,
+        "headroom_percent": 50.23316288438896,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:15:20Z",
+        "ended_at": "2026-01-09T05:15:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-14-ms",
+        "file": "pages/blog/post/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 284.0,
+        "verdict": "within",
+        "actual": 141.03883901530077,
+        "headroom": 142.96116098469923,
+        "headroom_percent": 50.33843696644339,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:15:30Z",
+        "ended_at": "2026-01-09T05:15:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-15-ms",
+        "file": "pages/blog/post/comments/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 290.0,
+        "verdict": "within",
+        "actual": 145.94328929338695,
+        "headroom": 144.05671070661305,
+        "headroom_percent": 49.67472782986657,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:15:40Z",
+        "ended_at": "2026-01-09T05:15:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-16-ms",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 296.0,
+        "verdict": "within",
+        "actual": 148.38132170180927,
+        "headroom": 147.61867829819073,
+        "headroom_percent": 49.87117510074011,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:15:50Z",
+        "ended_at": "2026-01-09T05:15:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-17-ms",
+        "file": "pages/docs/guide/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 302.0,
+        "verdict": "within",
+        "actual": 150.5596321172246,
+        "headroom": 151.4403678827754,
+        "headroom_percent": 50.14581717972696,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:16:00Z",
+        "ended_at": "2026-01-09T05:16:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-18-ms",
+        "file": "pages/docs/guide/deep/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 308.0,
+        "verdict": "within",
+        "actual": 154.03186601145856,
+        "headroom": 153.96813398854144,
+        "headroom_percent": 49.989653892383586,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:16:10Z",
+        "ended_at": "2026-01-09T05:16:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-19-ms",
+        "file": "shared/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 314.0,
+        "verdict": "within",
+        "actual": 154.3542171801659,
+        "headroom": 159.6457828198341,
+        "headroom_percent": 50.84260599357774,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:16:20Z",
+        "ended_at": "2026-01-09T05:16:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-20-ms",
+        "file": "pages/home/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 320.0,
+        "verdict": "within",
+        "actual": 157.38852197613815,
+        "headroom": 162.61147802386185,
+        "headroom_percent": 50.81608688245682,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:16:30Z",
+        "ended_at": "2026-01-09T05:16:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-21-ms",
+        "file": "pages/home/hero/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 326.0,
+        "verdict": "within",
+        "actual": 160.90737542306903,
+        "headroom": 165.09262457693097,
+        "headroom_percent": 50.64190937942668,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:16:40Z",
+        "ended_at": "2026-01-09T05:16:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-22-ms",
+        "file": "pages/home/footer/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 332.0,
+        "verdict": "within",
+        "actual": 165.88566543985937,
+        "headroom": 166.11433456014063,
+        "headroom_percent": 50.034438120524285,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:16:50Z",
+        "ended_at": "2026-01-09T05:16:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-23-ms",
+        "file": "pages/blog/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 338.0,
+        "verdict": "within",
+        "actual": 170.84328076954066,
+        "headroom": 167.15671923045934,
+        "headroom_percent": 49.454650659899215,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:17:00Z",
+        "ended_at": "2026-01-09T05:17:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-24-ms",
+        "file": "pages/blog/post/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 344.0,
+        "verdict": "within",
+        "actual": 173.57306480005823,
+        "headroom": 170.42693519994177,
+        "headroom_percent": 49.542713720913305,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:17:10Z",
+        "ended_at": "2026-01-09T05:17:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-25-ms",
+        "file": "pages/blog/post/comments/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 350.0,
+        "verdict": "within",
+        "actual": 175.0194168116176,
+        "headroom": 174.9805831883824,
+        "headroom_percent": 49.99445233953783,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:17:20Z",
+        "ended_at": "2026-01-09T05:17:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-26-ms",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 356.0,
+        "verdict": "within",
+        "actual": 179.21084284363474,
+        "headroom": 176.78915715636526,
+        "headroom_percent": 49.65987560572058,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:17:30Z",
+        "ended_at": "2026-01-09T05:17:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-27-ms",
+        "file": "pages/docs/guide/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 362.0,
+        "verdict": "within",
+        "actual": 178.69757143443994,
+        "headroom": 183.30242856556006,
+        "headroom_percent": 50.63602999048621,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:17:40Z",
+        "ended_at": "2026-01-09T05:17:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-28-ms",
+        "file": "pages/docs/guide/deep/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 368.0,
+        "verdict": "within",
+        "actual": 184.8982138049158,
+        "headroom": 183.1017861950842,
+        "headroom_percent": 49.755920161707664,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:17:50Z",
+        "ended_at": "2026-01-09T05:17:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-29-ms",
+        "file": "shared/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 374.0,
+        "verdict": "within",
+        "actual": 188.504536338401,
+        "headroom": 185.495463661599,
+        "headroom_percent": 49.59771755657727,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:18:00Z",
+        "ended_at": "2026-01-09T05:18:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-30-ms",
+        "file": "pages/home/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 380.0,
+        "verdict": "within",
+        "actual": 188.99624039276802,
+        "headroom": 191.00375960723198,
+        "headroom_percent": 50.26414726506104,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:18:10Z",
+        "ended_at": "2026-01-09T05:18:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-31-ms",
+        "file": "pages/home/hero/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 386.0,
+        "verdict": "within",
+        "actual": 193.1478028531315,
+        "headroom": 192.8521971468685,
+        "headroom_percent": 49.96170910540634,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:18:20Z",
+        "ended_at": "2026-01-09T05:18:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-32-ms",
+        "file": "pages/home/footer/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 392.0,
+        "verdict": "within",
+        "actual": 195.08868076086074,
+        "headroom": 196.91131923913926,
+        "headroom_percent": 50.2324793977396,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:18:30Z",
+        "ended_at": "2026-01-09T05:18:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-33-ms",
+        "file": "pages/blog/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 398.0,
+        "verdict": "within",
+        "actual": 199.44030656457926,
+        "headroom": 198.55969343542074,
+        "headroom_percent": 49.88937020990471,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:18:40Z",
+        "ended_at": "2026-01-09T05:18:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-34-ms",
+        "file": "pages/blog/post/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 404.0,
+        "verdict": "within",
+        "actual": 201.93253858252498,
+        "headroom": 202.06746141747502,
+        "headroom_percent": 50.01669837066214,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:18:50Z",
+        "ended_at": "2026-01-09T05:18:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-35-ms",
+        "file": "pages/blog/post/comments/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 410.0,
+        "verdict": "within",
+        "actual": 205.63915393644447,
+        "headroom": 204.36084606355553,
+        "headroom_percent": 49.84410879598915,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:19:00Z",
+        "ended_at": "2026-01-09T05:19:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-36-ms",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 416.0,
+        "verdict": "within",
+        "actual": 209.98669523477497,
+        "headroom": 206.01330476522503,
+        "headroom_percent": 49.522429030102174,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:19:10Z",
+        "ended_at": "2026-01-09T05:19:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-37-ms",
+        "file": "pages/docs/guide/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 422.0,
+        "verdict": "within",
+        "actual": 211.99782209726928,
+        "headroom": 210.00217790273072,
+        "headroom_percent": 49.763549266049935,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:19:20Z",
+        "ended_at": "2026-01-09T05:19:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-38-ms",
+        "file": "pages/docs/guide/deep/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 428.0,
+        "verdict": "within",
+        "actual": 214.39080022352306,
+        "headroom": 213.60919977647694,
+        "headroom_percent": 49.908691536560035,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:19:30Z",
+        "ended_at": "2026-01-09T05:19:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-39-ms",
+        "file": "shared/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 434.0,
+        "verdict": "within",
+        "actual": 216.26999007066107,
+        "headroom": 217.73000992933893,
+        "headroom_percent": 50.16820505284307,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:19:40Z",
+        "ended_at": "2026-01-09T05:19:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-40-ms",
+        "file": "pages/home/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 440.0,
+        "verdict": "within",
+        "actual": 219.09092583344605,
+        "headroom": 220.90907416655395,
+        "headroom_percent": 50.2066077651259,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:19:50Z",
+        "ended_at": "2026-01-09T05:19:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-41-ms",
+        "file": "pages/home/hero/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 446.0,
+        "verdict": "within",
+        "actual": 221.9584502808971,
+        "headroom": 224.0415497191029,
+        "headroom_percent": 50.233531327153116,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:20:00Z",
+        "ended_at": "2026-01-09T05:20:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-42-ms",
+        "file": "pages/home/footer/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 452.0,
+        "verdict": "within",
+        "actual": 226.1672349127173,
+        "headroom": 225.8327650872827,
+        "headroom_percent": 49.963001125505016,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:20:10Z",
+        "ended_at": "2026-01-09T05:20:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-43-ms",
+        "file": "pages/blog/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 458.0,
+        "verdict": "within",
+        "actual": 232.31643470793324,
+        "headroom": 225.68356529206676,
+        "headroom_percent": 49.275887618355185,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:20:20Z",
+        "ended_at": "2026-01-09T05:20:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-44-ms",
+        "file": "pages/blog/post/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 464.0,
+        "verdict": "within",
+        "actual": 233.4549536769943,
+        "headroom": 230.5450463230057,
+        "headroom_percent": 49.6864323971995,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:20:30Z",
+        "ended_at": "2026-01-09T05:20:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-45-ms",
+        "file": "pages/blog/post/comments/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 470.0,
+        "verdict": "within",
+        "actual": 234.7981755382397,
+        "headroom": 235.2018244617603,
+        "headroom_percent": 50.04294137484262,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:20:40Z",
+        "ended_at": "2026-01-09T05:20:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-46-ms",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 476.0,
+        "verdict": "within",
+        "actual": 240.1694420054231,
+        "headroom": 235.8305579945769,
+        "headroom_percent": 49.54423487281027,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:20:50Z",
+        "ended_at": "2026-01-09T05:20:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-47-ms",
+        "file": "pages/docs/guide/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 482.0,
+        "verdict": "within",
+        "actual": 238.40852266748504,
+        "headroom": 243.59147733251496,
+        "headroom_percent": 50.53765089886202,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:21:00Z",
+        "ended_at": "2026-01-09T05:21:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-48-ms",
+        "file": "pages/docs/guide/deep/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 488.0,
+        "verdict": "within",
+        "actual": 243.24637228515903,
+        "headroom": 244.75362771484097,
+        "headroom_percent": 50.15443190877888,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:21:10Z",
+        "ended_at": "2026-01-09T05:21:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-49-ms",
+        "file": "shared/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 494.0,
+        "verdict": "within",
+        "actual": 249.4307292516824,
+        "headroom": 244.5692707483176,
+        "headroom_percent": 49.50794954419385,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:21:20Z",
+        "ended_at": "2026-01-09T05:21:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-50-ms",
+        "file": "pages/home/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 500.0,
+        "verdict": "within",
+        "actual": 250.44702169312595,
+        "headroom": 249.55297830687405,
+        "headroom_percent": 49.91059566137481,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:21:30Z",
+        "ended_at": "2026-01-09T05:21:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-51-ms",
+        "file": "pages/home/hero/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 506.0,
+        "verdict": "within",
+        "actual": 251.98047742769626,
+        "headroom": 254.01952257230374,
+        "headroom_percent": 50.201486674368326,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:21:40Z",
+        "ended_at": "2026-01-09T05:21:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-52-ms",
+        "file": "pages/home/footer/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 512.0,
+        "verdict": "within",
+        "actual": 256.1220068669361,
+        "headroom": 255.8779931330639,
+        "headroom_percent": 49.97617053380154,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:21:50Z",
+        "ended_at": "2026-01-09T05:21:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-53-ms",
+        "file": "pages/blog/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 518.0,
+        "verdict": "within",
+        "actual": 258.7261788570649,
+        "headroom": 259.2738211429351,
+        "headroom_percent": 50.05286122450485,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:22:00Z",
+        "ended_at": "2026-01-09T05:22:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-54-ms",
+        "file": "pages/blog/post/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 524.0,
+        "verdict": "within",
+        "actual": 260.49242275271564,
+        "headroom": 263.50757724728436,
+        "headroom_percent": 50.287705581542816,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:22:10Z",
+        "ended_at": "2026-01-09T05:22:15Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-55-ms",
+        "file": "pages/blog/post/comments/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 530.0,
+        "verdict": "within",
+        "actual": 264.3407015362754,
+        "headroom": 265.6592984637246,
+        "headroom_percent": 50.124395936551814,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:22:20Z",
+        "ended_at": "2026-01-09T05:22:25Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-56-ms",
+        "file": "pages/docs/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 536.0,
+        "verdict": "within",
+        "actual": 268.0599768360938,
+        "headroom": 267.9400231639062,
+        "headroom_percent": 49.98881029177354,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:22:30Z",
+        "ended_at": "2026-01-09T05:22:35Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-57-ms",
+        "file": "pages/docs/guide/budgets.yaml",
+        "labels": [
+          "lab"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 542.0,
+        "verdict": "within",
+        "actual": 274.306182320875,
+        "headroom": 267.693817679125,
+        "headroom_percent": 49.39000326183118,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:22:40Z",
+        "ended_at": "2026-01-09T05:22:45Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-58-ms",
+        "file": "pages/docs/guide/deep/budgets.yaml",
+        "labels": [
+          "field"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 548.0,
+        "verdict": "within",
+        "actual": 272.73348579287705,
+        "headroom": 275.26651420712295,
+        "headroom_percent": 50.231115731226815,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:22:50Z",
+        "ended_at": "2026-01-09T05:22:55Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      },
+      {
+        "id": "metric-59-ms",
+        "file": "shared/budgets.yaml",
+        "labels": [
+          "size"
+        ],
+        "unit": "ms",
+        "direction": "max",
+        "threshold": 554.0,
+        "verdict": "within",
+        "actual": 276.905178172787,
+        "headroom": 277.094821827213,
+        "headroom_percent": 50.01711585328755,
+        "detail": null,
+        "error": null,
+        "started_at": "2026-01-09T05:23:00Z",
+        "ended_at": "2026-01-09T05:23:05Z",
+        "host": {
+          "load1": null,
+          "cpus": 1,
+          "mem_available_mib": null,
+          "conditions": {}
+        }
+      }
+    ]
+  },
+  "unavailable": [],
+  "analysis": {
+    "min_noise_ratio": 3.5
+  }
+}

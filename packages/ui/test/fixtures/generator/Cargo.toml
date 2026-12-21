@@ -1,0 +1,17 @@
+# Writes the fixture host the history tests ask onebudgetspec about: `cargo run --release`
+# from this directory (or `just ui-fixtures`). It is not a member of the repository's Cargo
+# workspace: nothing ships from it and no gate builds it, and its output under ../host is
+# committed, so the tests never compile it.
+[package]
+name = "onebudgetspec-ui-fixtures"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+onebudgetspec-core = { version = "=0.3.3", features = ["testing"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[workspace]
