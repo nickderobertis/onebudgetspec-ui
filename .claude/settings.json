@@ -27,7 +27,6 @@
       "Bash(just supply-chain)",
       "Bash(bun audit)",
       "Bash(bunx nx show projects:*)",
-      "Bash(bunx nx run:*)",
       "Bash(just setup-llmlint)",
       "Bash(just session-setup)",
       "Bash(just lint-llm:*)",

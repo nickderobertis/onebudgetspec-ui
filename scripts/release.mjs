@@ -33,7 +33,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ensurePythonTools, hostPython, TOOLS_VENV, venvScript } from "./python-tools.mjs";
+import { hostPython, installPythonToolsOnce, TOOLS_VENV, venvScript } from "./python-tools.mjs";
 import {
   BINARY,
   binaryVersion,
@@ -260,7 +260,7 @@ const crateRelease = (version) =>
   );
 
 function buildWheel(ctx, job) {
-  ensurePythonTools();
+  installPythonToolsOnce();
   const out = join(ctx.out, STAGE.wheel);
   removeDir(out);
   run(
@@ -434,7 +434,7 @@ function buildCrate(ctx) {
 function stageHostWheel(ctx) {
   const dir = join(ctx.out, STAGE.wheel);
   if (existsSync(dir) && readdirSync(dir).some((name) => name.endsWith(".whl"))) return;
-  ensurePythonTools();
+  installPythonToolsOnce();
   run(
     venvScript(TOOLS_VENV, "pip"),
     [

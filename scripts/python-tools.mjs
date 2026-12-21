@@ -30,7 +30,7 @@ export function venvPython(venv) {
   return venvScript(venv, "python");
 }
 
-/** The repository's own tools environment, provisioned by {@link ensurePythonTools}. */
+/** The repository's own tools environment, provisioned by {@link installPythonToolsOnce}. */
 export const TOOLS_VENV = join(root, ".tools", "python");
 
 /** @returns {never} */
@@ -84,15 +84,17 @@ function readText(path, next) {
   }
 }
 
-/** The pin file {@link ensurePythonTools} installs by default. */
+/** The pin file {@link installPythonToolsOnce} installs by default. */
 export const TOOLS_PINS = join(root, "scripts", "python-tools.txt");
 
 /**
- * Install the pins of `requirements` into `venv` unless that exact pin set is already there.
- * The stamp is written only after pip succeeds, so a changed pin, an interrupted install or a
- * removed interpreter is installed again on the next run.
+ * Install the pins of `requirements` into `venv` once per pin set: a stamp beside the
+ * interpreter records the set pip last installed, and a run that finds both trusts it and
+ * installs nothing. The stamp is written only after pip succeeds, so a changed pin, an
+ * interrupted install or a removed interpreter installs again; a tool removed by hand from a
+ * stamped environment does not, so delete .tools/python to start that environment over.
  */
-export function ensurePythonTools({ venv = TOOLS_VENV, requirements = TOOLS_PINS } = {}) {
+export function installPythonToolsOnce({ venv = TOOLS_VENV, requirements = TOOLS_PINS } = {}) {
   const pins = readText(requirements, "restore it from git, or fix its permissions");
   const stamp = join(venv, "installed-pins.txt");
   const python = venvPython(venv);
@@ -116,7 +118,7 @@ export function ensurePythonTools({ venv = TOOLS_VENV, requirements = TOOLS_PINS
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    ensurePythonTools();
+    installPythonToolsOnce();
   } catch (error) {
     process.stderr.write(
       error.quiet

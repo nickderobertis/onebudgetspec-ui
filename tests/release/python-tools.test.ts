@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensurePythonTools, hostPython, venvPython } from "../../scripts/python-tools.mjs";
+import { hostPython, installPythonToolsOnce, venvPython } from "../../scripts/python-tools.mjs";
 import { root, run, scratch, WINDOWS } from "./support";
 
 function setup(label: string) {
@@ -17,14 +17,14 @@ function setup(label: string) {
 
 test("a new environment gets its pins and a stamp naming them", () => {
   const tools = setup("python-tools-new");
-  ensurePythonTools(tools);
+  installPythonToolsOnce(tools);
   expect(existsSync(venvPython(tools.venv))).toBe(true);
   expect(readFileSync(tools.stamp, "utf8")).toBe("pip\n");
 });
 
 test("an environment already holding its pins is left alone: pip is not run again", () => {
   const tools = setup("python-tools-current");
-  ensurePythonTools(tools);
+  installPythonToolsOnce(tools);
   // With pip gone, a second install could only fail; returning cleanly shows none was tried.
   const removed = run(venvPython(tools.venv), [
     "-m",
@@ -35,43 +35,43 @@ test("an environment already holding its pins is left alone: pip is not run agai
     "pip",
   ]);
   expect(removed.status).toBe(0);
-  expect(() => ensurePythonTools(tools)).not.toThrow();
+  expect(() => installPythonToolsOnce(tools)).not.toThrow();
   expect(run(venvPython(tools.venv), ["-m", "pip", "--version"]).status).not.toBe(0);
 });
 
 test("a changed pin set installs again and moves the stamp", () => {
   const tools = setup("python-tools-changed");
-  ensurePythonTools(tools);
+  installPythonToolsOnce(tools);
   writeFileSync(tools.requirements, "pip\nsetuptools>=0; python_version < '3'\n");
-  ensurePythonTools(tools);
+  installPythonToolsOnce(tools);
   expect(readFileSync(tools.stamp, "utf8")).toBe("pip\nsetuptools>=0; python_version < '3'\n");
 });
 
 test("an environment whose interpreter is gone is made again despite a current stamp", () => {
   const tools = setup("python-tools-removed");
-  ensurePythonTools(tools);
+  installPythonToolsOnce(tools);
   rmSync(venvPython(tools.venv));
-  ensurePythonTools(tools);
+  installPythonToolsOnce(tools);
   expect(existsSync(venvPython(tools.venv))).toBe(true);
 });
 
 test("a failed install refuses with a next action and leaves the stamp stale, so a rerun recovers", () => {
   const tools = setup("python-tools-failed");
-  ensurePythonTools(tools);
+  installPythonToolsOnce(tools);
   writeFileSync(tools.requirements, "./no-such-project\n");
-  expect(() => ensurePythonTools(tools)).toThrow(
+  expect(() => installPythonToolsOnce(tools)).toThrow(
     /pip could not install .*pins\.txt: .*; check the pins there and network access to PyPI, then rerun/s,
   );
   expect(readFileSync(tools.stamp, "utf8")).toBe("pip\n");
   writeFileSync(tools.requirements, "pip\n# recovered\n");
-  ensurePythonTools(tools);
+  installPythonToolsOnce(tools);
   expect(readFileSync(tools.stamp, "utf8")).toBe("pip\n# recovered\n");
 });
 
 test("a missing pin file is refused with what to restore", () => {
   const tools = setup("python-tools-no-pins");
   rmSync(tools.requirements);
-  expect(() => ensurePythonTools(tools)).toThrow(
+  expect(() => installPythonToolsOnce(tools)).toThrow(
     /could not read .*pins\.txt \(ENOENT\); restore it from git, or fix its permissions/,
   );
 });
@@ -79,7 +79,7 @@ test("a missing pin file is refused with what to restore", () => {
 test("an unreadable stamp is refused, saying to delete it so the next run installs", () => {
   const tools = setup("python-tools-bad-stamp");
   mkdirSync(tools.stamp, { recursive: true });
-  expect(() => ensurePythonTools(tools)).toThrow(
+  expect(() => installPythonToolsOnce(tools)).toThrow(
     /could not read .*installed-pins\.txt \(EISDIR\); delete .* so the next run installs again/,
   );
 });
@@ -88,7 +88,7 @@ test("an environment that cannot be made is refused with Python's reason and wha
   const { requirements } = setup("python-tools-blocked");
   const blocker = join(scratch("python-tools-blocker"), "a-file");
   writeFileSync(blocker, "not a directory\n");
-  expect(() => ensurePythonTools({ venv: join(blocker, "venv"), requirements })).toThrow(
+  expect(() => installPythonToolsOnce({ venv: join(blocker, "venv"), requirements })).toThrow(
     `could not create a virtual environment at ${join(blocker, "venv")}`,
   );
 });
