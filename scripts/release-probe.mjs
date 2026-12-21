@@ -38,7 +38,11 @@ function origin(name, fallback) {
   }
   return value;
 }
-/** Each declared id: the URL its registry answers it at, and where that answer's version is. */
+/**
+ * Each declared id: the URL its registry answers it at, and where that answer's version is.
+ * These are the providers' public APIs, so no file here can be their source: the publish
+ * job's `verify` phase runs this probe against the real registries on every release.
+ */
 export const TARGETS = {
   "npm:@onebudgetspec/ui": {
     url: () =>

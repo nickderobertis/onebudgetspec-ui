@@ -48,6 +48,8 @@ import {
   scratchDir,
   WHEEL_NAME,
 } from "./release-artifacts.mjs";
+import { TARGETS as PROBE_TARGETS } from "./release-probe.mjs";
+import { SEMVER_RE } from "./semver.mjs";
 import { setVersion, VERSION_RE } from "./set-version.mjs";
 import { verifyStaged } from "./verify-staged-release.mjs";
 
@@ -227,6 +229,8 @@ function origin(name, real) {
   }
   return value;
 }
+// The providers' release routes. Their contract is checked where it can be, against the real
+// registries: each release job's `verify` phase reads them there after publishing.
 const pypiRelease = (version) =>
   fetchRelease(
     `${origin("PYPI", "https://pypi.org")}/pypi/${WHEEL_NAME}/${version}/json`,
@@ -529,7 +533,16 @@ async function publishJobPhase(ctx, phase) {
   await retry(`crates.io does not serve ${CRATE_NAME} ${ctx.version}`, async () =>
     Boolean(await crateRelease(ctx.version)),
   );
-  return `npm and crates.io serve ${ctx.version}`;
+  // Every artifact is now published, so the probe a consumer asks is run against the real
+  // registries: a provider that moved a route or a field fails this release, not a consumer.
+  const probe = fileURLToPath(new URL("./release-probe.mjs", import.meta.url));
+  for (const id of Object.keys(PROBE_TARGETS)) {
+    await retry(`the release probe answers no version for ${id}`, async () => {
+      const asked = spawnSync(process.execPath, [probe, id], { encoding: "utf8" });
+      return asked.status === 0 && SEMVER_RE.test(asked.stdout.trim());
+    });
+  }
+  return `npm and crates.io serve ${ctx.version}, and the probe answers every target`;
 }
 
 export function parseArgs(argv) {
