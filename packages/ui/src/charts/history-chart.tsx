@@ -6,7 +6,7 @@ import { type ReactNode, useState } from "react";
 import type { BudgetPoint, BudgetStep, Commit, HistoryBudget, Suspects } from "../data/types";
 import { formatDay, formatTime, formatValue, safeUrl, shortSha, toneOf } from "../shared/format";
 import { cx, type PartClassNames, part } from "../shared/ui";
-import { extent, padded, timeOf, useWidth } from "./measure";
+import { extent, padded, type TextProps, timeOf, timeTick, useWidth } from "./measure";
 
 /** Props of {@link HistoryChart}. */
 export interface HistoryChartProps {
@@ -259,22 +259,25 @@ export function HistoryChart({
                   numTicks={4}
                   axisClassName="obs-axis obs-axis-y"
                   tickFormat={(value) => formatValue(Number(value))}
-                  tickLabelProps={{
-                    className: "obs-chart-label obs-tick-y",
-                    textAnchor: "end",
-                    dx: -4,
-                    dy: 3,
-                  }}
+                  tickLabelProps={(value) =>
+                    ({
+                      className: "obs-chart-label obs-tick-y",
+                      textAnchor: "end",
+                      dx: -4,
+                      dy: 3,
+                      "data-value": Number(value),
+                    }) as TextProps
+                  }
                 />
                 <AxisBottom
                   top={innerHeight}
                   scale={x}
-                  numTicks={Math.max(2, Math.floor(plotWidth / 90))}
+                  tickValues={timeTicks(x, Math.max(2, Math.floor(plotWidth / 90)))}
                   axisClassName="obs-axis obs-axis-x"
                   tickFormat={(value) =>
                     formatDay(value instanceof Date ? value.getTime() : Number(value))
                   }
-                  tickLabelProps={{ className: "obs-chart-label obs-tick-x", textAnchor: "middle" }}
+                  tickLabelProps={(value) => timeTick(value, "obs-chart-label obs-tick-x")}
                 />
                 {each.steps.map(({ step, index: stepIndex }) => {
                   const from = clampX(timeOf(step.from));
@@ -494,6 +497,13 @@ export function HistoryChart({
       ) : null}
     </figure>
   );
+}
+
+/** A time axis's ticks: the scale's own, or its two ends where it gives fewer than two, so
+ * every part's times can be read off its axis. */
+function timeTicks(x: ReturnType<typeof scaleTime<number>>, count: number): Date[] {
+  const ticks = x.ticks(count);
+  return ticks.length >= 2 ? ticks : x.domain();
 }
 
 function DividerCommit({

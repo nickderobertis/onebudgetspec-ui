@@ -1,4 +1,15 @@
+import type { TickLabelProps } from "@visx/axis";
 import { type RefObject, useEffect, useRef, useState } from "react";
+
+/** The props an axis gives each tick's label. */
+export type TextProps = Exclude<TickLabelProps<unknown>, (...args: never[]) => unknown>;
+
+/** A time axis tick's label props: centred, carrying the time it stands for, so a reader of the
+ * drawn chart can place any other time on the same axis. */
+export function timeTick(value: unknown, className: string): TextProps {
+  const time = value instanceof Date ? value.getTime() : Number(value);
+  return { className, textAnchor: "middle", "data-time": time } as TextProps;
+}
 
 /** The width an element is drawn at, followed as it changes; `fallback` on a server and before
  * the first measurement. */

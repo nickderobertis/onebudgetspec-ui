@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { HistoryShifts } from "../data/types";
 import { formatDay, formatSigma, formatTime, shortSha, toneOf } from "../shared/format";
 import { cx, type PartClassNames, part } from "../shared/ui";
-import { timeOf, useWidth } from "./measure";
+import { timeOf, timeTick, useWidth } from "./measure";
 
 /** Props of {@link ShiftTimeline}. */
 export interface ShiftTimelineProps {
@@ -93,7 +93,7 @@ export function ShiftTimeline({
           numTicks={Math.max(2, Math.floor((width - LABEL_WIDTH) / 110))}
           tickFormat={(value) => formatDay(value instanceof Date ? value.getTime() : Number(value))}
           axisClassName={part("obs-axis", "axis", classNames)}
-          tickLabelProps={{ className: "obs-chart-label", textAnchor: "middle" }}
+          tickLabelProps={(value) => timeTick(value, "obs-chart-label")}
         />
       </svg>
     </div>
