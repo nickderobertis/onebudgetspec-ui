@@ -1,0 +1,179 @@
+import type {
+  BudgetRow,
+  HistoryBudget,
+  HistoryChange,
+  HistoryIndex,
+  HistoryList,
+  HistoryShifts,
+  HistoryTree,
+  IndexRow,
+} from "@onebudgetspec/sdk";
+
+export type {
+  BudgetRow,
+  HistoryBudget,
+  HistoryChange,
+  HistoryIndex,
+  HistoryList,
+  HistoryShifts,
+  HistoryTree,
+  IndexRow,
+};
+
+/** A row's state, as onebudgetspec names it. */
+export type BudgetState = BudgetRow["state"];
+/** The order a list is in: onebudgetspec's rank (`"change"`) or alphabetical (`"name"`). */
+export type BudgetSort = "change" | "name";
+/** How many budgets are in each state. */
+export type Totals = HistoryList["totals"];
+/** A baseline step. */
+export type Step = NonNullable<BudgetRow["baseline"]>;
+/** A substantial change. */
+export type Change = NonNullable<BudgetRow["change"]>;
+/** A regression followed to its end. */
+export type Regression = NonNullable<BudgetRow["regression"]>;
+/** The commits a change is suspected of. */
+export type Suspects = NonNullable<BudgetRow["suspects"]>;
+/** A commit of the base branch. */
+export type Commit = Suspects["commits"][number];
+/** A link a budget or result carries. */
+export type Link = NonNullable<BudgetRow["link"]>;
+/** The settings a unit is judged by. */
+export type Analysis = HistoryTree["analysis"];
+/** One setting and the layer it came from. */
+export type AnalysisSetting = Analysis["confidence"];
+/** One unit a list answered for. */
+export type ListedUnit = HistoryList["units"][number];
+/** One measurement of a budget. */
+export type BudgetPoint = HistoryBudget["points"][number];
+/** One baseline step of a budget's story. */
+export type BudgetStep = HistoryBudget["steps"][number];
+/** One stretch of a budget's story. */
+export type BudgetStretch = HistoryBudget["stretches"][number];
+/** One substantial shift. */
+export type Shift = HistoryShifts["shifts"][number];
+/** A window `since` to `until`. */
+export type Window = HistoryList["window"];
+
+/** Every state, in the order onebudgetspec's own documents list them. */
+export const STATES: readonly BudgetState[] = [
+  "worse",
+  "fixed",
+  "accepted",
+  "better",
+  "normal",
+  "learning",
+  "unmeasured",
+];
+
+/** What `list` is asked: every filter `onebudgetspec history list` takes. */
+export interface ListQuery {
+  /** The units asked about; every unit when absent. */
+  unit?: string[];
+  /** A budgets file, or a folder whose files to keep. */
+  path?: string;
+  /** Keep budgets carrying at least one of these labels. */
+  label?: string[];
+  /** Keep budgets whose id, file or description holds this text, ignoring case. */
+  search?: string;
+  /** Narrow the rows, never the totals, to these states. */
+  state?: BudgetState[];
+  /** The order. */
+  sort?: BudgetSort;
+  /** The window's start, as RFC 3339 or a date. */
+  since?: string;
+  /** The window's end. */
+  until?: string;
+  /** Where the page starts: a `next_cursor` an earlier page gave. */
+  cursor?: string;
+  /** How many rows a page holds. */
+  limit?: number;
+}
+
+/** What `tree` is asked: one level of one unit. */
+export interface TreeQuery {
+  unit: string;
+  path?: string;
+  label?: string[];
+  search?: string;
+  since?: string;
+  until?: string;
+}
+
+/** What `budget` is asked: one budget's story. */
+export interface BudgetQuery {
+  unit: string;
+  file: string;
+  id: string;
+  since?: string;
+  until?: string;
+}
+
+/** What `shifts` is asked. */
+export interface ShiftsQuery {
+  units?: string[];
+  since?: string;
+  until?: string;
+}
+
+/** What `change` is asked: one change's result. */
+export interface ChangeQuery {
+  unit: string;
+  /** What the change is known by, such as `pull/12`. */
+  ref: string;
+  /** Its head commit. */
+  head?: string;
+  /** The base commit it landed as. */
+  commit?: string;
+  search?: string;
+  state?: BudgetState[];
+  sort?: BudgetSort;
+  cursor?: string;
+  limit?: number;
+}
+
+/** What `refresh` is asked: the units to look at, every unit when absent. */
+export interface RefreshQuery {
+  units?: string[];
+}
+
+/** Where budget history comes from: a live server, exported files or documents in memory. */
+export interface BudgetDataSource {
+  list(q: ListQuery): Promise<HistoryList>;
+  tree(q: TreeQuery): Promise<HistoryTree>;
+  budget(q: BudgetQuery): Promise<HistoryBudget>;
+  shifts(q: ShiftsQuery): Promise<HistoryShifts>;
+  change(q: ChangeQuery): Promise<HistoryChange>;
+  /** Look for newer results; absent when the data is static. */
+  refresh?(q: RefreshQuery): Promise<{ changed: string[] }>;
+}
+
+/** How a consumer regroups rows: the unit a row belongs to, that unit's label, and the row's
+ * folder path inside it. */
+export type GroupBy = (row: BudgetRow) => { unit: string; label: string; path: string[] };
+
+/** A question a data source could not answer, with the reason it was given. */
+export class BudgetSourceError extends Error {
+  /** The HTTP status, for a source that asked a server; absent otherwise. */
+  readonly status: number | undefined;
+  /** The machine-readable code a server gave, when it gave one. */
+  readonly code: string | undefined;
+
+  constructor(message: string, options: { status?: number; code?: string } = {}) {
+    super(message);
+    this.name = "BudgetSourceError";
+    this.status = options.status;
+    this.code = options.code;
+  }
+}
+
+/** A static source was asked for a change its export does not hold. */
+export class NotInExportError extends BudgetSourceError {
+  constructor(query: ChangeQuery) {
+    super(
+      `${query.unit} ${query.ref}${query.head ? ` at ${query.head}` : ""} is not in this export`,
+      { code: "not_in_export" },
+    );
+    this.name = "NotInExportError";
+  }
+}

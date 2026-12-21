@@ -1,0 +1,101 @@
+import { AxisBottom } from "@visx/axis";
+import { Group } from "@visx/group";
+import { scaleLinear, scaleTime } from "@visx/scale";
+import { Line } from "@visx/shape";
+import type { ReactNode } from "react";
+import type { HistoryShifts } from "../data/types";
+import { formatDay, formatSigma, formatTime, shortSha, toneOf } from "../shared/format";
+import { cx, type PartClassNames, part } from "../shared/ui";
+import { timeOf, useWidth } from "./measure";
+
+/** Props of {@link ShiftTimeline}. */
+export interface ShiftTimelineProps {
+  shifts: HistoryShifts;
+  /** Each unit's label; the unit itself where none is given. */
+  labels?: Readonly<Record<string, string>>;
+  height?: number;
+  className?: string;
+  classNames?: PartClassNames<"row" | "shift" | "axis">;
+}
+
+const LABEL_WIDTH = 120;
+const ROW = 32;
+
+/** Each shift of a window at its time, in its unit's row, larger the further it moved. Worse
+ * and better shifts carry their verdict's colour. */
+export function ShiftTimeline({
+  shifts,
+  labels = {},
+  className,
+  classNames,
+}: ShiftTimelineProps): ReactNode {
+  const [ref, width] = useWidth<HTMLDivElement>(640);
+  const units = shifts.units.map((unit) => unit.unit);
+  for (const shift of shifts.shifts) if (!units.includes(shift.unit)) units.push(shift.unit);
+  const height = units.length * ROW + 28;
+  const x = scaleTime<number>({
+    domain: [new Date(shifts.window.since), new Date(shifts.window.until)],
+    range: [LABEL_WIDTH, Math.max(LABEL_WIDTH + 40, width - 12)],
+  });
+  const largest = Math.max(1, ...shifts.shifts.map((shift) => Math.min(shift.noise_ratio, 50)));
+  const radius = scaleLinear<number>({ domain: [0, largest], range: [3, 9] });
+  return (
+    <div ref={ref} className={cx("obs-shift-timeline", className)}>
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`${shifts.shifts.length} ${shifts.shifts.length === 1 ? "shift" : "shifts"} from ${formatTime(shifts.window.since)} to ${formatTime(shifts.window.until)}`}
+      >
+        {units.map((unit, row) => (
+          <Group
+            key={unit}
+            top={row * ROW + ROW / 2}
+            className={part("obs-shift-row", "row", classNames)}
+            data-unit={unit}
+          >
+            <text className="obs-chart-label" x={0} y={4}>
+              {labels[unit] ?? unit}
+            </text>
+            <Line
+              from={{ x: LABEL_WIDTH, y: 0 }}
+              to={{ x: width - 12, y: 0 }}
+              className="obs-chart-grid"
+            />
+            {shifts.shifts
+              .filter((shift) => shift.unit === unit)
+              .map((shift) => (
+                <circle
+                  key={`${shift.file}\n${shift.id}\n${shift.at}`}
+                  className={part(
+                    `obs-shift obs-mark obs-tone-${toneOf(shift.state)}`,
+                    "shift",
+                    classNames,
+                  )}
+                  data-part="shift"
+                  data-at={shift.at}
+                  data-id={shift.id}
+                  cx={x(new Date(timeOf(shift.at)))}
+                  cy={0}
+                  r={radius(Math.min(shift.noise_ratio, 50))}
+                >
+                  <title>
+                    {`${shift.id} (${shift.file}): ${shift.state}, ${formatSigma(shift.noise_ratio)}${shift.gradual ? ", gradual" : ""} at ${formatTime(shift.at)}${shift.commit ? `, ${shortSha(shift.commit.sha)}` : ""}`}
+                  </title>
+                </circle>
+              ))}
+          </Group>
+        ))}
+        <AxisBottom
+          top={units.length * ROW}
+          scale={x}
+          numTicks={Math.max(2, Math.floor((width - LABEL_WIDTH) / 110))}
+          tickFormat={(value) => formatDay(value instanceof Date ? value.getTime() : Number(value))}
+          axisClassName={part("obs-axis", "axis", classNames)}
+          tickLabelProps={{ className: "obs-chart-label", textAnchor: "middle" }}
+        />
+      </svg>
+    </div>
+  );
+}
