@@ -30,13 +30,13 @@ export function formatAmount(amount: number, unit?: string): string {
 }
 
 /** A signed relative change, such as `+24%`: a whole percent, one decimal below 1% so a small
- * change never reads `−0%`, two below 0.1%. */
+ * change never reads `−0%`, and one significant figure below 0.05%, where one decimal is 0. */
 export function formatPercent(percent: number): string {
   const abs = Math.abs(percent);
   const sign = percent > 0 ? "+" : percent < 0 ? MINUS : "";
   let digits: string;
   if (abs === 0) digits = "0";
-  else if (abs >= 1 || Math.round(abs) >= 1) digits = String(Math.round(abs));
+  else if (abs >= 1) digits = String(Math.round(abs));
   else if (abs >= 0.05) digits = abs.toFixed(1);
   else digits = Number(abs.toPrecision(1)).toString();
   return `${sign}${digits}%`;

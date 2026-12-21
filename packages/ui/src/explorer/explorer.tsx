@@ -713,6 +713,7 @@ function BudgetPage({
         ) : null}
         <SavedSteps row={row} />
         {budget.left_out ? <Shortened budget={budget} /> : null}
+        {link ? <span className="obs-quiet"> · </span> : null}
         <OwnLink link={link} renderLink={settings.renderLink} />
       </p>
       <div className="obs-budget-strip">
