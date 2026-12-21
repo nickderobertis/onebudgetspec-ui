@@ -59,6 +59,11 @@
         "{workspaceRoot}/.github/ci-tool-versions",
         "{workspaceRoot}/rust-toolchain.toml"
       ]
+    },
+    "budgets": {
+      "command": "bunx onebudgetspec check packages/ui/budgets.yaml --save-results target/budget-results/ui.json",
+      "dependsOn": ["build"],
+      "outputs": ["{workspaceRoot}/target/budget-results/ui.json"]
     }
   },
   "namedInputs": {

@@ -1,0 +1,15 @@
+# The budgets @onebudgetspec/ui holds itself to, checked by its `budgets` target.
+schema_version: 1
+budgets:
+  - id: ui-library-gzip-kb
+    measure: reported
+    command: [node, budgets/bundle-size.mjs]
+    unit: kb
+    direction: max
+    threshold: 75
+    description: >-
+      Gzipped kilobytes a consumer's bundle gains from importing everything @onebudgetspec/ui
+      exports, styles and chart packages included and React left out: one minified production
+      bundle of all six entry points and the stylesheet, built from the package's own build.
+      It protects what adding the library costs a consumer to download; the detail gives each
+      entry point alone and the chart packages.
