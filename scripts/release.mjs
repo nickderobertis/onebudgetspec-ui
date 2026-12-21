@@ -33,13 +33,15 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ensurePythonTools, TOOLS_VENV, venvScript } from "./python-tools.mjs";
+import { ensurePythonTools, hostPython, TOOLS_VENV, venvScript } from "./python-tools.mjs";
 import {
   BINARY,
   binaryVersion,
   CRATE_NAME,
+  crateVersion,
   installWheel,
   NPM_NAME,
+  npmVersion,
   onlyFile,
   Refusal,
   removeDir,
@@ -47,10 +49,11 @@ import {
   STAGE,
   scratchDir,
   WHEEL_NAME,
+  wheelVersion,
 } from "./release-artifacts.mjs";
 import { TARGETS as PROBE_TARGETS } from "./release-probe.mjs";
 import { SEMVER_RE } from "./semver.mjs";
-import { setVersion, VERSION_RE } from "./set-version.mjs";
+import { setVersion, VERSION_RE, workspaceVersion } from "./set-version.mjs";
 import { verifyStaged } from "./verify-staged-release.mjs";
 
 const WINDOWS = process.platform === "win32";
@@ -276,6 +279,18 @@ function buildWheel(ctx, job) {
   return wheel;
 }
 
+/**
+ * Refuse to publish `artifact` unless it states this release's `version`: a publish phase
+ * runs on its own, so what the build phase staged is checked again at the upload.
+ */
+function publishable(artifact, stated, ctx) {
+  if (stated !== ctx.version) {
+    throw new Refusal(
+      `${artifact} is at ${stated}, not ${ctx.version}; stage this release again with its build phase (--tag ${ctx.tag}), then rerun publish`,
+    );
+  }
+}
+
 /** Install the wheel into an empty environment and run its entry point. */
 export function testInstallWheel(source, version, options) {
   const scratch = scratchDir("wheel-install");
@@ -454,6 +469,12 @@ async function buildJobPhase(ctx, job, phase) {
   }
   if (phase === "publish") {
     const wheel = onlyFile(join(ctx.out, STAGE.wheel), ".whl", "wheel");
+    if (!BUILD_JOBS[job].wheelTag.test(wheel)) {
+      throw new Refusal(
+        `${wheel} is not tagged for ${job}'s platform; stage it with this job's build phase, then rerun publish`,
+      );
+    }
+    publishable(wheel, wheelVersion(wheel, hostPython()), ctx);
     const token = process.env.PYPI_TOKEN;
     if (!token) throw new Refusal("PYPI_TOKEN is not set; add the PYPI_TOKEN repository secret");
     run(
@@ -505,19 +526,25 @@ async function publishJobPhase(ctx, phase) {
   if (phase === "publish") {
     for (const artifact of PUBLISH_ORDER) {
       if (artifact === "npm" && !(await npmRelease(ctx.version))) {
+        const tgz = onlyFile(join(ctx.out, STAGE.npm), ".tgz", "npm package");
+        publishable(tgz, npmVersion(tgz), ctx);
         const token = process.env.NODE_AUTH_TOKEN;
         if (!token)
           throw new Refusal("NODE_AUTH_TOKEN is not set; add the NPM_TOKEN repository secret");
         const userconfig = join(scratchDir("npmrc"), ".npmrc");
         // biome-ignore lint/suspicious/noTemplateCurlyInString: npm expands ${NODE_AUTH_TOKEN} from the environment as it reads this file, so the token itself is never written to disk.
         writeFileSync(userconfig, "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n");
-        const tgz = onlyFile(join(ctx.out, STAGE.npm), ".tgz", "npm package");
         run("npm", ["publish", tgz, "--access", "public", "--userconfig", userconfig], {
           problem: `npm could not publish ${NPM_NAME} ${ctx.version}`,
           next: "fix what it reports, then rerun this phase",
         });
       }
       if (artifact === "crate" && !(await crateRelease(ctx.version))) {
+        // cargo publish packages the checkout again: both the crate the build phase staged
+        // from it and the checkout itself must be at this release.
+        const crate = onlyFile(join(ctx.out, STAGE.crate), ".crate", "crate");
+        publishable(crate, crateVersion(crate), ctx);
+        publishable(join(ctx.root, "Cargo.toml"), workspaceVersion(ctx.root), ctx);
         if (!process.env.CARGO_REGISTRY_TOKEN) {
           throw new Refusal("CARGO_REGISTRY_TOKEN is not set; add the repository secret");
         }

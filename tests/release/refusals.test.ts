@@ -4,7 +4,7 @@
 // broken on purpose, so no release is staged; the registries are a local server.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { hostPython } from "../../scripts/python-tools.mjs";
 import { forCmd, testInstallWheel } from "../../scripts/release.mjs";
@@ -96,9 +96,14 @@ const npmDoc = { name: "@onebudgetspec/ui", version: "1.2.3" };
 const crateDoc = { version: { crate: "onebudgetspec-ui", num: "1.2.3" } };
 
 /** Run a phase against the local registry: spawned, so the server answers while it runs. */
-async function release(job: string, phase: string, env: Record<string, string> = {}) {
+async function release(
+  job: string,
+  phase: string,
+  env: Record<string, string> = {},
+  where: string[] = away(phase),
+) {
   const origin = registry.url.origin;
-  const child = Bun.spawn(["node", RELEASE, job, phase, "--tag", "v1.2.3", ...away(phase)], {
+  const child = Bun.spawn(["node", RELEASE, job, phase, "--tag", "v1.2.3", ...where], {
     cwd: root,
     env: {
       ...process.env,
@@ -600,4 +605,79 @@ test("an argument Windows' shell would read is quoted when it has a space, refus
   expect(() => forCmd(["C:\\stage & calc"], "npm could not install")).toThrow(
     'npm could not install: "C:\\\\stage & calc" holds a character Windows\' shell would interpret',
   );
+});
+
+/** A --root whose Cargo.toml states `checkout`, and an --out staging `files`, for a publish. */
+function stagedFor(label: string, files: Record<string, Buffer>, checkout = "1.2.3") {
+  const at = scratch(`${label}-root`);
+  const out = scratch(`${label}-out`);
+  writeFileSync(join(at, "Cargo.toml"), `[workspace.package]\nversion = "${checkout}"\n`);
+  for (const [path, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(out, path)), { recursive: true });
+    writeFileSync(join(out, path), body);
+  }
+  return ["--root", at, "--out", out];
+}
+
+// No token is set, so a publish that skipped the check would refuse for the token instead.
+const noTokens = { NODE_AUTH_TOKEN: "", CARGO_REGISTRY_TOKEN: "", PYPI_TOKEN: "" };
+const npmAt = (version: string) =>
+  tgz(tarEntry("package/package.json", `{ "name": "@onebudgetspec/ui", "version": "${version}" }`));
+const crateAt = (version: string) =>
+  tgz(
+    tarEntry(
+      `onebudgetspec-ui-${version}/Cargo.toml`,
+      `[package]\nname = "onebudgetspec-ui"\nversion = "${version}"\n`,
+    ),
+  );
+
+test("a staged npm package at another version is not published", async () => {
+  answers = {};
+  const where = stagedFor("publish-npm-stale", {
+    "npm/onebudgetspec-ui-9.9.9.tgz": npmAt("9.9.9"),
+  });
+  const ran = await release("publish", "publish", noTokens, where);
+  expect(ran.status).toBe(1);
+  expect(ran.stderr).toContain(
+    "onebudgetspec-ui-9.9.9.tgz is at 9.9.9, not 1.2.3; stage this release again",
+  );
+});
+
+test("a staged crate at another version is not published", async () => {
+  answers = { [NPM_PATH]: json(npmDoc) };
+  const where = stagedFor("publish-crate-stale", {
+    "crate/onebudgetspec-ui-9.9.9.crate": crateAt("9.9.9"),
+  });
+  const ran = await release("publish", "publish", noTokens, where);
+  expect(ran.status).toBe(1);
+  expect(ran.stderr).toContain("onebudgetspec-ui-9.9.9.crate is at 9.9.9, not 1.2.3");
+});
+
+test("a checkout at another version publishes no crate, though its staged crate matches", async () => {
+  answers = { [NPM_PATH]: json(npmDoc) };
+  const where = stagedFor(
+    "publish-checkout-stale",
+    { "crate/onebudgetspec-ui-1.2.3.crate": crateAt("1.2.3") },
+    "9.9.9",
+  );
+  const ran = await release("publish", "publish", noTokens, where);
+  expect(ran.status).toBe(1);
+  expect(ran.stderr).toMatch(/Cargo\.toml is at 9\.9\.9, not 1\.2\.3/);
+});
+
+test("a staged wheel at another version, or for another platform, is not uploaded", async () => {
+  const name = "onebudgetspec_ui_cli-9.9.9-py3-none-manylinux_2_17_x86_64.whl";
+  const where = stagedFor("publish-wheel-stale", {});
+  const out = where[3] ?? "";
+  mkdirSync(join(out, "wheels"));
+  wheel(join(out, "wheels", name), {
+    "onebudgetspec_ui_cli-9.9.9.dist-info/METADATA":
+      "Metadata-Version: 2.1\nName: onebudgetspec-ui-cli\nVersion: 9.9.9\n",
+  });
+  const stale = await release("build-linux", "publish", noTokens, where);
+  expect(stale.status).toBe(1);
+  expect(stale.stderr).toContain(`${name} is at 9.9.9, not 1.2.3`);
+  const elsewhere = await release("build-macos", "publish", noTokens, where);
+  expect(elsewhere.status).toBe(1);
+  expect(elsewhere.stderr).toContain(`${name} is not tagged for build-macos's platform`);
 });

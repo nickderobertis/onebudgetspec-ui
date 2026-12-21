@@ -32,6 +32,23 @@ class Refusal extends Error {
 }
 
 /** Move [workspace.package] version, answering whether it was anything else before. */
+/** The `[workspace.package]` version the checkout at `root` states, which every crate inherits. */
+export function workspaceVersion(root) {
+  const path = join(root, "Cargo.toml");
+  let table = "";
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    const header = /^\s*\[([^[\]]+)\]\s*(#.*)?$/.exec(line);
+    if (header) table = header[1].trim();
+    else if (table === "workspace.package") {
+      const version = /^version\s*=\s*"([^"]*)"/.exec(line)?.[1];
+      if (version !== undefined) return version;
+    }
+  }
+  throw new Refusal(
+    `${path} has no [workspace.package] version = "..." line; restore that line (every member inherits it through version.workspace = true), then rerun`,
+  );
+}
+
 function setWorkspaceVersion(path, version) {
   const lines = readFileSync(path, "utf8").split("\n");
   let table = "";
