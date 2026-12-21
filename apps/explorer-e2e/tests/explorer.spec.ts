@@ -32,11 +32,14 @@ test("the region wears the default tokens, and a consumer's ancestor restyles it
   const region = page.getByRole("region", { name: "onebudgetspec explorer" });
   await expect(region).toHaveCSS("color", "rgb(31, 35, 40)");
   await expect(region).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(region).toHaveCSS("font-family", "system-ui, sans-serif");
   // A consumer sets the tokens on any ancestor of the region, here the page's body.
   await page.evaluate(() => {
     document.body.style.setProperty("--obs-color-text", "rgb(1, 2, 3)");
     document.body.style.setProperty("--obs-color-surface", "rgb(4, 5, 6)");
+    document.body.style.setProperty("--obs-font-family", "Georgia, serif");
   });
   await expect(region).toHaveCSS("color", "rgb(1, 2, 3)");
   await expect(region).toHaveCSS("background-color", "rgb(4, 5, 6)");
+  await expect(region).toHaveCSS("font-family", "Georgia, serif");
 });
