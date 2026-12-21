@@ -352,7 +352,7 @@ test.describe("the whole experience over live data", () => {
       ];
       const live = consumer.history.json<{
         rows: { file: string; id: string; state: string }[];
-        totals: Record<string, number>;
+        totals: { budgets: number; worse: number };
       }>(args);
       // The exported files of the same history show the same rows and counts.
       const fromExport = await exported().list({
