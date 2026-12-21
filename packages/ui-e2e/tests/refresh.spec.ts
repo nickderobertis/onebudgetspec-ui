@@ -9,7 +9,6 @@ import { type Consumer, SHOP, SITE, serveConsumer } from "../support/serve";
 /** Late enough that both later results fall inside the page's window. */
 const LATER_NOW = new Date("2026-01-09T09:00:00Z");
 const BUDGET = `#/budget/${encodeURIComponent(SITE)}/${encodeURIComponent("pages/home/budgets.yaml")}/lcp-ms`;
-const UNIT = `#/unit/${encodeURIComponent(SITE)}`;
 /** When lcp-ms was last measured as the fixture first holds it, and after each later result. */
 const HELD = "2026-01-09 05:10 UTC";
 const LATER_1 = "2026-01-09 06:10 UTC";
