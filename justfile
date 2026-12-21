@@ -73,7 +73,7 @@ gate-body: check supply-chain
 supply-chain:
     cargo deny --log-level error check
     RUSTFLAGS="-D warnings" cargo hack check --rust-version --workspace --all-targets --locked
-    @out="$(cargo machete 2>&1)" || { printf '%s\n' "$out" >&2; exit 1; }
+    @out="$(cargo machete 2>&1)" || { printf '%s\n' "$out" >&2; echo "supply-chain: remove each unused dependency cargo machete lists above (or, if one is used in a way it cannot see, list it under [package.metadata.cargo-machete] ignored), then rerun just supply-chain" >&2; exit 1; }
     bun audit
 
 # llmlint: ignore-block[external_service_suite_stays_out_of_the_affected_tier] The setup brief requires the install and staged-release journeys to run in the test-linux gate, which runs this recipe; they reach a registry only to fetch dependencies, as bootstrap does, and test no external service.
