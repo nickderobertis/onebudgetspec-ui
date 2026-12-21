@@ -79,6 +79,9 @@ export interface BudgetExplorerProps {
   title?: string;
   renderLink?: RenderLink;
   renderCommitExtra?: RenderCommitExtra;
+  /** The consumer's own controls, drawn in the header inside the explorer's data provider, so
+   * they can use its hooks, such as `useBudgetRefresh()`. */
+  children?: ReactNode;
   className?: string;
   classNames?: PartClassNames<ExplorerPart>;
 }
@@ -183,6 +186,7 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
         <div className="obs-explorer-tools">
           <RefreshControl units={routeUnit ? [routeUnit] : units.map((unit) => unit.unit)} />
           <WindowPicker days={days} onChange={setDays} />
+          {props.children}
         </div>
       </header>
       <div className="obs-explorer-body">

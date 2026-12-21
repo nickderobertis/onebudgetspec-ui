@@ -235,10 +235,12 @@ export function createStaticSource(
       );
       const shifts = file.shifts
         .filter((shift) => within(shift.at, window))
-        .map((shift) => ({
-          ...shift,
-          unit: groupOf.get(`${shift.unit}\n${shift.file}\n${shift.id}`) ?? shift.unit,
-        }))
+        // Regrouped, a shift of a budget no longer declared belongs to no unit and is left out.
+        .flatMap((shift) => {
+          const unit = groupOf.get(`${shift.unit}\n${shift.file}\n${shift.id}`);
+          if (unit === undefined) return options.groupBy ? [] : [shift];
+          return [{ ...shift, unit }];
+        })
         .filter((shift) => !q.units?.length || q.units.includes(shift.unit));
       const units = loaded.units
         .filter((unit) => !q.units?.length || q.units.includes(unit.unit))

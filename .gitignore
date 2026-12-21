@@ -11,3 +11,4 @@ dist/
 coverage/
 test-results/
 playwright-report/
+packages/ui-e2e/.consumer/

@@ -1,0 +1,58 @@
+{
+  "name": "ui-e2e",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "packages/ui-e2e",
+  "tags": ["scope:ui", "type:e2e"],
+  "implicitDependencies": ["ui"],
+  "targets": {
+    "e2e": {
+      "command": "bunx playwright test --config playwright.config.ts",
+      "dependsOn": [
+        {
+          "projects": ["ui"],
+          "target": "build"
+        }
+      ],
+      "cache": true,
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ],
+      "outputs": [],
+      "options": {
+        "cwd": "packages/ui-e2e"
+      }
+    },
+    "lint": {
+      "command": "bunx biome check --error-on-warnings packages/ui-e2e && node scripts/check-boundaries.mjs ui-e2e",
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml",
+        "{workspaceRoot}/scripts/check-boundaries.mjs"
+      ]
+    },
+    "format": {
+      "command": "bunx biome check --write packages/ui-e2e"
+    },
+    "typecheck": {
+      "command": "bunx tsc --noEmit -p packages/ui-e2e/tsconfig.json",
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    }
+  },
+  "namedInputs": {
+    "testInputs": ["npmTestInputs", "{projectRoot}/**/*", "!{projectRoot}/.consumer/**/*"]
+  }
+}

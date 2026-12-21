@@ -1,0 +1,32 @@
+/* The consumer's own design tokens, and its own styling of the parts it classes. */
+:root {
+  --brand-ink: rgb(24, 33, 77);
+  --brand-paper: rgb(250, 247, 240);
+  --brand-accent: rgb(122, 46, 143);
+  --brand-row: rgb(240, 232, 214);
+  --brand-font: Georgia, serif;
+}
+
+body {
+  margin: 0;
+  background: var(--brand-paper);
+  color: var(--brand-ink);
+  font-family: var(--brand-font);
+}
+
+.consumer-link {
+  color: var(--brand-accent);
+}
+
+.consumer-row {
+  background: var(--brand-row);
+}
+
+.consumer-name {
+  color: var(--brand-ink);
+  font-family: var(--brand-font);
+}
+
+.consumer-commit-extra {
+  color: var(--brand-accent);
+}
