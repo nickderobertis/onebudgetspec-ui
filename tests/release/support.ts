@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { hostJob } from "../../scripts/release.mjs";
+import { forCmd, hostJob } from "../../scripts/release.mjs";
 
 export const root = resolve(import.meta.dir, "../..");
 export const WINDOWS = process.platform === "win32";
@@ -25,11 +25,14 @@ export interface Ran {
 }
 
 export function run(command: string, args: string[], cwd = root, env = {}): Ran {
-  const done = spawnSync(command, args, {
+  // npm and just are .cmd shims on Windows, started only through its shell, so their
+  // arguments are quoted, or refused, as scripts/release.mjs does for its own.
+  const shell = WINDOWS && ["npm", "just"].includes(command);
+  const done = spawnSync(command, shell ? forCmd(args, `${command} could not run`) : args, {
     cwd,
     encoding: "utf8",
     env: { ...process.env, ...env },
-    shell: WINDOWS && ["npm", "just"].includes(command),
+    shell,
   });
   return { status: done.status, stdout: done.stdout ?? "", stderr: done.stderr ?? "" };
 }

@@ -33,14 +33,14 @@ install-js:
 # lockfile per ecosystem, not one per project — then the pinned Python tools the wheel is
 # built with and the browser the explorer's journeys drive. On a Linux CI runner the browser's
 # system libraries are installed too (the runner's passwordless sudo); a contributor's
-# machine provides its own. Every CI job runs this first.
+# machine provides its own. Every CI job that builds or tests runs this first.
 bootstrap:
     @command -v bun >/dev/null 2>&1 || { echo "bootstrap: bun is required; install the version package.json's packageManager names" >&2; exit 1; }
     @command -v cargo >/dev/null 2>&1 || { echo "bootstrap: cargo is required; install rustup, which reads rust-toolchain.toml" >&2; exit 1; }
     @{{ just_executable() }} install-js
     @cargo fetch --locked --quiet
     @node scripts/python-tools.mjs
-    @cd apps/explorer-e2e && bunx playwright install {{ if env("CI", "") != "" { if os() == "linux" { "--with-deps " } else { "" } } else { "" } }}chromium > /dev/null
+    @cd apps/explorer-e2e && out="$(bunx playwright install {{ if env("CI", "") != "" { if os() == "linux" { "--with-deps " } else { "" } } else { "" } }}chromium 2>&1)" || { printf '%s\n' "$out" >&2; echo "bootstrap: Playwright could not install Chromium (above); fix what it reports (on Linux CI its system libraries need sudo), then rerun just bootstrap" >&2; exit 1; }
 
 # Full quality gate. Defaults to the AFFECTED tier: every target that this change
 # can reach, and nothing else — the tier development and review run. `just check

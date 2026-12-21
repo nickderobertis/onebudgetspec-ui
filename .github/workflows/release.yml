@@ -1,5 +1,5 @@
 # Build, verify and publish everything a published GitHub Release ships. The Release that
-# fires this is the one release-plz.yml cut; creating one by hand is the supported fallback.
+# fires this is the one release-plz.yml cut.
 #
 # One build job per platform this repository releases, each natively on that platform's
 # runner and held to 30 minutes: it builds every artifact for its targets once, installs and

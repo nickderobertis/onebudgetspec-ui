@@ -6,7 +6,7 @@
 # It authenticates with a PAT (RELEASE_PLZ_TOKEN) precisely so that the Release it cuts fires
 # release.yml and the pull request it opens runs ci.yml: a tag, release or pull request
 # created by the default GITHUB_TOKEN triggers no workflow. Without the token (a fork, or a
-# clone not yet configured) every step after the guard is skipped.
+# clone not yet configured) the release steps after the guard are skipped.
 
 name: Release-plz
 
