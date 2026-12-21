@@ -197,6 +197,36 @@ function useHeld(): Held {
   return held;
 }
 
+const nothing = () => Promise.reject(new Error("no BudgetDataProvider holds a source"));
+
+/** What a hook that asks nothing reads where no provider stands, so a component given its
+ * document directly renders alone. */
+const IDLE: Held = {
+  source: { list: nothing, tree: nothing, budget: nothing, shifts: nothing, change: nothing },
+  days: DEFAULT_WINDOW_DAYS,
+  setDays: () => undefined,
+  since: "",
+  versions: {},
+  lastLook: undefined,
+  looking: false,
+  lookError: undefined,
+  refresh: async () => ({ changed: [] }),
+  canRefresh: false,
+  autoRefresh: false,
+  onScreen: new Map(),
+  cache: new Map(),
+};
+
+/** The provider's holdings; where none stands, the idle ones, as long as nothing is asked. */
+function useHeldFor(asking: boolean): Held {
+  const held = useContext(DataContext);
+  if (held) return held;
+  if (asking) {
+    throw new Error("a budget hook was used outside a BudgetDataProvider; wrap the view in one");
+  }
+  return IDLE;
+}
+
 /** The data source the nearest {@link BudgetDataProvider} holds. */
 export function useBudgetSource(): BudgetDataSource {
   return useHeld().source;
@@ -272,7 +302,7 @@ function useAsked<T>(
   units: readonly string[] | undefined,
   ask: (source: BudgetDataSource) => Promise<T>,
 ): Loaded<T> {
-  const held = useHeld();
+  const held = useHeldFor(query !== undefined);
   const version = units?.length
     ? units.map((unit) => held.versions[unit] ?? 0).join(",")
     : String(Object.values(held.versions).reduce((sum, each) => sum + each, 0));
@@ -321,14 +351,14 @@ function useAsked<T>(
 
 /** One page of a list, over the provider's window. `undefined` asks nothing. */
 export function useBudgetList(query: ListQuery | undefined): Loaded<HistoryList> {
-  const { since } = useHeld();
+  const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
   return useAsked("list", asked, query?.unit, (source) => source.list(asked as ListQuery));
 }
 
 /** One level of a unit's tree, over the provider's window. */
 export function useBudgetTree(query: TreeQuery | undefined): Loaded<HistoryTree> {
-  const { since } = useHeld();
+  const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
   return useAsked("tree", asked, query ? [query.unit] : undefined, (source) =>
     source.tree(asked as TreeQuery),
@@ -337,7 +367,7 @@ export function useBudgetTree(query: TreeQuery | undefined): Loaded<HistoryTree>
 
 /** One budget's story, over the provider's window. */
 export function useBudgetStory(query: BudgetQuery | undefined): Loaded<HistoryBudget> {
-  const { since } = useHeld();
+  const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
   return useAsked("budget", asked, query ? [query.unit] : undefined, (source) =>
     source.budget(asked as BudgetQuery),
@@ -346,7 +376,7 @@ export function useBudgetStory(query: BudgetQuery | undefined): Loaded<HistoryBu
 
 /** The shifts of the provider's window. */
 export function useBudgetShifts(query: ShiftsQuery | undefined): Loaded<HistoryShifts> {
-  const { since } = useHeld();
+  const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
   return useAsked("shifts", asked, query?.units, (source) => source.shifts(asked as ShiftsQuery));
 }
@@ -364,7 +394,7 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
   more: () => void;
   hasMore: boolean;
 } {
-  const { since, versions, source, cache } = useHeld();
+  const { since, versions, source, cache } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
   const version = query?.unit?.length
     ? query.unit.map((unit) => versions[unit] ?? 0).join(",")

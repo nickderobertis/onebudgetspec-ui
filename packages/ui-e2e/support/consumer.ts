@@ -76,6 +76,9 @@ export async function buildConsumer(): Promise<void> {
   const reference = createRequire(join(PROJECT, "package.json")).resolve(
     "@oneharness/ui/styles.css",
   );
+  // Served from the consumer's public folder, so the build copies it as it is.
+  mkdirSync(join(WORK, "public", "reference"), { recursive: true });
+  cpSync(reference, join(WORK, "public", "reference", "oneharness.css"));
   const pages = readdirSync(WORK).filter((name) => name.endsWith(".html"));
   const { build } = await import("vite");
   const react_ = (await import("@vitejs/plugin-react")).default;
@@ -94,8 +97,6 @@ export async function buildConsumer(): Promise<void> {
       },
     },
   });
-  mkdirSync(join(DIST, "reference"), { recursive: true });
-  cpSync(reference, join(DIST, "reference", "oneharness.css"));
 }
 
 const TYPES: Record<string, string> = {

@@ -171,7 +171,7 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
           : `${route.ref}`;
   const navId = useId();
   return (
-    <section className={cx("obs-root obs-explorer", className)} aria-label={title}>
+    <div className={cx("obs-root obs-explorer", className)}>
       <header className={part("obs-explorer-header", "header", classNames)}>
         <button
           type="button"
@@ -269,7 +269,7 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
           )}
         </main>
       </div>
-    </section>
+    </div>
   );
 }
 

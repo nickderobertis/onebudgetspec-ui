@@ -30,3 +30,11 @@ body {
 .consumer-commit-extra {
   color: var(--brand-accent);
 }
+
+/* The consumer's own dark palette, which `.dark` selects as it selects the library's. */
+.dark {
+  --brand-ink: rgb(236, 232, 248);
+  --brand-paper: rgb(22, 20, 32);
+  --brand-accent: rgb(214, 170, 232);
+  --brand-row: rgb(44, 38, 58);
+}
