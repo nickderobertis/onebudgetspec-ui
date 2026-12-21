@@ -165,7 +165,11 @@ async function retry(
     const answer = await attempt();
     if (answer) return answer;
     if (index === tries) {
-      throw new Refusal(`${what} after ${tries} tries; rerun the job once the registry catches up`);
+      // `what` may be a function, read now, so it can name what the last try saw.
+      const named = typeof what === "function" ? what() : what;
+      throw new Refusal(
+        `${named} after ${tries} tries; rerun the job once the registry catches up`,
+      );
     }
     await new Promise((done) => setTimeout(done, delayMs));
   }
@@ -537,10 +541,19 @@ async function publishJobPhase(ctx, phase) {
   // registries: a provider that moved a route or a field fails this release, not a consumer.
   const probe = fileURLToPath(new URL("./release-probe.mjs", import.meta.url));
   for (const id of Object.keys(PROBE_TARGETS)) {
-    await retry(`the release probe answers no version for ${id}`, async () => {
-      const asked = spawnSync(process.execPath, [probe, id], { encoding: "utf8" });
-      return asked.status === 0 && SEMVER_RE.test(asked.stdout.trim());
-    });
+    let said = "";
+    await retry(
+      () => `the release probe answers no version for ${id} (last: ${said})`,
+      async () => {
+        const asked = spawnSync(process.execPath, [probe, id], { encoding: "utf8" });
+        const answer = asked.stdout?.trim() ?? "";
+        said =
+          asked.error?.message ??
+          (asked.stderr?.trim() ||
+            `exit status ${asked.status}, answered ${JSON.stringify(answer)}`);
+        return asked.status === 0 && SEMVER_RE.test(answer);
+      },
+    );
   }
   return `npm and crates.io serve ${ctx.version}, and the probe answers every target`;
 }
