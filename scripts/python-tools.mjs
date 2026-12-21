@@ -65,8 +65,12 @@ export function createVenv(venv) {
   const [command, ...args] = hostPython();
   const made = spawnSync(command, [...args, "-m", "venv", venv], { encoding: "utf8" });
   if (made.status !== 0) {
+    // venv reports some failures (ensurepip missing, for one) on stdout rather than stderr.
+    const said = [made.stderr, made.stdout].map((text) => text?.trim()).filter(Boolean);
+    const cause =
+      said.join("\n") || made.error?.message || `${command} exited with status ${made.status}`;
     fail(
-      `could not create a virtual environment at ${venv}: ${made.stderr || made.error?.message}`,
+      `could not create a virtual environment at ${venv}: ${cause}`,
       "check that the Python on PATH ships its venv module (Debian: apt install python3-venv)",
     );
   }
@@ -114,7 +118,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     ensurePythonTools();
   } catch (error) {
-    process.stderr.write(`${error.quiet ? error.message : error.stack}\n`);
+    process.stderr.write(
+      error.quiet
+        ? `${error.message}\n`
+        : `${error.stack}\npython-tools: this is a bug in scripts/python-tools.mjs; delete .tools/python, rerun \`just bootstrap\`, and report the trace above if it recurs\n`,
+    );
     process.exit(1);
   }
 }

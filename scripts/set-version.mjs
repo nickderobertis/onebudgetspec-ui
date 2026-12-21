@@ -14,7 +14,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const VERSION_RE = /^\d+\.\d+\.\d+$/;
+import { RELEASE_VERSION_RE } from "./semver.mjs";
+
+export const VERSION_RE = RELEASE_VERSION_RE;
 
 /** Every manifest one release moves, relative to the checkout's root. */
 export const MANIFESTS = {
@@ -56,7 +58,15 @@ function setWorkspaceVersion(path, version) {
 
 function setPackageVersion(path, version) {
   const text = readFileSync(path, "utf8");
-  const data = JSON.parse(text);
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (error) {
+    throw new Refusal(`${path} is not valid JSON (${error.message}); restore it, then rerun`);
+  }
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new Refusal(`${path} is not a package manifest object; restore it, then rerun`);
+  }
   data.version = version;
   writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
 }
@@ -118,7 +128,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     setVersion(resolve(root), rest[0]);
   } catch (error) {
-    process.stderr.write(`set-version: ${error.message}\n`);
-    process.exit(error instanceof Refusal ? error.status : 1);
+    if (error instanceof Refusal) {
+      process.stderr.write(`set-version: ${error.message}\n`);
+      process.exit(error.status);
+    }
+    process.stderr.write(
+      `set-version: ${error.stack ?? error}\nset-version: this is a bug in scripts/set-version.mjs, not in the checkout; restore the manifests with \`git checkout -- Cargo.toml Cargo.lock packages/ui/package.json\` and report it with the trace above\n`,
+    );
+    process.exit(1);
   }
 }

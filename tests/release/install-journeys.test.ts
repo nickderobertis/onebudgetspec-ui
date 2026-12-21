@@ -1,10 +1,10 @@
 // The published artifacts as their users take them: the wheel and the packed npm package,
 // each installed into an empty directory and its entry point run.
 import { beforeAll, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createVenv, venvPython, venvScript } from "../../scripts/python-tools.mjs";
-import { ok, run, type Staged, scratch, stage } from "./support";
+import { ok, root, run, type Staged, scratch, stage } from "./support";
 
 const VERSION = "1.2.3";
 let staged: Staged;
@@ -89,4 +89,62 @@ test("a path the package does not export is refused, not reached into", () => {
   const refused = script(`import "@onebudgetspec/ui/src/root.tsx";`);
   expect(refused.status).not.toBe(0);
   expect(refused.stderr).toContain("ERR_PACKAGE_PATH_NOT_EXPORTED");
+});
+
+/**
+ * A TypeScript consumer type-checked against the packed declarations, with the checkout's own
+ * compiler and the @types/react packages/ui itself builds against, so this checks only what
+ * the package ships.
+ */
+function typecheck(source: string) {
+  const dir = scratch("ts-user");
+  writeFileSync(
+    join(dir, "package.json"),
+    '{ "name": "ts-consumer", "private": true, "type": "module" }\n',
+  );
+  const pins = JSON.parse(readFileSync(join(root, "packages/ui/package.json"), "utf8"));
+  const types = pins.devDependencies?.["@types/react"];
+  if (typeof types !== "string") throw new Error("packages/ui pins no @types/react; restore it");
+  ok(
+    run(
+      "npm",
+      ["install", "--silent", "--no-audit", "--no-fund", staged.npm, `@types/react@${types}`],
+      dir,
+    ),
+    "npm install for the TypeScript consumer",
+  );
+  writeFileSync(
+    join(dir, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        noEmit: true,
+        module: "nodenext",
+        moduleResolution: "nodenext",
+        jsx: "react-jsx",
+        skipLibCheck: false,
+        types: [],
+      },
+      files: ["consumer.tsx"],
+    }),
+  );
+  writeFileSync(join(dir, "consumer.tsx"), source);
+  const tsc = join(root, "node_modules", "typescript", "bin", "tsc");
+  return run("node", [tsc, "-p", join(dir, "tsconfig.json")], dir);
+}
+
+const TS_CONSUMER = (label: string) => `
+import { BudgetUiRoot, type BudgetUiRootProps } from "@onebudgetspec/ui";
+const props: BudgetUiRootProps = { label: ${label} };
+export const view = <BudgetUiRoot {...props}>ok</BudgetUiRoot>;
+`;
+
+test("a TypeScript consumer compiles against the package's exported declarations", () => {
+  expect(typecheck(TS_CONSUMER('"Budgets"'))).toEqual({ status: 0, stdout: "", stderr: "" });
+});
+
+test("a TypeScript consumer passing the wrong prop type is refused by those declarations", () => {
+  const refused = typecheck(TS_CONSUMER("3"));
+  expect(refused.status).not.toBe(0);
+  expect(refused.stdout).toContain("Type 'number' is not assignable to type 'string'");
 });

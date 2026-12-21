@@ -53,15 +53,31 @@ import { verifyStaged } from "./verify-staged-release.mjs";
 
 const WINDOWS = process.platform === "win32";
 
-/** Each platform build job: the Rust target it compiles and the wheel tag that target earns. */
+/**
+ * Each platform build job: the Node `platform-arch` host it runs on, the Rust target it
+ * compiles and the wheel tag that target earns.
+ */
 export const BUILD_JOBS = {
-  "build-linux": { target: "x86_64-unknown-linux-gnu", wheelTag: /manylinux_\d+_\d+_x86_64\.whl$/ },
+  "build-linux": {
+    host: "linux-x64",
+    target: "x86_64-unknown-linux-gnu",
+    wheelTag: /manylinux_\d+_\d+_x86_64\.whl$/,
+  },
   "build-linux-arm64": {
+    host: "linux-arm64",
     target: "aarch64-unknown-linux-gnu",
     wheelTag: /manylinux_\d+_\d+_aarch64\.whl$/,
   },
-  "build-macos": { target: "aarch64-apple-darwin", wheelTag: /macosx_\d+_\d+_arm64\.whl$/ },
-  "build-windows": { target: "x86_64-pc-windows-msvc", wheelTag: /win_amd64\.whl$/ },
+  "build-macos": {
+    host: "darwin-arm64",
+    target: "aarch64-apple-darwin",
+    wheelTag: /macosx_\d+_\d+_arm64\.whl$/,
+  },
+  "build-windows": {
+    host: "win32-x64",
+    target: "x86_64-pc-windows-msvc",
+    wheelTag: /win_amd64\.whl$/,
+  },
 };
 
 /** What the `publish` job uploads, in order: the crate last. */
@@ -69,7 +85,8 @@ export const PUBLISH_ORDER = ["npm", "crate"];
 
 export const PLACEHOLDER = "0.0.0";
 
-const PHASES = {
+/** The phases each kind of job runs, in order: a build job's, then the publish job's. */
+export const PHASES = {
   build: ["build", "publish", "verify"],
   publish: ["available", "build", "publish", "verify"],
 };
@@ -77,32 +94,71 @@ const PHASES = {
 /** The build job whose artifacts this host builds natively, if it is one the release has. */
 export function hostJob() {
   const key = `${process.platform}-${process.arch}`;
-  return {
-    "linux-x64": "build-linux",
-    "linux-arm64": "build-linux-arm64",
-    "darwin-arm64": "build-macos",
-    "win32-x64": "build-windows",
-  }[key];
+  return Object.keys(BUILD_JOBS).find((job) => BUILD_JOBS[job].host === key);
+}
+
+/**
+ * `args` as Windows' cmd.exe should read them: npm and bunx are .cmd shims there, which
+ * Node only starts through that shell, and it joins arguments unquoted. So an argument
+ * with a character cmd.exe interprets is refused, and one with a space is quoted.
+ */
+export function forCmd(args, problem) {
+  return args.map((arg) => {
+    if (/[&|<>^%!"`\r\n]/.test(arg)) {
+      throw new Refusal(
+        `${problem}: ${JSON.stringify(arg)} holds a character Windows' shell would interpret; use a path without & | < > ^ % ! " or a newline`,
+      );
+    }
+    return /\s/.test(arg) ? `"${arg}"` : arg;
+  });
 }
 
 function run(command, args, { cwd, env, problem, next, quiet = true }) {
-  const done = spawnSync(command, args, {
+  const shell = WINDOWS && ["npm", "bunx"].includes(command);
+  const done = spawnSync(command, shell ? forCmd(args, problem) : args, {
     cwd,
     env: { ...process.env, ...env },
     encoding: "utf8",
-    shell: WINDOWS && ["npm", "bunx"].includes(command),
+    shell,
     stdio: quiet ? "pipe" : "inherit",
   });
   if (done.status !== 0) {
     const output = quiet ? `${done.stdout ?? ""}${done.stderr ?? ""}`.trim() : "";
-    throw new Refusal(
-      `${problem}${output ? `:\n${output}` : ""}${done.error ? ` (${done.error.message})` : ""}; ${next}`,
-    );
+    const ended = done.error
+      ? done.error.message
+      : done.signal
+        ? `killed by ${done.signal}`
+        : `exit status ${done.status}`;
+    throw new Refusal(`${problem} (${ended})${output ? `:\n${output}` : ""}; ${next}`);
   }
   return done.stdout ?? "";
 }
 
-async function retry(what, attempt, { tries = 30, delayMs = 20_000 } = {}) {
+/**
+ * A whole-number setting from the environment, or `fallback` when it is unset. The suite
+ * shortens the registry waits with these; a release job leaves them unset.
+ */
+function wholeNumber(name, fallback, least, most) {
+  const value = process.env[name];
+  if (value === undefined) return fallback;
+  if (!/^\d{1,10}$/.test(value) || Number(value) < least || Number(value) > most) {
+    throw new Refusal(
+      `${name} must be a whole number from ${least} to ${most}, got '${value}'; fix or unset it`,
+      2,
+    );
+  }
+  return Number(value);
+}
+
+async function retry(
+  what,
+  attempt,
+  {
+    tries = wholeNumber("ONEBUDGETSPEC_UI_REGISTRY_TRIES", 30, 1, 1000),
+    // setTimeout's own ceiling: a longer delay would fire at once.
+    delayMs = wholeNumber("ONEBUDGETSPEC_UI_REGISTRY_DELAY_MS", 20_000, 0, 2_147_483_647),
+  } = {},
+) {
   for (let index = 1; ; index += 1) {
     const answer = await attempt();
     if (answer) return answer;
@@ -235,15 +291,19 @@ export function testInstallWheel(source, version, options) {
 }
 
 function buildNpm(ctx) {
-  run("bun", ["install", "--frozen-lockfile"], {
+  // Only the JavaScript workspace: `just bootstrap` also fetches crates, the Python tools and
+  // a browser, which a release job has no use for and installs from its own steps.
+  run("just", ["install-js"], {
     cwd: ctx.root,
-    problem: "bun could not install the workspace",
-    next: "run `bun install --frozen-lockfile` and fix what it reports",
+    problem: "the JavaScript workspace could not be installed",
+    next: "run `just install-js` and fix what it reports",
   });
   const pkg = join(ctx.root, "packages", "ui");
-  run("bunx", ["tsdown", "--fail-on-warn"], {
-    cwd: pkg,
-    problem: `tsdown could not build ${NPM_NAME}`,
+  // The project's own build target, uncached: a replayed dist could predate this version.
+  run("bunx", ["nx", "run", "ui:build", "--skip-nx-cache", "--output-style=static"], {
+    cwd: ctx.root,
+    env: { NX_DAEMON: "false" },
+    problem: `nx could not build ${NPM_NAME}`,
     next: "run `bunx nx run ui:build` and fix what it reports",
   });
   const out = join(ctx.out, STAGE.npm);
@@ -298,7 +358,26 @@ export function testInstallNpm(source, version) {
       problem: "npm could not list what it installed",
       next: "rerun this phase",
     });
-    const at = JSON.parse(installed).dependencies?.[NPM_NAME]?.version;
+    let listing;
+    try {
+      listing = JSON.parse(installed);
+    } catch (error) {
+      throw new Refusal(
+        `npm ls printed something that is not JSON (${error.message}); rerun this phase`,
+      );
+    }
+    const isObject = (value) =>
+      typeof value === "object" && value !== null && !Array.isArray(value);
+    const entry =
+      isObject(listing) && isObject(listing.dependencies)
+        ? listing.dependencies[NPM_NAME]
+        : undefined;
+    if (!isObject(entry) || typeof entry.version !== "string") {
+      throw new Refusal(
+        `npm ls did not list ${NPM_NAME} with a version after installing it; rerun this phase, and check the install output if it recurs`,
+      );
+    }
+    const at = entry.version;
     if (at !== version) {
       throw new Refusal(
         `npm installed ${NPM_NAME}@${at}, not ${version}; pack packages/ui from a checkout moved to ${version} (the build phase does), then rerun`,
@@ -324,6 +403,11 @@ function buildCrate(ctx) {
   return join(out, name);
 }
 
+/**
+ * The wheel this host's build job published, from PyPI, unless one is staged already. Only a
+ * real release has one there to download, so no committed test reaches the download; the
+ * staging journeys stage a wheel first, and release.yml's publish job is its proof.
+ */
 function stageHostWheel(ctx) {
   const dir = join(ctx.out, STAGE.wheel);
   if (existsSync(dir) && readdirSync(dir).some((name) => name.endsWith(".whl"))) return;
@@ -500,8 +584,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   main(process.argv.slice(2)).then(
     (summary) => console.log(`release: ${summary}`),
     (error) => {
-      process.stderr.write(`release: ${error instanceof Refusal ? error.message : error.stack}\n`);
-      process.exit(error instanceof Refusal ? error.status : 1);
+      if (error instanceof Refusal) {
+        process.stderr.write(`release: ${error.message}\n`);
+        process.exit(error.status);
+      }
+      process.stderr.write(
+        `release: ${error.stack}\nrelease: this is a bug in scripts/release.mjs, not a refusal; rerun this phase once, and report the trace above if it recurs\n`,
+      );
+      process.exit(1);
     },
   );
 }

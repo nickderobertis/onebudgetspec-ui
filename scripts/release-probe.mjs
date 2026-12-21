@@ -15,28 +15,49 @@
 // replace each registry's origin, for the suite's local server.
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SEMVER_RE } from "./semver.mjs";
 
-const env = process.env;
+/**
+ * The origin to ask for one registry: the named override when it is set, else `fallback`.
+ * An override must be a bare http(s) origin, so nothing in it becomes part of the path.
+ */
+function origin(name, fallback) {
+  const value = process.env[name];
+  if (value === undefined) return fallback;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    url = undefined;
+  }
+  if (!url || !["http:", "https:"].includes(url.protocol) || url.origin !== value) {
+    refuse(
+      `${name} must be a bare http(s) origin such as http://127.0.0.1:4873, got '${value}'; fix or unset it`,
+      2,
+    );
+  }
+  return value;
+}
 /** Each declared id: the URL its registry answers it at, and where that answer's version is. */
 export const TARGETS = {
   "npm:@onebudgetspec/ui": {
     url: () =>
-      `${env.ONEBUDGETSPEC_UI_PROBE_NPM ?? "https://registry.npmjs.org"}/@onebudgetspec%2Fui/latest`,
+      `${origin("ONEBUDGETSPEC_UI_PROBE_NPM", "https://registry.npmjs.org")}/@onebudgetspec%2Fui/latest`,
     version: (body) => body.version,
   },
   "pypi:onebudgetspec-ui-cli": {
     url: () =>
-      `${env.ONEBUDGETSPEC_UI_PROBE_PYPI ?? "https://pypi.org"}/pypi/onebudgetspec-ui-cli/json`,
+      `${origin("ONEBUDGETSPEC_UI_PROBE_PYPI", "https://pypi.org")}/pypi/onebudgetspec-ui-cli/json`,
     version: (body) => body.info?.version,
   },
   "crate:onebudgetspec-ui": {
     url: () =>
-      `${env.ONEBUDGETSPEC_UI_PROBE_CRATES ?? "https://crates.io"}/api/v1/crates/onebudgetspec-ui`,
+      `${origin("ONEBUDGETSPEC_UI_PROBE_CRATES", "https://crates.io")}/api/v1/crates/onebudgetspec-ui`,
     version: (body) => body.crate?.max_stable_version ?? body.crate?.max_version,
   },
 };
 
-const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
+const VERSION = SEMVER_RE;
 
 function refuse(reason, status = 1) {
   process.stderr.write(`release-probe: ${reason}\n`);
@@ -64,11 +85,13 @@ async function probe(id) {
   let version;
   try {
     version = target.version(await response.json());
-  } catch {
-    version = undefined;
+  } catch (error) {
+    refuse(`${url} answered a document that could not be read (${error.message}); ask again later`);
   }
   if (typeof version !== "string" || !VERSION.test(version)) {
-    refuse(`${url} answered a document with no version in it; ask again later`);
+    refuse(
+      `${url} answered no semantic version (${JSON.stringify(version ?? null)}); ask again later`,
+    );
   }
   process.stdout.write(`${version}\n`);
 }

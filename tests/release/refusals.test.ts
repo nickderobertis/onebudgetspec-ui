@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { hostPython } from "../../scripts/python-tools.mjs";
-import { testInstallWheel } from "../../scripts/release.mjs";
+import { forCmd, testInstallWheel } from "../../scripts/release.mjs";
 import { ok, root, run, scratch, WINDOWS } from "./support";
 
 const RELEASE = join(root, "scripts", "release.mjs");
@@ -60,6 +60,22 @@ test("a probe target name inherited from Object is not a declared target", () =>
   expect(ran.stderr).toContain("'constructor' is not a target this repository declares");
 });
 
+test("a probe origin override that is not a bare origin is refused before any request", () => {
+  const ran = run(
+    "node",
+    [join(root, "scripts", "release-probe.mjs"), "npm:@onebudgetspec/ui"],
+    root,
+    {
+      ONEBUDGETSPEC_UI_PROBE_NPM: "http://127.0.0.1:1/path?x",
+    },
+  );
+  expect(ran.status).toBe(2);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toContain(
+    "ONEBUDGETSPEC_UI_PROBE_NPM must be a bare http(s) origin such as http://127.0.0.1:4873",
+  );
+});
+
 let answers: Record<string, () => Response> = {};
 let registry: ReturnType<typeof Bun.serve>;
 
@@ -80,7 +96,7 @@ const npmDoc = { name: "@onebudgetspec/ui", version: "1.2.3" };
 const crateDoc = { version: { crate: "onebudgetspec-ui", num: "1.2.3" } };
 
 /** Run a phase against the local registry: spawned, so the server answers while it runs. */
-async function release(job: string, phase: string) {
+async function release(job: string, phase: string, env: Record<string, string> = {}) {
   const origin = registry.url.origin;
   const child = Bun.spawn(["node", RELEASE, job, phase, "--tag", "v1.2.3", ...away(phase)], {
     cwd: root,
@@ -89,6 +105,7 @@ async function release(job: string, phase: string) {
       ONEBUDGETSPEC_UI_REGISTRY_NPM: origin,
       ONEBUDGETSPEC_UI_REGISTRY_PYPI: origin,
       ONEBUDGETSPEC_UI_REGISTRY_CRATES: origin,
+      ...env,
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -101,23 +118,128 @@ async function release(job: string, phase: string) {
   return { status, stdout, stderr };
 }
 
-test("PyPI serving every platform's wheel under its normalized name is available", async () => {
+/** The probe against the local registry: spawned, so the server answers while it runs. */
+async function probeCrate() {
+  const child = Bun.spawn(
+    ["node", join(root, "scripts", "release-probe.mjs"), "crate:onebudgetspec-ui"],
+    {
+      env: { ...process.env, ONEBUDGETSPEC_UI_PROBE_CRATES: registry.url.origin },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const [stdout, stderr, status] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { status, stdout, stderr };
+}
+
+test("a crate with only pre-releases is probed at its newest version", async () => {
   answers = {
-    [PYPI_PATH]: json({
-      info: { name: "OneBudgetSpec_UI.cli", version: "1.2.3" },
-      urls: [
-        "manylinux_2_17_x86_64.whl",
-        "manylinux_2_17_aarch64.whl",
-        "macosx_11_0_arm64.whl",
-        "win_amd64.whl",
-      ].map((tag) => ({ filename: `onebudgetspec_ui_cli-1.2.3-py3-none-${tag}` })),
+    "/api/v1/crates/onebudgetspec-ui": json({
+      crate: { max_stable_version: null, max_version: "0.2.0-rc.1" },
     }),
   };
+  expect(await probeCrate()).toEqual({ status: 0, stdout: "0.2.0-rc.1\n", stderr: "" });
+});
+
+test("a probed document that cannot be read is not answered, naming why", async () => {
+  answers = { "/api/v1/crates/onebudgetspec-ui": json(null) };
+  const ran = await probeCrate();
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toContain("answered a document that could not be read (");
+});
+
+test("a probed version that is not a semantic version is not answered, naming it", async () => {
+  answers = {
+    "/api/v1/crates/onebudgetspec-ui": json({ crate: { max_stable_version: "01.2.3" } }),
+  };
+  const ran = await probeCrate();
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toContain('answered no semantic version ("01.2.3")');
+});
+
+const PLATFORM_TAGS = [
+  "manylinux_2_17_x86_64.whl",
+  "manylinux_2_17_aarch64.whl",
+  "macosx_11_0_arm64.whl",
+  "win_amd64.whl",
+];
+const wheels = (tags: string[]) =>
+  json({
+    info: { name: "OneBudgetSpec_UI.cli", version: "1.2.3" },
+    urls: tags.map((tag) => ({ filename: `onebudgetspec_ui_cli-1.2.3-py3-none-${tag}` })),
+  });
+const everyWheel = wheels(PLATFORM_TAGS);
+const quickly = { ONEBUDGETSPEC_UI_REGISTRY_TRIES: "3", ONEBUDGETSPEC_UI_REGISTRY_DELAY_MS: "0" };
+
+test("PyPI serving every platform's wheel under its normalized name is available", async () => {
+  answers = { [PYPI_PATH]: everyWheel };
   expect(await release("publish", "available")).toEqual({
     status: 0,
     stdout: "release: PyPI serves every platform's onebudgetspec-ui-cli 1.2.3 wheel\n",
     stderr: "",
   });
+});
+
+test("a release PyPI serves only after a few asks is waited for, then available", async () => {
+  let asked = 0;
+  answers = {
+    [PYPI_PATH]: () => {
+      asked += 1;
+      return asked < 3 ? new Response("", { status: 404 }) : everyWheel();
+    },
+  };
+  const ran = await release("publish", "available", quickly);
+  expect(ran).toEqual({
+    status: 0,
+    stdout: "release: PyPI serves every platform's onebudgetspec-ui-cli 1.2.3 wheel\n",
+    stderr: "",
+  });
+  expect(asked).toBe(3);
+});
+
+test("a release PyPI never serves is refused once the tries run out, saying to rerun", async () => {
+  answers = {};
+  const ran = await release("publish", "available", quickly);
+  expect(ran.status).toBe(1);
+  expect(ran.stderr).toContain(
+    "PyPI does not serve every platform's onebudgetspec-ui-cli 1.2.3 wheel after 3 tries; rerun the job once the registry catches up",
+  );
+});
+
+test("a release missing one platform's wheel is waited for until that wheel appears", async () => {
+  let asked = 0;
+  const withoutWindows = wheels(PLATFORM_TAGS.filter((tag) => tag !== "win_amd64.whl"));
+  answers = {
+    [PYPI_PATH]: () => {
+      asked += 1;
+      return asked < 3 ? withoutWindows() : everyWheel();
+    },
+  };
+  expect((await release("publish", "available", quickly)).status).toBe(0);
+  expect(asked).toBe(3);
+});
+
+test("a release that never gains one platform's wheel is refused once the tries run out", async () => {
+  answers = { [PYPI_PATH]: wheels(PLATFORM_TAGS.filter((tag) => tag !== "macosx_11_0_arm64.whl")) };
+  const ran = await release("publish", "available", quickly);
+  expect(ran.status).toBe(1);
+  expect(ran.stderr).toContain(
+    "PyPI does not serve every platform's onebudgetspec-ui-cli 1.2.3 wheel after 3 tries",
+  );
+});
+
+test("a registry wait setting that is not a whole number is refused", async () => {
+  const ran = await release("publish", "available", { ONEBUDGETSPEC_UI_REGISTRY_TRIES: "0" });
+  expect(ran.status).toBe(2);
+  expect(ran.stderr).toContain(
+    "ONEBUDGETSPEC_UI_REGISTRY_TRIES must be a whole number from 1 to 1000, got '0'",
+  );
 });
 
 test("a PyPI document for another version is refused, not read as this release", async () => {
@@ -310,8 +432,11 @@ interface Staging {
   wheel?: Record<string, string>;
 }
 
-/** A staging directory of the three artifacts, each well-formed unless `broken` replaces it. */
-function staging(label: string, broken: Staging) {
+/**
+ * Stage the three artifacts, each well-formed unless `broken` replaces it, run
+ * verify-staged-release.mjs on them, and return the refusal it must print.
+ */
+function refusalOfStaged(label: string, broken: Staging) {
   const dir = scratch(label);
   for (const sub of ["crate", "npm", "wheels"]) mkdirSync(join(dir, sub));
   writeFileSync(
@@ -335,69 +460,99 @@ function staging(label: string, broken: Staging) {
 test("a crate of another name is refused, saying to package it again", () => {
   const manifest = '[package]\nname = "other"\nversion = "1.2.3"\n';
   expect(
-    staging("crate-name", { crate: tgz(tarEntry("other-1.2.3/Cargo.toml", manifest)) }),
+    refusalOfStaged("crate-name", { crate: tgz(tarEntry("other-1.2.3/Cargo.toml", manifest)) }),
   ).toContain("packages other, not onebudgetspec-ui; package crates/onebudgetspec-ui again");
 });
 
 test("a crate whose manifest states no version is refused", () => {
   const manifest = '[package]\nname = "onebudgetspec-ui"\n';
   expect(
-    staging("crate-versionless", { crate: tgz(tarEntry("onebudgetspec-ui/Cargo.toml", manifest)) }),
+    refusalOfStaged("crate-versionless", {
+      crate: tgz(tarEntry("onebudgetspec-ui/Cargo.toml", manifest)),
+    }),
   ).toContain("packages onebudgetspec-ui with no version, not onebudgetspec-ui");
 });
 
 test("a crate with no manifest is refused, saying to stage it again", () => {
-  expect(staging("crate-empty", { crate: tgz(tarEntry("x/README.md", "hi")) })).toContain(
+  expect(refusalOfStaged("crate-empty", { crate: tgz(tarEntry("x/README.md", "hi")) })).toContain(
     "holds no member the release reads its version from; stage it again",
   );
 });
 
 test("a tar member whose size is not octal is refused as malformed", () => {
   const crate = tgz(tarEntry("onebudgetspec-ui-1.2.3/Cargo.toml", CRATE_MANIFEST, "-17"));
-  expect(staging("crate-size", { crate })).toContain('states size "00000000-17"); stage it again');
+  expect(refusalOfStaged("crate-size", { crate })).toContain(
+    'states size "00000000-17"); stage it again',
+  );
+});
+
+test("a tar header whose checksum does not match its bytes is refused as malformed", () => {
+  const entry = tarEntry("onebudgetspec-ui-1.2.3/Cargo.toml", CRATE_MANIFEST);
+  entry[0] = "X".charCodeAt(0); // the name changes after the checksum was written
+  expect(refusalOfStaged("crate-checksum", { crate: tgz(entry) })).toContain(
+    "(a header at byte 0 fails its checksum); stage it again",
+  );
 });
 
 test("a tar member whose size runs past the archive is refused as malformed", () => {
   const entry = tarEntry("onebudgetspec-ui-1.2.3/Cargo.toml", CRATE_MANIFEST, "77777777");
   const crate = gzipSync(entry);
-  expect(staging("crate-truncated", { crate })).toContain("is not a well-formed tarball");
+  expect(refusalOfStaged("crate-truncated", { crate })).toContain("is not a well-formed tarball");
 });
 
 test("an npm package of another name is refused, saying to pack it again", () => {
   const npm = tgz(tarEntry("package/package.json", '{ "name": "other", "version": "1.2.3" }'));
-  expect(staging("npm-name", { npm })).toContain(
+  expect(refusalOfStaged("npm-name", { npm })).toContain(
     "packs other, not @onebudgetspec/ui; pack packages/ui again",
   );
 });
 
+test("an npm package whose package.json is not a manifest object is refused", () => {
+  const npm = tgz(tarEntry("package/package.json", "[]"));
+  expect(refusalOfStaged("npm-array", { npm })).toContain(
+    "packs a package.json that is not a manifest object; pack packages/ui again",
+  );
+});
+
+test("an npm package stating no release version is refused", () => {
+  const npm = tgz(
+    tarEntry("package/package.json", '{ "name": "@onebudgetspec/ui", "version": 3 }'),
+  );
+  expect(refusalOfStaged("npm-versionless", { npm })).toContain(
+    "packs @onebudgetspec/ui with no release version (3); pack packages/ui again",
+  );
+});
+
 test("a wheel with no METADATA is refused, saying to build it again", () => {
-  expect(staging("wheel-unreadable", { wheel: { [`${INFO}/WHEEL`]: WHEEL } })).toContain(
+  expect(refusalOfStaged("wheel-unreadable", { wheel: { [`${INFO}/WHEEL`]: WHEEL } })).toContain(
     "could not read the METADATA of",
   );
 });
 
 test("a wheel of another project is refused", () => {
   const metadata = "Metadata-Version: 2.1\nName: other\nVersion: 1.2.3\n";
-  expect(staging("wheel-name", { wheel: wheelFiles(undefined, metadata) })).toContain(
+  expect(refusalOfStaged("wheel-name", { wheel: wheelFiles(undefined, metadata) })).toContain(
     "is a wheel of other, not onebudgetspec-ui-cli; build it again",
   );
 });
 
 test("a wheel whose metadata states no version is refused", () => {
   const metadata = "Metadata-Version: 2.1\nName: onebudgetspec-ui-cli\n";
-  expect(staging("wheel-versionless", { wheel: wheelFiles(undefined, metadata) })).toContain(
-    "with no Version, not onebudgetspec-ui-cli",
-  );
+  expect(
+    refusalOfStaged("wheel-versionless", { wheel: wheelFiles(undefined, metadata) }),
+  ).toContain("with no Version, not onebudgetspec-ui-cli");
 });
 
 test("a wheel pip will not install is refused, saying to build it again", () => {
   const files = wheelFiles();
   delete files[`${INFO}/WHEEL`];
-  expect(staging("wheel-uninstallable", { wheel: files })).toContain("pip could not install");
+  expect(refusalOfStaged("wheel-uninstallable", { wheel: files })).toContain(
+    "pip could not install",
+  );
 });
 
 test("a wheel that installs no binary is refused, saying to install it again", () => {
-  expect(staging("wheel-binaryless", {})).toContain(
+  expect(refusalOfStaged("wheel-binaryless", {})).toContain(
     "install the wheel again into an empty environment, or rebuild it",
   );
 });
@@ -406,7 +561,7 @@ test("a wheel that installs no binary is refused, saying to install it again", (
 // release reads, so these wheels have no runnable binary there.
 test.skipIf(WINDOWS)("a binary printing no version is refused with what it printed", () => {
   const script = "#!python\nprint('nope')\n";
-  expect(staging("wheel-versionless-binary", { wheel: wheelFiles(script) })).toContain(
+  expect(refusalOfStaged("wheel-versionless-binary", { wheel: wheelFiles(script) })).toContain(
     '--version exited 0 printing "nope\\n", not "onebudgetspec-ui <version>"; rebuild',
   );
 });
@@ -434,5 +589,15 @@ test.skipIf(WINDOWS)("an installed binary at another version than the release is
 test.skipIf(WINDOWS)("an installed binary whose --help fails is refused", () => {
   expect(() => testInstallWheel(scriptedWheel("binary-help", "1.2.3", 3), "1.2.3")).toThrow(
     'the installed onebudgetspec-ui --help exited 3 without a "Usage: onebudgetspec-ui" line',
+  );
+});
+
+test("an argument Windows' shell would read is quoted when it has a space, refused when it would run", () => {
+  expect(forCmd(["install", "C:\\Program Files\\stage\\ui.tgz"], "npm could not install")).toEqual([
+    "install",
+    '"C:\\Program Files\\stage\\ui.tgz"',
+  ]);
+  expect(() => forCmd(["C:\\stage & calc"], "npm could not install")).toThrow(
+    'npm could not install: "C:\\\\stage & calc" holds a character Windows\' shell would interpret',
   );
 });

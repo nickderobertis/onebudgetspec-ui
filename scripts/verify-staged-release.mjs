@@ -83,9 +83,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     verifyStaged(resolve(stage), version);
     console.log(`verify-staged-release: npm package, wheel, binary and crate are all ${version}`);
   } catch (error) {
+    if (error instanceof Refusal) {
+      process.stderr.write(`verify-staged-release: ${error.message}\n`);
+      process.exit(error.status);
+    }
     process.stderr.write(
-      `verify-staged-release: ${error instanceof Refusal ? error.message : error.stack}\n`,
+      `verify-staged-release: ${error.stack}\nverify-staged-release: this is a bug in scripts/verify-staged-release.mjs; stage again with \`just release\`, and report the trace above if it recurs\n`,
     );
-    process.exit(error instanceof Refusal ? error.status : 1);
+    process.exit(1);
   }
 }

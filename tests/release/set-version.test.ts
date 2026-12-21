@@ -73,6 +73,15 @@ test("a version that is not X.Y.Z is a usage error", () => {
   expect(ran.stderr).toContain("'v1.0' is not a release version X.Y.Z");
 });
 
+test("a version with a leading zero is refused before any manifest moves", () => {
+  const dir = workspace("1.0.0", "1.0.0", "set-version-leading-zero");
+  const ran = run("node", [SET_VERSION, "01.2.3", "--root", dir]);
+  expect(ran.status).toBe(2);
+  expect(ran.stderr).toContain("'01.2.3' is not a release version X.Y.Z");
+  expect(readFileSync(join(dir, "Cargo.toml"), "utf8")).toContain('version = "1.0.0"');
+  expect(npmVersion(dir)).toBe("1.0.0");
+});
+
 test("a checkout with no lockfile gets one at the release's version", () => {
   const dir = workspace("1.0.0", "1.0.0", "set-version-unlocked");
   rmSync(join(dir, "Cargo.lock"));
@@ -93,5 +102,24 @@ test("a lockfile with no package entries is resolved again", () => {
   const dir = workspace("1.0.0", "1.0.0", "set-version-empty-lock");
   writeFileSync(join(dir, "Cargo.lock"), "version = 4\n");
   expect(run("node", [SET_VERSION, "1.0.0", "--root", dir]).status).toBe(0);
+  expect(lockedVersion(dir)).toBe("1.0.0");
+});
+
+test("an npm manifest that is not an object is refused, and nothing reports success", () => {
+  const dir = workspace("0.9.0", "0.9.0", "set-version-array-manifest");
+  writeFileSync(join(dir, "packages", "ui", "package.json"), "[]\n");
+  const ran = run("node", [SET_VERSION, "1.0.0", "--root", dir]);
+  expect(ran.status).toBe(1);
+  expect(ran.stderr).toContain("package.json is not a package manifest object; restore it");
+  expect(readFileSync(join(dir, "packages", "ui", "package.json"), "utf8")).toBe("[]\n");
+});
+
+test("a checkout already at the release asks cargo nothing, so it needs no crate index", () => {
+  const dir = workspace("1.0.0", "1.0.0", "set-version-current");
+  // No cargo on PATH: a resolution attempted here would refuse.
+  const ran = run(process.execPath, [SET_VERSION, "1.0.0", "--root", dir], root, {
+    PATH: scratch("set-version-no-cargo"),
+  });
+  expect(ran).toEqual({ status: 0, stdout: "", stderr: "" });
   expect(lockedVersion(dir)).toBe("1.0.0");
 });

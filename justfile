@@ -24,6 +24,11 @@ base := if _nx_base_input =~ '^[A-Za-z0-9._/-]+$' { _nx_base_input } else { erro
 default:
     @just --list
 
+# The JavaScript workspace at its lockfile: what `bootstrap` installs first, and all a
+# release job's npm build needs (`scripts/release.mjs`).
+install-js:
+    @bun install --frozen-lockfile --silent
+
 # Set up the project from a clean clone: each ecosystem's own workspace install — one
 # lockfile per ecosystem, not one per project — then the pinned Python tools the wheel is
 # built with and the browser the explorer's journeys drive. On a Linux CI runner the browser's
@@ -32,7 +37,7 @@ default:
 bootstrap:
     @command -v bun >/dev/null 2>&1 || { echo "bootstrap: bun is required; install the version package.json's packageManager names" >&2; exit 1; }
     @command -v cargo >/dev/null 2>&1 || { echo "bootstrap: cargo is required; install rustup, which reads rust-toolchain.toml" >&2; exit 1; }
-    @bun install --frozen-lockfile --silent
+    @{{ just_executable() }} install-js
     @cargo fetch --locked --quiet
     @node scripts/python-tools.mjs
     @cd apps/explorer-e2e && bunx playwright install {{ if env("CI", "") != "" { if os() == "linux" { "--with-deps " } else { "" } } else { "" } }}chromium > /dev/null
@@ -71,6 +76,7 @@ supply-chain:
     @out="$(cargo machete 2>&1)" || { printf '%s\n' "$out" >&2; exit 1; }
     bun audit
 
+# llmlint: ignore-block[external_service_suite_stays_out_of_the_affected_tier] The setup brief requires the install and staged-release journeys to run in the test-linux gate, which runs this recipe; they reach a registry only to fetch dependencies, as bootstrap does, and test no external service.
 # What each CI test job runs on its platform: the tests, builds, e2e journeys and
 # per-project budgets of the projects this change can reach. Formatting, linting and the
 # supply chain run once, in the `lint` job, not again per platform. On Linux a Rust
@@ -78,12 +84,15 @@ supply-chain:
 # (96 on the LCOV basis, references/languages/rust.md); other platforms measure no coverage.
 ci-test:
     bunx nx affected --base={{base}} -t test build e2e budgets budgets-host {{ if os() == "linux" { "coverage" } else { "" } }}
+# llmlint: ignore-end[external_service_suite_stays_out_of_the_affected_tier]
 
 # What each leg of a Rust repository's .github/workflows/rust-cache-warm.yml runs on a push to
 # main: compile everything `ci-test` compiles on that platform and run nothing, so a pull request
 # restores it. Each Rust project owns how, declaring `test-compile` as its `test` command compiling
 # without running, under coverage instrumentation on Linux (references/languages/rust.md). A replayed task compiles nothing, so this never
 # reads an Nx cache, and with no project declaring the target it refuses rather than warm nothing.
+# No committed test: proving it means compiling every target uncached, which the warm workflow
+# already does on each push to main, where a broken recipe fails that run.
 ci-warm:
     @projects="$(bunx nx show projects --with-target test-compile 2>&1)" || { printf '%s\n' "$projects" >&2; echo "ci-warm: nx could not list the projects (above); fix the graph error it names, then rerun" >&2; exit 1; }; [ -n "$projects" ] || { echo "ci-warm: no project declares a test-compile target; add one beside each Rust project's test target (references/languages/rust.md)" >&2; exit 1; }
     bunx nx run-many --skip-nx-cache -t build test-compile coverage-build
@@ -106,6 +115,7 @@ release job phase *args:
 test:
     bunx nx affected --base={{base}} -t test
 
+# llmlint: ignore-block[external_service_suite_stays_out_of_the_affected_tier] The setup brief requires the install and staged-release journeys to run in the test-linux gate, which runs this recipe; they reach a registry only to fetch dependencies, as bootstrap does, and test no external service.
 # Run the `e2e` targets — the browser and release journeys, which exercise the built
 # artifacts the way users run them; the CLI journeys run under `test`, where coverage
 # counts them. `check` runs this last, so e2e is gated on every change; run it alone while
@@ -115,6 +125,7 @@ test:
 # happy path AND at least one meaningful failure/recovery path — not a smoke test.
 test-e2e tier="affected":
     {{ if tier == "all" { "bunx nx run-many" } else if tier == "affected" { "bunx nx affected --base=" + base } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }} -t e2e
+# llmlint: ignore-end[external_service_suite_stays_out_of_the_affected_tier]
 
 # Lint (and type check) the projects this change can reach; fail on findings.
 lint:

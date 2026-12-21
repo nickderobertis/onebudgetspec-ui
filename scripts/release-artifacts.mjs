@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { createVenv, venvPython, venvScript } from "./python-tools.mjs";
+import { SEMVER_RE } from "./semver.mjs";
 
 export const NPM_NAME = "@onebudgetspec/ui";
 export const WHEEL_NAME = "onebudgetspec-ui-cli";
@@ -29,7 +30,12 @@ export function onlyFile(dir, suffix, what) {
   let names;
   try {
     names = readdirSync(dir).filter((name) => name.endsWith(suffix));
-  } catch {
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      throw new Refusal(
+        `could not read ${dir} (${error.code ?? error.message}); check its permissions, then stage again with \`just release\``,
+      );
+    }
     names = [];
   }
   if (names.length !== 1) {
@@ -52,6 +58,22 @@ export function tarMember(path, match) {
         .subarray(start, start + length)
         .toString("utf8")
         .replace(/\0.*$/s, "");
+    // The header's own checksum, over its bytes with the checksum field read as spaces, before
+    // any field it carries is trusted. Some writers summed signed bytes, so either sum passes.
+    const stated = field(148, 8).trim();
+    let unsigned = 0;
+    let signed = 0;
+    header.forEach((byte, at) => {
+      const value = at >= 148 && at < 156 ? 0x20 : byte;
+      unsigned += value;
+      signed += value > 127 ? value - 256 : value;
+    });
+    const sum = /^[0-7]+$/.test(stated) ? Number.parseInt(stated, 8) : Number.NaN;
+    if (sum !== unsigned && sum !== signed) {
+      throw new Refusal(
+        `${path} is not a well-formed tarball (a header at byte ${offset} fails its checksum); stage it again with \`just release\``,
+      );
+    }
     const prefix = field(345, 155);
     const name = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100);
     const sizeField = field(124, 12).trim() || "0";
@@ -75,10 +97,23 @@ export function tarMember(path, match) {
 
 /** The version `package.json` inside the packed npm tarball states. */
 export function npmVersion(tgz) {
-  const manifest = JSON.parse(tarMember(tgz, (name) => name === "package/package.json"));
+  const again = "pack packages/ui again with `just release`";
+  let manifest;
+  try {
+    manifest = JSON.parse(tarMember(tgz, (name) => name === "package/package.json"));
+  } catch (error) {
+    if (error instanceof Refusal) throw error;
+    throw new Refusal(`${tgz} packs a package.json that is not JSON (${error.message}); ${again}`);
+  }
+  if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) {
+    throw new Refusal(`${tgz} packs a package.json that is not a manifest object; ${again}`);
+  }
   if (manifest.name !== NPM_NAME) {
+    throw new Refusal(`${tgz} packs ${manifest.name}, not ${NPM_NAME}; ${again}`);
+  }
+  if (typeof manifest.version !== "string" || !SEMVER_RE.test(manifest.version)) {
     throw new Refusal(
-      `${tgz} packs ${manifest.name}, not ${NPM_NAME}; pack packages/ui again with \`just release\``,
+      `${tgz} packs ${NPM_NAME} with no release version (${JSON.stringify(manifest.version)}); ${again}`,
     );
   }
   return manifest.version;

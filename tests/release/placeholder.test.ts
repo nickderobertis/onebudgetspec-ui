@@ -3,17 +3,27 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { BUILD_JOBS, PHASES } from "../../scripts/release.mjs";
 import { run, scratch } from "./support";
 
-const JOBS = {
-  "build-linux": ["build", "publish", "verify"],
-  "build-linux-arm64": ["build", "publish", "verify"],
-  "build-macos": ["build", "publish", "verify"],
-  "build-windows": ["build", "publish", "verify"],
-  publish: ["available", "build", "publish", "verify"],
+/** Every job and phase the dispatcher accepts, read from it so a new one is covered here too. */
+const JOBS: Record<string, string[]> = {
+  ...Object.fromEntries(Object.keys(BUILD_JOBS).map((job) => [job, PHASES.build])),
+  publish: PHASES.publish,
 };
 
+test("the placeholder covers the four platform jobs and the publish job", () => {
+  expect(Object.keys(JOBS).sort()).toEqual([
+    "build-linux",
+    "build-linux-arm64",
+    "build-macos",
+    "build-windows",
+    "publish",
+  ]);
+});
+
 test.each(
+  // `as const` keeps each case a [job, phase] pair, so test.each spreads it as two arguments.
   Object.entries(JOBS).flatMap(([job, phases]) => phases.map((phase) => [job, phase] as const)),
 )("v0.0.0 %s %s exits 0 having staged and published nothing", (job, phase) => {
   const out = join(scratch("placeholder"), "stage");

@@ -38,14 +38,14 @@ export function typeOf(node) {
 
 /** Every edge of `project` in `graph` its type does not allow, as a sentence each. */
 export function edgeProblems(graph, project) {
-  const node = graph.nodes[project];
+  const node = Object.hasOwn(graph.nodes, project) ? graph.nodes[project] : undefined;
   if (!node) return [`'${project}' is not a project of the graph`];
   const type = typeOf(node);
-  const allowed = ALLOWED[type];
+  const allowed = Object.hasOwn(ALLOWED, type) ? ALLOWED[type] : undefined;
   if (!allowed) return [`${project} is tagged ${type}, which no boundary rule covers`];
   const problems = [];
   for (const { target } of graph.dependencies[project] ?? []) {
-    const other = graph.nodes[target];
+    const other = Object.hasOwn(graph.nodes, target) ? graph.nodes[target] : undefined;
     if (!other) continue; // an external (npm) package, not a project
     const otherType = typeOf(other);
     if (!allowed.includes("*") && !allowed.includes(otherType)) {
@@ -71,32 +71,62 @@ function* sourceFiles(dir) {
   for (const entry of entries) {
     if (entry === "node_modules" || entry === "dist") continue;
     const path = join(dir, entry);
-    if (statSync(path).isDirectory()) yield* sourceFiles(path);
+    let directory;
+    try {
+      directory = statSync(path).isDirectory();
+    } catch (error) {
+      throw new Error(
+        `check-boundaries: could not read ${path} (${error.code ?? error.message}); remove it if it is a broken link, or fix its permissions, then rerun`,
+      );
+    }
+    if (directory) yield* sourceFiles(path);
     else if (SOURCE.test(entry)) yield path;
   }
 }
 
-/** Where under `src` a path sits: a feature's name, a shared directory, or the app layer. */
+/**
+ * Where a path sits relative to `src`: a feature's name, a shared directory, the app layer,
+ * or outside `src` altogether, which no layer rule covers.
+ */
 function layerOf(src, path) {
   const parts = relative(src, path).split(sep);
-  if (parts[0] === ".." || parts.length < 2) return { layer: "app" };
+  if (parts[0] === "..") return { layer: "outside" };
+  if (parts.length < 2) return { layer: "app" };
   if (parts[0] === "features" && parts.length > 2) return { layer: "feature", name: parts[1] };
   if (SHARED.has(parts[0])) return { layer: "shared" };
   return { layer: "app" };
 }
 
-/** Every import under `<root>/src` that crosses the shared -> features -> app direction. */
+/**
+ * Every relative import under `<root>/src` that runs against the shared -> features -> app
+ * direction: shared code importing a feature or the app, or a feature importing another
+ * feature or the app. A package import is a dependency between projects, which
+ * {@link edgeProblems} holds to the graph instead.
+ */
 export function importProblems(root) {
   const src = join(root, "src");
   const problems = [];
   for (const file of sourceFiles(src)) {
     const from = layerOf(src, file);
     if (from.layer === "app") continue;
-    for (const [, specifier] of readFileSync(file, "utf8").matchAll(SPECIFIER)) {
+    let text;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch (error) {
+      throw new Error(
+        `check-boundaries: could not read ${file} (${error.code ?? error.message}); fix its permissions, then rerun`,
+      );
+    }
+    for (const [, specifier] of text.matchAll(SPECIFIER)) {
       if (!specifier.startsWith(".")) continue;
       const to = layerOf(src, resolve(dirname(file), specifier));
+      if (to.layer === "outside") continue;
       const at = relative(root, file).split(sep).join("/");
-      if (from.layer === "shared" && to.layer === "feature") {
+      if (to.layer === "app") {
+        problems.push(
+          `${at} is ${from.layer === "shared" ? "shared code" : `in the ${from.name} feature`} importing the app layer ('${specifier}'); pass what it needs in from the app instead`,
+        );
+      } else if (from.layer === "shared" && to.layer === "feature") {
         problems.push(`${at} is shared code importing the ${to.name} feature ('${specifier}')`);
       } else if (from.layer === "feature" && to.layer === "feature" && to.name !== from.name) {
         problems.push(
@@ -121,12 +151,26 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exit(2);
   }
   const workspace = fileURLToPath(new URL("..", import.meta.url));
-  const graph = await projectGraph(workspace);
-  const root = graph.nodes[project]?.data?.root;
-  const problems = [
-    ...edgeProblems(graph, project),
-    ...(root ? importProblems(join(workspace, root)) : []),
-  ];
+  let graph;
+  try {
+    graph = await projectGraph(workspace);
+  } catch (error) {
+    process.stderr.write(
+      `check-boundaries: nx could not build the project graph (${error.message}); run \`bunx nx show projects\` to see what it reports, fix that, then rerun\n`,
+    );
+    process.exit(1);
+  }
+  const root = Object.hasOwn(graph.nodes, project) ? graph.nodes[project].data?.root : undefined;
+  let problems;
+  try {
+    problems = [
+      ...edgeProblems(graph, project),
+      ...(root ? importProblems(join(workspace, root)) : []),
+    ];
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exit(1);
+  }
   if (problems.length) {
     process.stderr.write(
       `check-boundaries: ${project} crosses a boundary:\n  ${problems.join("\n  ")}\n` +
