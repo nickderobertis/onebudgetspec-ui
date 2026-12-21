@@ -79,6 +79,11 @@ export function BudgetList(props: BudgetListProps): ReactNode {
   useEffect(() => setStart(0), [listKey]);
   const end = Math.min(rows.length, start + maxRendered);
   const shown = rows.slice(start, end);
+  // A unit's label as the list's own answer names it, where the consumer gave none.
+  const listedLabels = useMemo(
+    () => new Map((pages.data?.units ?? []).map((unit) => [unit.unit, unit.label])),
+    [pages.data],
+  );
   const repeated = useMemo(() => {
     const units = new Map<string, Set<string>>();
     for (const row of rows) {
@@ -159,7 +164,7 @@ export function BudgetList(props: BudgetListProps): ReactNode {
             key={`${row.unit}\n${row.file}\n${row.id}`}
             row={row}
             showUnit={repeated.has(row.id)}
-            unitLabel={props.unitLabels?.[row.unit] ?? row.unit}
+            unitLabel={props.unitLabels?.[row.unit] ?? listedLabels.get(row.unit) ?? row.unit}
             href={props.hrefFor?.(row)}
             renderLink={settings.renderLink}
             renderCommitExtra={settings.renderCommitExtra}

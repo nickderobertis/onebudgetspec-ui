@@ -190,14 +190,27 @@ export function createStaticSource(
         ({ row, origin }) =>
           (row.unit === q.unit || origin === q.unit) && row.file === q.file && row.id === q.id,
       );
-      const removed = held
-        ? undefined
-        : loaded.index.removed.find(
-            (entry) =>
-              (entry.unit === q.unit || groupOfOrigin(loaded, entry.unit) === q.unit) &&
-              entry.file === q.file &&
-              entry.id === q.id,
-          );
+      // A budget no longer declared is found by its repository, or by the unit `groupBy` puts
+      // its own row in.
+      let removed: HistoryIndex["removed"][number] | undefined;
+      if (!held) {
+        for (const entry of loaded.index.removed) {
+          if (entry.file !== q.file || entry.id !== q.id) continue;
+          if (entry.unit === q.unit) {
+            removed = entry;
+            break;
+          }
+          if (!options.groupBy) continue;
+          const story = await read(`budgets/${entry.key}.json`).catch(() => undefined);
+          if (isRecord(story) && isRecord(story.row)) {
+            const row = story.row as unknown as BudgetRow;
+            if (regroup(row, options.groupBy).row.unit === q.unit) {
+              removed = entry;
+              break;
+            }
+          }
+        }
+      }
       const key = held?.row.key ?? removed?.key;
       if (!key) {
         throw new BudgetSourceError(`${q.unit} holds no budget ${q.id} in ${q.file}`, {
@@ -268,7 +281,9 @@ export function createStaticSource(
         .map((row) => regroup(row, options.groupBy).row)
         .filter((row) => searched(row, q.search))
         .filter((row) => !q.state?.length || q.state.includes(row.state));
-      rows.sort(compareBudgets(q.sort ?? "change"));
+      // The document is in onebudgetspec's rank already, which a regrouped unit must not
+      // reorder; alphabetical order is the one a reader can ask for in its place.
+      if (q.sort === "name") rows.sort(compareBudgets("name"));
       const { page, next } = paged(rows, q.cursor, q.limit);
       const { next_cursor: _, ...rest } = change;
       return { ...rest, rows: page, ...(next === undefined ? {} : { next_cursor: next }) };
@@ -369,10 +384,6 @@ function sameAnalysis(left: Analysis, right: Analysis): boolean {
       left[key].layer === right[key].layer &&
       (left[key].name ?? null) === (right[key].name ?? null),
   );
-}
-
-function groupOfOrigin(loaded: Loaded, origin: string): string | undefined {
-  return loaded.held.find((held) => held.origin === origin)?.row.unit;
 }
 
 function unitOf(loaded: Loaded, unit: string): ListedUnit {
