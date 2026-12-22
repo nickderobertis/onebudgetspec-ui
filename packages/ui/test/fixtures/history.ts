@@ -14,6 +14,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,21 +34,21 @@ export const UNTIL = "2026-01-09T06:00:00Z";
 
 /** The released binary, as the workspace installed it. */
 export function binary(): string {
-  let directory = here;
-  for (;;) {
-    const candidate = join(
-      directory,
-      "node_modules",
-      ".bin",
-      process.platform === "win32" ? "onebudgetspec.exe" : "onebudgetspec",
-    );
-    if (existsSync(candidate)) return candidate;
-    const parent = dirname(directory);
-    if (parent === directory) {
-      throw new Error("no node_modules/.bin/onebudgetspec above packages/ui; run `just bootstrap`");
-    }
-    directory = parent;
-  }
+  // The released command line's own launcher names its platform carrier's binary, so the
+  // binary runs directly on every platform the workspace installs it on.
+  const require = createRequire(join(here, "..", "..", "package.json"));
+  const launcher = require("@onebudgetspec/cli/lib/launcher.js") as {
+    locate: (
+      platform: string,
+      arch: string,
+      resolve: (id: string) => string,
+    ) => { binary: string } | { message: string };
+  };
+  // The carrier is resolved from the command line's own package, where it is installed.
+  const own = createRequire(require.resolve("@onebudgetspec/cli/package.json"));
+  const found = launcher.locate(process.platform, process.arch, own.resolve);
+  if ("message" in found) throw new Error(`${found.message}; run \`just bootstrap\``);
+  return found.binary;
 }
 
 /** One fixture host and cache: ask it questions, move it to a later state, export it. */
