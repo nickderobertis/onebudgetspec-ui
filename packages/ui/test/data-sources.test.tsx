@@ -571,7 +571,8 @@ describe("every document renders through both sources with the same rows in the 
     expect(shown.size).toBe(budgets.length * 2);
     expect([...shown.values()].some((items) => items.length > 0)).toBe(true);
     budgets.forEach((_, at) => {
-      expect(shown.get(`${at} 1`)).toEqual(shown.get(`${at} 0`) as (string | null)[]);
+      expect(shown.get(`${at} 0`)).toBeDefined();
+      expect(shown.get(`${at} 1`)).toEqual(shown.get(`${at} 0`));
     });
   });
 });

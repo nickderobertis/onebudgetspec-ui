@@ -116,29 +116,35 @@ test("every component that shows a value shows the date and time it was measured
   await openGallery(page, consumer, "view=explorer&source=static");
   // The first page of the top changes is in before any row is read; an unmeasured budget there
   // has no value, and says so without a time.
-  const top = page.getByRole("list", { name: "Top changes" });
-  await expect(top.locator("li.obs-row")).toHaveCount(25);
-  await expect(
-    top.locator("li.obs-row[data-state=unmeasured] .obs-row-desktop .obs-current-value"),
-  ).toHaveText(["No result"]);
-  const measured = await top
-    .locator("li.obs-row:not([data-state=unmeasured]) .obs-row-desktop")
-    .all();
+  const rows = page.getByRole("list", { name: "Top changes" }).getByRole("listitem");
+  await expect(rows).toHaveCount(25);
+  const notMeasured = page.getByRole("img", { name: "Not measured" });
+  const unmeasured = rows.filter({ has: notMeasured });
+  await expect(unmeasured).toHaveCount(1);
+  await expect(unmeasured.getByText("No result").filter({ visible: true })).toHaveCount(1);
+  await expect(unmeasured.getByText(TIME)).toHaveCount(0);
+  const measured = await rows.filter({ hasNot: notMeasured }).all();
   expect(measured.length).toBeGreaterThanOrEqual(15);
   for (const row of measured.slice(0, 15)) {
-    await expect(row.locator(".obs-current-value")).toContainText(TIME);
-    const strip = row.locator("svg.obs-range-strip");
-    if ((await strip.getAttribute("data-empty")) !== "true")
-      await expect(strip).toHaveAttribute("aria-label", TIME);
-    await expect(row.locator("svg.obs-trend")).toHaveAttribute("aria-label", TIME);
+    await expect(row.getByText(TIME).filter({ visible: true }).first()).toBeVisible();
+    // Its trend and its range strip, each named with the time; a strip with no baseline yet
+    // places nothing.
+    const charts = row.getByRole("img");
+    await expect(charts).toHaveCount(2);
+    for (const chart of await charts.all())
+      if ((await chart.getAttribute("aria-label")) !== "No baseline yet")
+        await expect(chart).toHaveAccessibleName(TIME);
   }
   await page.goto(
     `${consumer.url}/gallery.html?view=explorer&source=static${budgetHash("pages/home/budgets.yaml", "lcp-ms")}`,
   );
   await expect(page.locator(".obs-budget-facts")).toContainText(TIME);
   await expect(page.locator(".obs-chart-readout")).toContainText(TIME);
-  await page.locator("ol.obs-commit-list > li").nth(9).waitFor({ state: "attached" });
-  for (const item of (await page.locator("ol.obs-commit-list > li").all()).slice(0, 10)) {
+  const items = page
+    .getByRole("list", { name: "Measurements", includeHidden: true })
+    .getByRole("listitem", { includeHidden: true });
+  await expect(items.nth(9)).toBeAttached();
+  for (const item of (await items.all()).slice(0, 10)) {
     await expect(item.locator(".obs-commit-value")).toContainText(
       /measured \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/,
     );
@@ -146,8 +152,9 @@ test("every component that shows a value shows the date and time it was measured
   await page.goto(
     `${consumer.url}/gallery.html?view=explorer&source=static#/change/${SITE_PART}/${encodeURIComponent("pull/12")}/${"12".repeat(20)}`,
   );
-  await page.locator("li.obs-change-row").nth(9).waitFor({ state: "attached" });
-  for (const row of (await page.locator("li.obs-change-row").all()).slice(0, 10)) {
+  const changed = page.getByRole("list", { name: "Budgets of pull/12" }).getByRole("listitem");
+  await expect(changed.nth(9)).toBeAttached();
+  for (const row of (await changed.all()).slice(0, 10)) {
     if ((await row.getAttribute("data-state")) === "unmeasured") continue;
     await expect(row.locator(".obs-value")).toContainText(TIME);
   }
