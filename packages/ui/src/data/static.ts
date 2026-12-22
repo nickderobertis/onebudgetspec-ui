@@ -69,6 +69,9 @@ interface Loaded {
   analyses: Map<string, Analysis[]>;
   /** Each repository's unit, by repository, for a source with no `groupBy`. */
   byOrigin: Map<string, ListedUnit>;
+  /** Whether the export carries every change's suspects, each point's position and own link,
+   * as onebudgetspec 0.3.4 first wrote them. */
+  carries: boolean;
 }
 
 /**
@@ -129,6 +132,7 @@ export function createStaticSource(
     rowOver(
       held.row,
       window,
+      loaded.carries,
       story,
       loaded.byOrigin.get(held.origin)?.analysis.noise_floor_percent.value,
     );
@@ -283,7 +287,13 @@ export function createStaticSource(
         : regroup(
             {
               ...story.row,
-              ...shownOf(story.row, story, window, story.analysis.noise_floor_percent.value),
+              ...shownOf(
+                story.row,
+                story,
+                window,
+                loaded.carries,
+                story.analysis.noise_floor_percent.value,
+              ),
             },
             options.groupBy,
           ).row;
@@ -434,7 +444,10 @@ function arrange(index: HistoryIndex, groupBy: GroupBy | undefined): Loaded {
   }
   const ordered = [...units.values()];
   if (groupBy) ordered.sort((left, right) => byText(left.label, right.label));
-  return { index, held, units: ordered, analyses, byOrigin };
+  // An export written before onebudgetspec 0.3.4 leaves every change's `suspects` key out;
+  // a later one writes it on each, `null` for a budget commits do not cause.
+  const carries = index.rows.some((row) => row.changes.some((change) => "suspects" in change));
+  return { index, held, units: ordered, analyses, byOrigin, carries };
 }
 
 function sameAnalysis(left: Analysis, right: Analysis): boolean {
@@ -555,6 +568,7 @@ function worse(direction: BudgetRow["direction"], amount: number): number {
 function rowOver(
   held: IndexRow,
   window: Window,
+  carries: boolean,
   story?: HistoryBudget,
   noiseFloorPercent?: number,
 ): BudgetRow {
@@ -580,15 +594,16 @@ function rowOver(
       if (!best || found.noise_ratio >= best.noise_ratio) best = found;
     }
     if (best) {
-      const { state: _state, ...picked } = best;
+      const { state: _state, suspects: own, ...picked } = best;
       change = picked;
       const same =
         row.change &&
         row.change.began_at === picked.began_at &&
         row.change.noise_ratio === picked.noise_ratio;
-      // The export names a change's suspects only for the index row's own change; any other
-      // shows none rather than a guess.
-      if (row.commit_related && same) suspects = row.suspects ?? undefined;
+      // An export before 0.3.4 names a change's suspects only for the index row's own change;
+      // any other shows none rather than a guess.
+      if (carries) suspects = own ?? undefined;
+      else if (row.commit_related && same) suspects = row.suspects ?? undefined;
     }
   }
   let state: BudgetState;
@@ -598,7 +613,7 @@ function rowOver(
   else if (change && worse(row.direction, change.amount) < 0) state = "better";
   else state = "normal";
 
-  const shown = story ? shownOf(row, story, window, noiseFloorPercent) : indexShown(row);
+  const shown = story ? shownOf(row, story, window, carries, noiseFloorPercent) : indexShown(row);
   const shownRegression = open ?? closed;
   const {
     change: _change,
@@ -648,12 +663,14 @@ function indexShown(row: BudgetRow): Shown {
  * What a row shows over `window`, read from its budget's exported story as onebudgetspec's
  * `history::rows::budget_row` picks it: the measurements of the newest stretch; the latest
  * inside the window, else the latest up to its end, else the latest; and the trend, every one
- * inside the window evenly thinned to 60, the first and the newest kept.
+ * inside the window evenly thinned to 60, the first and the newest kept. The point's position
+ * and own link are its exported ones where the export `carries` them.
  */
 function shownOf(
   row: BudgetRow,
   story: HistoryBudget,
   window: Window,
+  carries: boolean,
   noiseFloorPercent: number | undefined,
 ): Shown {
   const newest = story.stretches.length - 1;
@@ -679,7 +696,9 @@ function shownOf(
   }));
   if (!point) return { trend };
   const shown: Shown = { trend, current: point.value, measured_at: point.measured_at };
-  const link = resultLinkOf(point, row.link ?? undefined);
+  const link = carries
+    ? (point.result_link ?? undefined)
+    : resultLinkOf(point, row.link ?? undefined);
   if (link) shown.result_link = link;
   if (
     point.samples &&
@@ -693,7 +712,9 @@ function shownOf(
   shown.over_limit =
     row.direction === "max" ? row.limit - point.value < 0 : point.value - row.limit < 0;
   const baseline = row.baseline ?? undefined;
-  if (baseline) {
+  if (carries) {
+    if (point.position !== undefined && point.position !== null) shown.position = point.position;
+  } else if (baseline) {
     // The index's own position stands for the value it shows; any other is placed by the
     // one copy of onebudgetspec's rule.
     const same = point.measured_at === row.measured_at && point.value === row.current;
@@ -707,10 +728,10 @@ function shownOf(
 }
 
 /**
- * A result's own link from an exported point, whose `link` onebudgetspec writes as "its result's
- * own link, else its budget's": a point link equal to the budget's own is read as none. It reads
- * a result whose own link is byte-identical to its budget's as having none, which shows the same
- * link either way; onebudgetspec is asked to export the point's own link.
+ * A result's own link from a point of an export before onebudgetspec 0.3.4, whose `link` it
+ * writes as "its result's own link, else its budget's": a point link equal to the budget's own
+ * is read as none. It reads a result whose own link is byte-identical to its budget's as having
+ * none, which shows the same link either way; a later export carries the point's own link.
  */
 export function resultLinkOf(
   point: Pick<BudgetPoint, "link">,
@@ -731,9 +752,8 @@ const LARGEST_RATIO = 1e6;
  * the one copy in onebudgetspec-ui of onebudgetspec 0.3.3's `history::rows::position_of`, with
  * `steps::moved_noise` and `steps::ratio`. The noise is the step's own, or,
  * for a step with none (`noise: "zero"`), `noise_floor_percent` of `value`; the size is capped at
- * 1,000,000. Only a window ending before a budget's latest result needs it, since the export
- * holds no position for an earlier measurement; onebudgetspec is asked to export one, after
- * which this goes.
+ * 1,000,000. Only an export before 0.3.4, which holds no position for an earlier measurement,
+ * needs it, for a window ending before a budget's latest result; a later export carries each.
  */
 export function positionOf(
   direction: BudgetRow["direction"],

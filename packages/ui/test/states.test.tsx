@@ -29,7 +29,7 @@ import { ChangeBudgets, ChangeSummary } from "../src/lists/change";
 import { Hint } from "../src/lists/hint";
 import { SavedSteps } from "../src/lists/parts";
 import { formatChange, formatPercent, safeUrl, verdictOf } from "../src/shared/format";
-import { documentsOf, FixtureHistory, PULL, SITE } from "./fixtures/history";
+import { documentsOf, FixtureHistory, PULL, predating, SITE } from "./fixtures/history";
 import { argumentsOf, type Served, serveHistory } from "./fixtures/server";
 import { render } from "./render";
 
@@ -385,15 +385,11 @@ test("the static source answers a window that picks another change, one ending b
     search: "tbt",
   });
   const fixedCli = history.json<{ rows: BudgetRow[] }>(["history", "list", ...fixArgs]);
-  // The fix is the window's change, whose suspects the export names only for the row's own
-  // change: shown as not available rather than guessed.
-  expect(fixed.rows.map(said).map((each) => each.slice(0, 3))).toEqual(
-    fixedCli.rows.map(said).map((each) => each.slice(0, 3)),
-  );
-  expect(fixedCli.rows.find((row) => row.id === "tbt-ms")?.suspects?.commits[0]?.summary).toBe(
+  // The fix is the window's change, not the row's own, and the export names its suspects too.
+  expect(fixed.rows.map(said)).toEqual(fixedCli.rows.map(said));
+  expect(fixed.rows.find((row) => row.id === "tbt-ms")?.suspects?.commits[0]?.summary).toBe(
     "commit 120",
   );
-  expect(fixed.rows.find((row) => row.id === "tbt-ms")?.suspects).toBeUndefined();
   // Ending before the latest result: the latest up to its end, placed against its baseline.
   const past = (
     await source.list({ since: "2026-01-02T00:00:00Z", until: "2026-01-05T00:00:00Z", limit: 1000 })
@@ -517,16 +513,25 @@ test("the stand-in server refuses what the API refuses, and serves files with GE
   expect(history.requests().some((request) => request.op === "entries")).toBe(true);
 });
 
-test("a change whose suspects the source could not supply says so, rather than showing none", async () => {
-  const source = createStaticSource({ documents });
-  // Over the day before the newest steps, image-kib shows its earlier gradual move, whose
-  // suspects the export does not hold.
-  const { rows } = await source.list({
+test("a change whose suspects an export before 0.3.4 does not hold says the export predates them, rather than showing none", async () => {
+  // Over the day before the newest steps, image-kib shows its earlier gradual move: a later
+  // export holds its suspects, its span, and one before 0.3.4 does not.
+  const earlier = {
     since: "2025-12-31T09:30:00Z",
     until: "2026-01-01T09:30:00Z",
     limit: 1000,
     search: "image-kib",
-  });
+  };
+  const [held] = (await createStaticSource({ documents }).list(earlier)).rows;
+  expect(held?.suspects?.span).toBeDefined();
+  const shown = render(<BudgetList rows={held ? [held] : []} />);
+  expect(shown.querySelector(".obs-suspects-unavailable")).toBeNull();
+  expect(shown.querySelector(".obs-row-desktop .obs-row-suspect")?.textContent).toContain(
+    "Gradual, no single commit",
+  );
+
+  const source = createStaticSource({ documents: predating(documents) });
+  const { rows } = await source.list(earlier);
   const row = rows[0] as BudgetRow;
   expect(row.change?.kind).toBe("gradual");
   expect(row.suspects).toBeUndefined();
@@ -537,7 +542,7 @@ test("a change whose suspects the source could not supply says so, rather than s
   expect(hint.getAttribute("aria-label")).toBe("About the suspects of image-kib");
   await act(async () => hint.focus());
   expect(container.querySelector("[role=tooltip]")?.textContent).toContain(
-    "does not hold the commits suspected of this change",
+    "This export predates suspects for every change",
   );
   expect(container.querySelector(".obs-row-phone .obs-suspects-unavailable")).not.toBeNull();
   // A budget commits do not cause names none, and says nothing of it.

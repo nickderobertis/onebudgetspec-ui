@@ -106,8 +106,8 @@ export function SuspectsUnavailable({ row }: { row: Pick<BudgetRow, "id"> }): Re
     <span className="obs-quiet obs-suspects-unavailable">
       Suspects not available
       <Hint label={`About the suspects of ${row.id}`}>
-        This source does not hold the commits suspected of this change: an export names them only
-        for the change its budget shows over the whole history.
+        This export predates suspects for every change: written before onebudgetspec 0.3.4, it names
+        the commits suspected only of the change its budget shows over the whole history.
       </Hint>
     </span>
   );

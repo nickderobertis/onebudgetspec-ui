@@ -392,7 +392,7 @@ test("the explorer names a unit judged on 20 commits, a shortened budget, one ne
   const keyOf = (id: string) =>
     index.rows.find((row) => row.id === id && row.unit === SITE)?.key ?? "";
   const lcp = documents[`budgets/${keyOf("lcp-ms")}.json`] as Record<string, unknown>;
-  // 0.3.3's fixture holds neither a 20-commit unit nor anything left out for size: both set on
+  // 0.3.4's fixture holds neither a 20-commit unit nor anything left out for size: both set on
   // the real exported documents, as a history that has them is exported.
   const crafted = {
     ...documents,

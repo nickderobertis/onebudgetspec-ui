@@ -1,4 +1,4 @@
-// Copied from onebudgetspec v0.3.3 (crates/onebudgetspec-e2e/tests/fixtures/history/provider.mjs, MIT),
+// Copied from onebudgetspec v0.3.4 (crates/onebudgetspec-e2e/tests/fixtures/history/provider.mjs, MIT),
 // unchanged below this header: the stand-in provider the history tests run the released
 // onebudgetspec against, answering from the host state ./host holds.
 // A provider standing in for a CI host and its version control, as the history journeys
