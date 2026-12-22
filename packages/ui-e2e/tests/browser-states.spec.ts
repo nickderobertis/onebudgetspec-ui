@@ -1,0 +1,354 @@
+// Every state a reader has to understand, in words: a gradual move's span, a budget commits do
+// not cause, the time of every value, a result's own link, a change from 0, a unit judged on 20
+// commits, what a compact file left out, unmeasured budgets, a result later base results did not
+// confirm, a regression found under saved steps, and a group judged by several settings.
+//
+// onebudgetspec 0.3.3 never writes `unconfirmed` or `saved_steps` ("filled in by a later part"),
+// and the fixture holds no unit read from 20 commits alone nor a compact file that left anything
+// out; those journeys add the one field to a real exported document as the page reads it.
+import { expect, test } from "@playwright/test";
+import type {
+  BudgetRow,
+  HistoryBudget,
+  HistoryChange,
+  HistoryIndex,
+} from "../../ui/src/data/types";
+import {
+  exported,
+  exportedIndex,
+  handDocuments,
+  keyOf,
+  openGallery,
+  SITE_PART,
+  serveChanged,
+} from "../support/gallery";
+import { type Consumer, SITE, serveConsumer } from "../support/serve";
+
+let consumer: Consumer;
+test.beforeAll(async () => {
+  consumer = await serveConsumer();
+});
+test.afterAll(async () => consumer.close());
+
+const budgetHash = (file: string, id: string) =>
+  `#/budget/${SITE_PART}/${encodeURIComponent(file)}/${encodeURIComponent(id)}`;
+const TIME = /\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/;
+
+test("a gradual regression shows its span and no suspected commit", async ({ page }) => {
+  await openGallery(page, consumer, "view=explorer&source=static");
+  const row = page.locator("li.obs-row[data-id=js-kib] .obs-row-desktop .obs-row-suspect");
+  await expect(row).toContainText("Gradual, no single commit");
+  await expect(row).toContainText(/0353930…276c5c3/);
+  await expect(row.getByRole("link")).toHaveCount(0);
+
+  await page.goto(
+    `${consumer.url}/gallery.html?view=explorer&source=static${budgetHash("pages/blog/post/budgets.yaml", "js-kib")}`,
+  );
+  const suspected = page.locator(".obs-suspected-row");
+  await expect(suspected).toContainText("Gradual, no single commit");
+  await expect(suspected).not.toContainText("Suspected");
+  await expect(suspected.getByRole("link")).toHaveCount(0);
+  await expect(page.locator("li.obs-regression")).toContainText("a gradual move");
+  await expect(page.locator("[data-suspected=true]")).toHaveCount(0);
+  await expect(page.locator(".obs-history-chart [data-part=gradual]")).toHaveCount(1);
+  await expect(page.locator(".obs-history-chart [data-part=suspect]")).toHaveCount(0);
+});
+
+test("a budget commits do not cause shows times and no commit, and still the commit that loosened its limit", async ({
+  page,
+}) => {
+  await openGallery(page, consumer, "view=explorer&source=static");
+  const row = page.locator("li.obs-row[data-id=heap-mib] .obs-row-desktop");
+  await expect(row.locator(".obs-current-value")).toContainText(TIME);
+  await expect(row.locator(".obs-row-suspect")).toHaveText("");
+
+  await page.goto(
+    `${consumer.url}/gallery.html?view=explorer&source=static${budgetHash("shared/budgets.yaml", "heap-mib")}`,
+  );
+  await page.locator("ol.obs-commit-list > li").first().waitFor();
+  await expect(page.locator(".obs-suspected-row")).toHaveCount(0);
+  const items = page.locator("ol.obs-commit-list > li");
+  expect(await items.count()).toBeGreaterThanOrEqual(100);
+  await expect(items.locator(".obs-commit-sha")).toHaveCount(0);
+  await expect(items.getByRole("link")).toHaveCount(0);
+  await expect(items.first()).toContainText(TIME);
+  await expect(page.locator(".obs-history-chart [data-part=point][data-sha]")).toHaveCount(0);
+  await expect(
+    page.locator(".obs-history-chart [data-part=suspect], .obs-history-chart [data-part=range]"),
+  ).toHaveCount(0);
+
+  // Its limit loosened by a commit: the story names that commit, though no measurement names one.
+  const key = keyOf(consumer, "heap-mib");
+  const story = exported<HistoryBudget>(consumer, `budgets/${key}.json`);
+  const loosening = exported<HistoryBudget>(
+    consumer,
+    `budgets/${keyOf(consumer, "lcp-ms")}.json`,
+  ).points.at(-1)?.commit;
+  if (!loosening) throw new Error("lcp-ms names its commits");
+  const first = story.limits[0];
+  if (!first) throw new Error("a story holds its first limit");
+  await handDocuments(page, {
+    budget: {
+      ...story,
+      limits: [
+        first,
+        {
+          from: first.to,
+          to: first.to * 1.5,
+          at: loosening.committed_at,
+          commits: { commits: [loosening], total: 1 },
+        },
+      ],
+    },
+  });
+  await page.goto(`${consumer.url}/gallery.html?view=documents`);
+  const limits = page.getByRole("list", { name: "Limits" });
+  await expect(limits.locator("li").first()).toContainText("Limit 600 mib → 900 mib");
+  await expect(
+    limits.getByRole("link", { name: new RegExp(`^Commit ${loosening.sha.slice(0, 7)}`) }),
+  ).toHaveAttribute("href", loosening.url ?? "");
+  await expect(page.locator("ol.obs-commit-list .obs-commit-sha")).toHaveCount(0);
+});
+
+test("every component that shows a value shows the date and time it was measured", async ({
+  page,
+}) => {
+  await openGallery(page, consumer, "view=explorer&source=static");
+  for (const row of (await page.locator("li.obs-row .obs-row-desktop").all()).slice(0, 15)) {
+    await expect(row.locator(".obs-current-value")).toContainText(TIME);
+    const strip = row.locator("svg.obs-range-strip");
+    if ((await strip.getAttribute("data-empty")) !== "true")
+      await expect(strip).toHaveAttribute("aria-label", TIME);
+    await expect(row.locator("svg.obs-trend")).toHaveAttribute("aria-label", TIME);
+  }
+  await page.goto(
+    `${consumer.url}/gallery.html?view=explorer&source=static${budgetHash("pages/home/budgets.yaml", "lcp-ms")}`,
+  );
+  await expect(page.locator(".obs-budget-facts")).toContainText(TIME);
+  await expect(page.locator(".obs-chart-readout")).toContainText(TIME);
+  for (const item of (await page.locator("ol.obs-commit-list > li").all()).slice(0, 10)) {
+    await expect(item.locator(".obs-commit-value")).toContainText(
+      /measured \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/,
+    );
+  }
+  await page.goto(
+    `${consumer.url}/gallery.html?view=explorer&source=static#/change/${SITE_PART}/${encodeURIComponent("pull/12")}/${"12".repeat(20)}`,
+  );
+  for (const row of (await page.locator("li.obs-change-row").all()).slice(0, 10)) {
+    if ((await row.getAttribute("data-state")) === "unmeasured") continue;
+    await expect(row.locator(".obs-value")).toContainText(TIME);
+  }
+});
+
+test("a result's own link stands in place of its budget's, only an http address is a link, and none leaves nothing", async ({
+  page,
+}) => {
+  await openGallery(page, consumer, "view=explorer&source=static");
+  const trace = page.locator(
+    "li.obs-row[data-id=lcp-ms][data-unit='example.test/acme/site'] .obs-row-desktop .obs-own-link",
+  );
+  await expect(trace).toHaveText("trace");
+  await expect(trace).toHaveAttribute("href", /^https:\/\/example\.test\/.*\/trace\//);
+
+  const list = await (
+    await fetch(
+      `${consumer.url}/api/list?limit=200&since=2026-01-02T06:00:00Z&until=2026-01-09T06:00:00Z`,
+    )
+  ).json();
+  const ttfb = (list.rows as BudgetRow[]).find((row) => row.id === "ttfb-ms") as BudgetRow;
+  const own = { label: "dashboard", url: "https://example.test/dashboards/ttfb" };
+  const rows: BudgetRow[] = [
+    {
+      ...ttfb,
+      id: "both",
+      link: own,
+      result_link: { label: "trace", url: "https://example.test/traces/1" },
+    },
+    { ...ttfb, id: "own-only", link: own },
+    {
+      ...ttfb,
+      id: "other-scheme",
+      result_link: { label: "trace", url: "ftp://example.test/traces/1" },
+    },
+    { ...ttfb, id: "script", link: { label: "dashboard", url: "javascript:alert(1)" } },
+    { ...ttfb, id: "none" },
+  ];
+  await handDocuments(page, { rows });
+  await page.goto(`${consumer.url}/gallery.html?view=documents`);
+  const cell = (id: string) =>
+    page.locator(`li.obs-row[data-id=${id}] .obs-row-desktop .obs-row-suspect`);
+  await expect(cell("both").getByRole("link", { name: "trace" })).toHaveAttribute(
+    "href",
+    "https://example.test/traces/1",
+  );
+  await expect(cell("both")).not.toContainText("dashboard");
+  await expect(cell("own-only").getByRole("link", { name: "dashboard" })).toHaveAttribute(
+    "href",
+    own.url,
+  );
+  await expect(cell("other-scheme").locator(".obs-own-link")).toHaveText("trace");
+  await expect(cell("other-scheme").locator("a.obs-own-link")).toHaveCount(0);
+  await expect(cell("script").locator("a.obs-own-link")).toHaveCount(0);
+  await expect(page.locator("a[href^='javascript:'], a[href^='ftp:']")).toHaveCount(0);
+  await expect(cell("none").locator(".obs-own-link")).toHaveCount(0);
+});
+
+test("a budget that was always 0 reads From 0 to, explained in its hint", async ({ page }) => {
+  await openGallery(page, consumer, "view=explorer&source=static");
+  const change = page.locator("li.obs-row[data-id=requests] .obs-row-desktop .obs-change");
+  await expect(change).toContainText("From 0 to 3.00 requests");
+  await change.getByRole("button", { name: "About a change from 0" }).focus();
+  await expect(page.getByRole("tooltip")).toContainText("It was 0 at every measurement before");
+  await expect(change).not.toContainText("%");
+});
+
+test("a unit judged on 20 commits says so, explained in its hint", async ({ page }) => {
+  await serveChanged<HistoryIndex>(page, consumer, "index.json", (index) => ({
+    ...index,
+    units: index.units.map((unit) =>
+      unit.unit === "example.test/acme/shop" ? { ...unit, limited: true } : unit,
+    ),
+  }));
+  await openGallery(
+    page,
+    consumer,
+    "view=explorer&source=static",
+    `#/unit/${encodeURIComponent("example.test/acme/shop")}`,
+  );
+  const label = page.locator(".obs-unit-facts .obs-tag", { hasText: "20 commits" });
+  await expect(label).toBeVisible();
+  await label.getByRole("button", { name: "About 20 commits" }).focus();
+  await expect(page.getByRole("tooltip")).toContainText("newest 20-commit results");
+  await page.goto(`${consumer.url}/gallery.html?view=explorer&source=static#/unit/${SITE_PART}`);
+  await page.locator(".obs-unit-facts").waitFor();
+  await expect(page.locator(".obs-unit-facts")).not.toContainText("20 commits");
+});
+
+test("a budget whose compact file left links, older steps and limit changes out reads Shortened, with the numbers", async ({
+  page,
+}) => {
+  await serveChanged<HistoryBudget>(
+    page,
+    consumer,
+    `budgets/${keyOf(consumer, "lcp-ms")}.json`,
+    (story) => ({
+      ...story,
+      left_out: { links: 3, steps: 2, limits: 1, remeasured: 0, history: false },
+    }),
+  );
+  await openGallery(
+    page,
+    consumer,
+    "view=explorer&source=static",
+    budgetHash("pages/home/budgets.yaml", "lcp-ms"),
+  );
+  const label = page.locator(".obs-budget-facts .obs-tag", { hasText: "Shortened" });
+  await expect(label).toBeVisible();
+  await label.getByRole("button", { name: "About Shortened" }).focus();
+  await expect(page.getByRole("tooltip")).toHaveText(
+    "Its compact history left out for size: 3 result links of its repository, 2 older steps, 1 limit change.",
+  );
+  await page.goto(
+    `${consumer.url}/gallery.html?view=explorer&source=static${budgetHash("pages/docs/budgets.yaml", "ttfb-ms")}`,
+  );
+  await page.locator(".obs-budget-facts").waitFor();
+  await expect(page.locator(".obs-budget-facts")).not.toContainText("Shortened");
+});
+
+test("unmeasured budgets are counted and listed, each with its reason in a tooltip", async ({
+  page,
+}) => {
+  await openGallery(page, consumer, "view=explorer&source=static");
+  await expect(page.locator("[data-total=unmeasured] .obs-tile-count")).toHaveText("1");
+  const section = page.getByRole("region", { name: /^Not measured/ });
+  await expect(section.locator("li.obs-row")).toHaveCount(1);
+  const row = section.locator("li.obs-row[data-id=broken-ms] .obs-row-desktop");
+  await expect(row.locator(".obs-verdict")).toContainText("Not measured");
+  await row.getByRole("button", { name: "Why broken-ms is not measured" }).hover();
+  await expect(page.getByRole("tooltip")).toHaveText("no result in the analysed history");
+});
+
+test("a result later base results did not confirm reads Normal in ChangeBudgets, not counted, both figures in its tooltip", async ({
+  page,
+}) => {
+  const key = exportedIndex(consumer).exported_changes[0]?.key;
+  if (!key) throw new Error("the export holds the pull request");
+  let worse = 0;
+  await serveChanged<HistoryChange>(page, consumer, `changes/${key}.json`, (change) => {
+    worse = change.totals.worse;
+    return {
+      ...change,
+      rows: change.rows.map((row) =>
+        row.id === "cache-hit-ms"
+          ? {
+              ...row,
+              state: "normal" as const,
+              unconfirmed: {
+                value: 61.2,
+                measured_at: "2026-01-09T05:12:35Z",
+                later: { mean: 50.1, measurements: 4, noise: 0.9 },
+              },
+            }
+          : row,
+      ),
+    };
+  });
+  await openGallery(
+    page,
+    consumer,
+    "view=explorer&source=static",
+    `#/change/${SITE_PART}/${encodeURIComponent("pull/12")}/${"12".repeat(20)}`,
+  );
+  const row = page.locator("li.obs-change-row[data-id=cache-hit-ms]");
+  await expect(row.locator(".obs-verdict")).toHaveText(/^Normal/);
+  await row.getByRole("button", { name: "Why cache-hit-ms reads normal" }).hover();
+  const tooltip = page.getByRole("tooltip");
+  await expect(tooltip).toContainText("It read worse at first: 61.2 ms at 2026-01-09 05:12 UTC");
+  await expect(tooltip).toContainText("their level is 50.1 ms over 4 measurements");
+  await expect(page.locator(".obs-change-summary")).toContainText(`${worse} worse`);
+  expect(worse).toBe(1);
+});
+
+test("a regression found under saved steps carries their label, explained in its hint", async ({
+  page,
+}) => {
+  await serveChanged<HistoryIndex>(page, consumer, "index.json", (index) => ({
+    ...index,
+    rows: index.rows.map((row) =>
+      row.id === "lcp-ms" && row.unit === SITE && row.regression
+        ? { ...row, regression: { ...row.regression, saved_steps: true } }
+        : row,
+    ),
+  }));
+  await openGallery(page, consumer, "view=explorer&source=static");
+  const label = page.locator(
+    "li.obs-row[data-id=lcp-ms][data-unit='example.test/acme/site'] .obs-row-desktop .obs-tag",
+    { hasText: "Saved steps" },
+  );
+  await expect(label).toBeVisible();
+  await label.getByRole("button", { name: "About saved steps" }).focus();
+  await expect(page.getByRole("tooltip")).toContainText("began before the saved results");
+  await expect(
+    page.locator("li.obs-row[data-id=frame-rate] .obs-tag", { hasText: "Saved steps" }),
+  ).toHaveCount(0);
+});
+
+test("a group groupBy made of two repositories shows each distinct set of settings", async ({
+  page,
+}) => {
+  await openGallery(page, consumer, "view=explorer&source=static&group=page", "#/unit/site-wide");
+  const facts = page.locator(".obs-unit-facts");
+  await expect(facts.getByText("2 sets of settings")).toBeVisible();
+  await facts.getByRole("button", { name: "Settings of Site-wide" }).focus();
+  const tooltip = page.getByRole("tooltip");
+  await expect(tooltip).toContainText("Settings 1 of 2");
+  await expect(tooltip).toContainText("Settings 2 of 2");
+  await expect(tooltip).toContainText("3.5σ (project");
+  await expect(tooltip).toContainText("3σ (default)");
+  // One repository's page holds one set.
+  await page.goto(
+    `${consumer.url}/gallery.html?view=explorer&source=static&group=page#/unit/${encodeURIComponent("page/docs")}`,
+  );
+  await page.locator(".obs-unit-facts").waitFor();
+  await expect(page.locator(".obs-unit-facts")).not.toContainText("sets of settings");
+});

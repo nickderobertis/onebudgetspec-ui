@@ -732,7 +732,8 @@ function BudgetPage({
       </Section>
       {suspects ? (
         <div className="obs-card obs-suspected-row">
-          <span className="obs-suspected-tag">◆ Suspected</span>
+          {/* A gradual move names no commit: its span stands without the word. */}
+          {suspects.span ? null : <span className="obs-suspected-tag">◆ Suspected</span>}
           <SuspectRef
             suspects={suspects}
             renderLink={settings.renderLink}
