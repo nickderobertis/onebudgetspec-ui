@@ -1,12 +1,14 @@
 // The release steps of .github/workflows/release-plz.yml, run as that workflow runs them, in a
-// disposable clone of this checkout whose origin is a bare repository behind a stand-in GitHub
-// (./forge.ts): the pinned release-plz with release-plz.toml, then the selector and the
+// disposable repository whose origin is a bare repository behind a stand-in GitHub (./forge.ts).
+// Each test builds main's history from this checkout's tree at a version and tag state it
+// chooses, so the suite passes whatever the tree states: a released version, or the untagged
+// version a release pull request's own tree proposes. The steps run are the pinned release-plz with release-plz.toml, then the selector and the
 // proposer. No registry credential is set, and every cargo release-plz starts is recorded, so
 // a configuration that lets release-plz publish fails here.
 //
 // Linux only: release-plz.yml runs on ubuntu-latest, and CI's test-linux job is the one that
 // installs release-plz at its .github/ci-tool-versions pin.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +20,9 @@ const RELEASE_STEP = "Tag and cut the GitHub Release of a merged release pull re
 const SELECT_STEP = "Choose the lockstep release and move every manifest to it";
 const PROPOSE_STEP = "Open or update the release pull request";
 const FIX = "fix: a change lands on main";
+const BRANCH = "release-plz-lockstep";
+/** The proposer's lookup of an open release pull request, as the stand-in `gh` records it. */
+const GH_LIST = `pr list --state open --head ${BRANCH} --json number,isCrossRepository --jq map(select(.isCrossRepository == false)) | .[0].number // empty`;
 
 /** The pin of `tool` in .github/ci-tool-versions, which release-plz.yml installs. */
 function pin(tool: string): string {
@@ -98,11 +103,49 @@ afterEach(() => {
 const git = (clone: Clone, args: string[], cwd = clone.work) =>
   ok(run("git", args, cwd, clone.env), `git ${args.join(" ")}`).trim();
 
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "release-e2e",
+  GIT_AUTHOR_EMAIL: "release-e2e@example.invalid",
+  GIT_COMMITTER_NAME: "release-e2e",
+  GIT_COMMITTER_EMAIL: "release-e2e@example.invalid",
+};
+
+/** The version main's own history releases from: never one a checkout under test states. */
+const BASE = "3.4.0";
+
+/** Move the checkout at `dir` to `version` with the repository's own set-version.mjs. */
+function setVersion(dir: string, version: string, env: Record<string, string>) {
+  const args = [join(root, "scripts/set-version.mjs"), version, "--root", dir];
+  ok(run("node", args, dir, env), `set-version ${version}`);
+}
+
 /**
- * This checkout pushed to main as a fresh origin's history, with the working tree's changes
- * landing as one more `fix:` commit: the push release-plz.yml runs on.
+ * A fresh repository in `dir` whose one commit is `source`'s working tree moved to `version`,
+ * tagged `v<version>` when `tagged`. `source` is left untouched.
  */
-function cloneToMain(): Clone {
+function commitTree(
+  source: string,
+  dir: string,
+  env: Record<string, string>,
+  { version, tagged }: { version: string; tagged: boolean },
+) {
+  const g = (args: string[], cwd = dir) => ok(run("git", args, cwd, env), `git ${args.join(" ")}`);
+  g(["init", "--quiet", "--initial-branch=main", dir], source);
+  g(["--git-dir", join(dir, ".git"), "--work-tree", source, "add", "--all"], source);
+  g(["checkout", "--quiet", "--", "."]);
+  setVersion(dir, version, env);
+  g(["add", "--all"]);
+  g(["commit", "--quiet", "--message", `chore: the tree under test, at ${version}`]);
+  if (tagged) g(["tag", `v${version}`]);
+}
+
+/**
+ * Main's history as release-plz.yml sees it, built from `source`'s working tree (this checkout
+ * by default) and owing nothing to the version that tree states or the tags its history holds:
+ * one commit of the tree moved to `base`, tagged `v<base>` when `released`, then a `fix:`
+ * commit landing on it. Pushed to a fresh origin behind the stand-in forge.
+ */
+function cloneToMain({ base = BASE, released = true, source = root } = {}): Clone {
   const dir = scratch("release-plz");
   const bare = join(dir, "origin.git");
   const work = join(dir, "work");
@@ -130,32 +173,21 @@ function cloneToMain(): Clone {
       mode: 0o755,
     },
   );
-  const base = uncredentialed(dir);
+  const clean = uncredentialed(dir);
   const env = {
-    ...base,
-    PATH: `${bin}:${base.PATH}`,
+    ...clean,
+    ...IDENTITY,
+    PATH: `${bin}:${clean.PATH}`,
     RELEASE_E2E_CARGO: cargo,
     RELEASE_E2E_CARGO_LOG: cargoLog,
     RELEASE_E2E_GH_LOG: ghLog,
-    GIT_AUTHOR_NAME: "release-e2e",
-    GIT_AUTHOR_EMAIL: "release-e2e@example.invalid",
-    GIT_COMMITTER_NAME: "release-e2e",
-    GIT_COMMITTER_EMAIL: "release-e2e@example.invalid",
   };
   const clone: Clone = { dir, bare, work, forge, cargoLog, ghLog, env };
   clones.push(clone);
   git(clone, ["init", "--quiet", "--bare", "--initial-branch=main", bare], dir);
-  git(clone, ["clone", "--quiet", "--no-local", root, work], dir);
-  // Stage the checkout's working tree into the clone's index, leaving the checkout untouched.
-  git(clone, ["--git-dir", join(work, ".git"), "--work-tree", root, "add", "--all"], root);
-  git(clone, ["checkout", "--quiet", "--", "."]);
-  git(clone, ["clean", "--quiet", "--force", "-d"]);
-  // The fix touches the published crate, so the affected graph counts it.
-  const readme = join(work, "crates/onebudgetspec-ui/README.md");
-  writeFileSync(readme, `${readFileSync(readme, "utf8")}\n<!-- fixed -->\n`);
-  git(clone, ["commit", "--quiet", "--all", "--message", FIX]);
-  git(clone, ["checkout", "--quiet", "-B", "main"]);
-  git(clone, ["remote", "set-url", "origin", forge.url]);
+  commitTree(source, work, env, { version: base, tagged: released });
+  landOnMain(clone, FIX);
+  git(clone, ["remote", "add", "origin", forge.url]);
   git(clone, ["config", `url.${bare}.insteadOf`, forge.url]);
   git(clone, ["push", "--quiet", "origin", "HEAD:refs/heads/main", "refs/tags/*:refs/tags/*"]);
   // The workspace `just bootstrap` installs, for the selector's Nx: beside the clone, which
@@ -163,6 +195,14 @@ function cloneToMain(): Clone {
   // and refuses a symlink inside it that leads out.
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"), "dir");
   return clone;
+}
+
+/** Commit `message` on main as a change to the published crate, which the affected graph counts. */
+function landOnMain(clone: Clone, message: string) {
+  git(clone, ["checkout", "--quiet", "main"]);
+  const readme = join(clone.work, "crates/onebudgetspec-ui/README.md");
+  writeFileSync(readme, `${readFileSync(readme, "utf8")}\n<!-- ${message} -->\n`);
+  git(clone, ["commit", "--quiet", "--all", "--message", message]);
 }
 
 /** release-plz.yml's release step, run as the workflow runs it, with a stand-in token. */
@@ -200,14 +240,66 @@ function workflowRun(clone: Clone, name: string, env: Record<string, string>) {
   return run("bash", ["-c", step.run], clone.work, { ...clone.env, ...env });
 }
 
+/**
+ * The selector then the proposer, as release-plz.yml runs them after its release step,
+ * answering the version they proposed and opened the release pull request for.
+ */
+function propose(clone: Clone): string {
+  writeFileSync(clone.ghLog, "");
+  const selected = workflowRun(clone, SELECT_STEP, workflowStep(SELECT_STEP).env);
+  expect(selected.status, `${selected.stdout}${selected.stderr}`).toBe(0);
+  const next = readFileSync(join(clone.work, "target/release-proposal"), "utf8").trim();
+  const opened = workflowRun(clone, PROPOSE_STEP, { GH_TOKEN: FORGE_TOKEN });
+  expect(opened, `${opened.stdout}${opened.stderr}`).toEqual({
+    status: 0,
+    stdout: `release-propose: opened the release pull request for ${next}\n`,
+    stderr: "",
+  });
+  expect(git(clone, ["log", "-1", "--format=%s", BRANCH], clone.bare)).toBe(
+    `chore(release): ${next}`,
+  );
+  expect(readFileSync(clone.ghLog, "utf8")).toBe(
+    `${GH_LIST}\npr create --head ${BRANCH} --title chore(release): ${next} --body-file target/release-notes.md\n`,
+  );
+  return next;
+}
+
+/** What `read` makes of `path` on the release pull request's branch, as origin holds it. */
+const proposed = <T>(clone: Clone, path: string, read: (text: string) => T) =>
+  read(git(clone, ["show", `refs/heads/${BRANCH}:${path}`], clone.bare));
+
+/** Squash-merge the release pull request into main, as the forge reports it, answering the commit. */
+function mergeProposal(clone: Clone, next: string): string {
+  const headSha = git(clone, ["rev-parse", BRANCH]);
+  git(clone, ["checkout", "--quiet", "main"]);
+  git(clone, ["merge", "--quiet", "--squash", BRANCH]);
+  git(clone, ["commit", "--quiet", "--message", `chore(release): ${next} (#7)`]);
+  git(clone, ["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
+  const mergeSha = git(clone, ["rev-parse", "HEAD"]);
+  clone.forge.merged.push({
+    number: 7,
+    branch: BRANCH,
+    headSha,
+    mergeSha,
+    title: `chore(release): ${next}`,
+  });
+  return mergeSha;
+}
+
 const version = (manifest: string) => /^version = "([^"]+)"/m.exec(manifest)?.[1];
-/** Whether X.Y.Z `a` is a later version than `b`. */
-const newer = (a: string, b: string) => {
-  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
-  if (!x || !y) return false;
-  for (const [at, part] of x.entries()) if (part !== y[at]) return part > (y[at] ?? 0);
-  return false;
-};
+
+/**
+ * A scratch checkout whose tree states `at`: an untagged proposed version, as a release pull
+ * request's own tree does in CI, or one whose `v<at>` tag its history holds. The suite runs on
+ * either, so the clones it builds must owe nothing to the version their source states.
+ */
+function checkoutStating(at: string, tagged: boolean): string {
+  const dir = scratch("source");
+  const env = uncredentialed(dir);
+  const checkout = join(dir, "checkout");
+  commitTree(root, checkout, { ...env, ...IDENTITY }, { version: at, tagged });
+  return checkout;
+}
 
 test.skipIf(!LINUX)("release-plz is installed at its pin", () => {
   const wanted = pin("release-plz");
@@ -240,92 +332,105 @@ test.skipIf(!LINUX)(
   },
 );
 
-test.skipIf(!LINUX)(
-  "the next push proposes the lockstep release, and merging it tags and releases v<version>",
-  async () => {
-    const clone = cloneToMain();
-    const before = version(readFileSync(join(clone.work, "Cargo.toml"), "utf8"));
-    if (!before) throw new Error("the root Cargo.toml states no version");
-    expect((await releaseStep(clone)).status).toBe(0);
+const SOURCES: [string, () => string][] = [
+  ["this checkout", () => root],
+  [
+    "an untagged proposed version, as a release pull request's tree",
+    () => checkoutStating("0.1.0", false),
+  ],
+  ["an already-released version", () => checkoutStating("0.1.0", true)],
+];
 
-    const selected = workflowRun(clone, SELECT_STEP, workflowStep(SELECT_STEP).env);
-    expect(selected.status, `${selected.stdout}${selected.stderr}`).toBe(0);
-    const next = readFileSync(join(clone.work, "target/release-proposal"), "utf8").trim();
-    expect(next).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(newer(next, before), `${next} is not after ${before}`).toBe(true);
-    const proposed = workflowRun(clone, PROPOSE_STEP, { GH_TOKEN: FORGE_TOKEN });
-    expect(proposed, `${proposed.stdout}${proposed.stderr}`).toEqual({
-      status: 0,
-      stdout: `release-propose: opened the release pull request for ${next}\n`,
-      stderr: "",
-    });
+describe.each(SOURCES)("from a tree stating %s", (_, source) => {
+  test.skipIf(!LINUX)(
+    "a push proposes the lockstep release, a later push grows it, and merging it tags v<version>, after which the selector and proposer run clean",
+    async () => {
+      const clone = cloneToMain({ source: source() });
+      expect(version(readFileSync(join(clone.work, "Cargo.toml"), "utf8"))).toBe(BASE);
+      expect((await releaseStep(clone)).status).toBe(0);
+      expect(propose(clone)).toBe("3.4.1");
+      expect(proposed(clone, "Cargo.toml", version)).toBe("3.4.1");
 
-    // The release pull request's branch, as origin holds it: one commit moving every manifest.
-    const branch = "refs/heads/release-plz-lockstep";
-    const show = (path: string) => git(clone, ["show", `${branch}:${path}`], clone.bare);
-    expect(git(clone, ["log", "-1", "--format=%s", branch], clone.bare)).toBe(
-      `chore(release): ${next}`,
-    );
-    expect(version(show("Cargo.toml"))).toBe(next);
-    expect(JSON.parse(show("packages/ui/package.json")).version).toBe(next);
-    expect(show("Cargo.lock")).toContain(`name = "onebudgetspec-ui"\nversion = "${next}"`);
-    const notes = readFileSync(join(clone.work, "target/release-notes.md"), "utf8");
-    expect(notes).toStartWith(`## [${next}] - `);
-    expect(notes).toContain("### Fixed\n\n- a change lands on main\n");
-    expect(show("CHANGELOG.md")).toContain(notes.trim());
-    expect(readFileSync(clone.ghLog, "utf8")).toBe(
-      [
-        "pr list --state open --head release-plz-lockstep --json number,isCrossRepository --jq map(select(.isCrossRepository == false)) | .[0].number // empty",
-        `pr create --head release-plz-lockstep --title chore(release): ${next} --body-file target/release-notes.md`,
-        "",
-      ].join("\n"),
-    );
+      // A version proposed, not yet merged: the next push to main moves the same proposal.
+      landOnMain(clone, "feat: another change lands on main");
+      git(clone, ["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
+      const skipped = await releaseStep(clone);
+      expect(skipped.status, skipped.output).toBe(0);
+      expect(skipped.calls.filter((call) => call.method !== "GET")).toEqual([]);
+      const next = propose(clone);
+      expect(next).toBe("3.5.0");
+      expect(proposed(clone, "Cargo.toml", version)).toBe(next);
+      expect(proposed(clone, "packages/ui/package.json", (t) => JSON.parse(t).version)).toBe(next);
+      expect(proposed(clone, "Cargo.lock", (t) => t)).toContain(
+        `name = "onebudgetspec-ui"\nversion = "${next}"`,
+      );
+      const notes = readFileSync(join(clone.work, "target/release-notes.md"), "utf8");
+      expect(notes).toStartWith(`## [${next}] - `);
+      expect(notes).toContain("### Added\n\n- another change lands on main\n");
+      expect(notes).toContain("### Fixed\n\n- a change lands on main\n");
+      expect(proposed(clone, "CHANGELOG.md", (t) => t)).toContain(notes.trim());
 
-    // The pull request squash-merges, and release-plz.yml runs on the commit it lands.
-    const headSha = git(clone, ["rev-parse", "release-plz-lockstep"]);
-    git(clone, ["checkout", "--quiet", "main"]);
-    git(clone, ["merge", "--quiet", "--squash", "release-plz-lockstep"]);
-    git(clone, ["commit", "--quiet", "--message", `chore(release): ${next} (#7)`]);
-    git(clone, ["push", "--quiet", "origin", "HEAD:refs/heads/main"]);
-    const mergeSha = git(clone, ["rev-parse", "HEAD"]);
-    clone.forge.merged.push({
-      number: 7,
-      branch: "release-plz-lockstep",
-      headSha,
-      mergeSha,
-      title: `chore(release): ${next}`,
-    });
-    const released = await releaseStep(clone);
-    expect(released.status, released.output).toBe(0);
-    expect(released.cargo.filter((line) => line.startsWith("publish"))).toEqual([]);
-    const tag = `v${next}`;
-    const writes = clone.forge.writes();
-    expect(
-      writes.map(
-        ({ method, path }) => `${method} ${path.replace(/^.*\/repos\/[^/]+\/[^/]+\//, "")}`,
-      ),
-    ).toEqual(["POST git/tags", "POST git/refs", "POST releases"]);
-    expect(writes[0]?.body).toMatchObject({ tag, object: mergeSha, type: "commit" });
-    expect(writes[1]?.body).toMatchObject({ ref: `refs/tags/${tag}` });
-    // The GitHub Release release.yml fires on: named for the tag, published, with the notes.
-    expect(writes[2]?.body).toMatchObject({
-      tag_name: tag,
-      name: tag,
-      draft: false,
-      prerelease: false,
-    });
-    expect(writes[2]?.body).toMatchObject({
-      body: expect.stringContaining("- a change lands on main"),
-    });
-    expect(git(clone, ["rev-parse", `${tag}^{commit}`], clone.bare)).toBe(mergeSha);
+      // The release pull request merged, not yet tagged: release-plz.yml runs on the commit
+      // it lands, and its release step tags it before the selector reads the manifests.
+      const mergeSha = mergeProposal(clone, next);
+      const released = await releaseStep(clone);
+      expect(released.status, released.output).toBe(0);
+      expect(released.cargo.filter((line) => line.startsWith("publish"))).toEqual([]);
+      const tag = `v${next}`;
+      const writes = released.calls.filter((call) => call.method !== "GET");
+      expect(
+        writes.map(
+          ({ method, path }) => `${method} ${path.replace(/^.*\/repos\/[^/]+\/[^/]+\//, "")}`,
+        ),
+      ).toEqual(["POST git/tags", "POST git/refs", "POST releases"]);
+      expect(writes[0]?.body).toMatchObject({ tag, object: mergeSha, type: "commit" });
+      expect(writes[1]?.body).toMatchObject({ ref: `refs/tags/${tag}` });
+      // The GitHub Release release.yml fires on: named for the tag, published, with the notes.
+      expect(writes[2]?.body).toMatchObject({
+        tag_name: tag,
+        name: tag,
+        draft: false,
+        prerelease: false,
+        body: expect.stringContaining("- a change lands on main"),
+      });
+      expect(git(clone, ["rev-parse", `${tag}^{commit}`], clone.bare)).toBe(mergeSha);
+      // The job's checkout predates the tag, as the workflow's does.
+      expect(
+        run("git", ["rev-parse", "--verify", "--quiet", `refs/tags/${tag}`], clone.work, clone.env)
+          .status,
+      ).toBe(1);
 
-    // A rerun once the tag is fetched, as a retried job's checkout holds it, cuts nothing again.
-    git(clone, ["fetch", "--quiet", "origin", `refs/tags/${tag}:refs/tags/${tag}`]);
-    const rerun = await releaseStep(clone);
-    expect(rerun.status, rerun.output).toBe(0);
-    expect(rerun.calls.filter((call) => call.method !== "GET")).toEqual([]);
-  },
-);
+      // The same run's next steps: the selector finds the tag at origin and proposes nothing,
+      // and the proposer has nothing to open.
+      writeFileSync(clone.ghLog, "");
+      const selected = workflowRun(clone, SELECT_STEP, workflowStep(SELECT_STEP).env);
+      expect(selected, `${selected.stdout}${selected.stderr}`).toEqual({
+        status: 0,
+        stdout: `release-select: nothing proposes a release; every manifest stays at ${next}\n`,
+        stderr: "",
+      });
+      const idle = workflowRun(clone, PROPOSE_STEP, { GH_TOKEN: FORGE_TOKEN });
+      expect(idle, `${idle.stdout}${idle.stderr}`).toEqual({
+        status: 0,
+        stdout: "release-propose: nothing to propose\n",
+        stderr: "",
+      });
+      expect(readFileSync(clone.ghLog, "utf8")).toBe(`${GH_LIST}\n`);
+
+      // A rerun of the job, its checkout now holding the tag, cuts nothing again.
+      const rerun = await releaseStep(clone);
+      expect(rerun.status, rerun.output).toBe(0);
+      expect(rerun.calls.filter((call) => call.method !== "GET")).toEqual([]);
+    },
+  );
+});
+
+test.skipIf(!LINUX)("before any release, a push proposes the first one from 0.0.0", async () => {
+  const clone = cloneToMain({ base: "0.0.0", released: false });
+  expect((await releaseStep(clone)).status).toBe(0);
+  expect(propose(clone)).toBe("0.0.1");
+  expect(proposed(clone, "Cargo.toml", version)).toBe("0.0.1");
+});
 
 test.skipIf(!LINUX)("a released version whose tag origin lost is refused, not re-released", () => {
   const clone = cloneToMain();
