@@ -50,6 +50,14 @@ export interface BudgetListProps {
   classNames?: PartClassNames<BudgetListPart>;
 }
 
+/** Whether `element` stands inside the viewport now. */
+function inView(element: Element): boolean {
+  const rect = element.getBoundingClientRect();
+  return (
+    rect.bottom >= 0 && rect.top <= (window.innerHeight || document.documentElement.clientHeight)
+  );
+}
+
 /** The height a row is taken to have where it is not drawn. */
 const ROW_ESTIMATE = 72;
 
@@ -104,7 +112,13 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     else if (!given && pages.hasMore) pages.more();
   };
   const backward = () => {
-    if (start > 0) setStart(Math.max(0, start - Math.floor(maxRendered / 2)));
+    const spacer = top.current;
+    if (start === 0 || !spacer) return;
+    // Back to the rows the reader has scrolled to: as many above the viewport's top as the
+    // spacer's top has gone past it, and a margin above those.
+    const passed = Math.floor(-spacer.getBoundingClientRect().top / ROW_ESTIMATE);
+    const quarter = Math.max(1, Math.floor(maxRendered / 4));
+    setStart(Math.max(0, Math.min(start - quarter, passed - quarter)));
   };
   const forwardRef = useRef(forward);
   forwardRef.current = forward;
@@ -114,7 +128,9 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     if (typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
+        // A notification can arrive after the rows it was taken over have moved the sentinel
+        // away, so it reads on only when the sentinel is in view still.
+        if (!entry.isIntersecting || !inView(entry.target)) continue;
         if (entry.target === bottom.current) forwardRef.current();
         if (entry.target === top.current) backwardRef.current();
       }
@@ -123,16 +139,21 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     if (top.current) observer.observe(top.current);
     return () => observer.disconnect();
   }, []);
-  // A sentinel already in view when more arrives reads on.
+  // A sentinel already in view when more arrives, or when the rows on the page move, reads on:
+  // an observer only says when a sentinel enters or leaves the view.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-check whenever rows or the window move
   useEffect(() => {
-    const element = bottom.current;
-    if (!element || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) forwardRef.current();
+    const elements = [bottom.current, top.current].filter((element) => element !== null);
+    if (elements.length === 0 || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting || !inView(entry.target)) continue;
+        if (entry.target === bottom.current) forwardRef.current();
+        if (entry.target === top.current) backwardRef.current();
+      }
       observer.disconnect();
     });
-    observer.observe(element);
+    for (const element of elements) observer.observe(element);
     return () => observer.disconnect();
   }, [rows.length, start]);
 
