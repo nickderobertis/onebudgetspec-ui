@@ -30,14 +30,19 @@ test("the region wears the default tokens, and a consumer's ancestor restyles it
 }) => {
   await page.goto("/");
   const region = page.getByRole("region", { name: "onebudgetspec explorer" });
-  await expect(region).toHaveCSS("color", "rgb(31, 35, 40)");
-  await expect(region).toHaveCSS("background-color", "rgb(255, 255, 255)");
-  await expect(region).toHaveCSS("font-family", "system-ui, sans-serif");
+  // The defaults are onepipeline-ui's design system's: its foreground, its page background and
+  // the font stack its DAG view sets.
+  await expect(region).toHaveCSS("color", "rgb(19, 25, 40)");
+  await expect(region).toHaveCSS("background-color", "rgb(248, 249, 252)");
+  await expect(region).toHaveCSS(
+    "font-family",
+    'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  );
   // A consumer sets the tokens on any ancestor of the region, here the page's body.
   await page.evaluate(() => {
     document.body.style.setProperty("--obs-color-text", "rgb(1, 2, 3)");
-    document.body.style.setProperty("--obs-color-surface", "rgb(4, 5, 6)");
-    document.body.style.setProperty("--obs-font-family", "Georgia, serif");
+    document.body.style.setProperty("--obs-color-page", "rgb(4, 5, 6)");
+    document.body.style.setProperty("--obs-font-sans", "Georgia, serif");
   });
   await expect(region).toHaveCSS("color", "rgb(1, 2, 3)");
   await expect(region).toHaveCSS("background-color", "rgb(4, 5, 6)");
