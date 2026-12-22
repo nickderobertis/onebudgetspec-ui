@@ -155,8 +155,7 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
   const units = overview.data?.units ?? [];
   const labels = useMemo(() => new Map(units.map((unit) => [unit.unit, unit.label])), [units]);
   const labelsSeen = useKnownLabels(overview.data);
-  // Every page closes the phone menu.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new route is what closes it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new route is what closes the phone menu
   useEffect(() => setMenu(false), [hrefOf(route)]);
   const routeUnit = route.page === "overview" ? undefined : route.unit;
   const heading =

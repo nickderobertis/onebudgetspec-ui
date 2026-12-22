@@ -134,7 +134,8 @@ const TYPES: Record<string, string> = {
   ".map": "application/json",
 };
 
-/** A built page or asset by its path, `/` being `index.html` of nothing. */
+/** A built page or asset by its path, `/` being `static.html`; under `/export/`, a file of
+ * `exported` where one is given. */
 export function consumerFile(
   path: string,
   exported?: string,

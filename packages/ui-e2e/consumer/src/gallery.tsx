@@ -156,15 +156,17 @@ function bigSource(index: HistoryIndex): BudgetDataSource {
         : fetch(url, init),
   });
   globals.galleryCalls = [];
-  const counted =
-    <K extends "list" | "tree">(method: K) =>
-    (query: Parameters<BudgetDataSource[K]>[0]) => {
-      globals.galleryCalls?.push({ method, query });
-      return (inner[method] as (q: typeof query) => ReturnType<BudgetDataSource[K]>)(query);
-    };
+  const call = (method: "list" | "tree", query: unknown) =>
+    globals.galleryCalls?.push({ method, query });
   return {
-    list: counted("list"),
-    tree: counted("tree"),
+    list: (q) => {
+      call("list", q);
+      return inner.list(q);
+    },
+    tree: (q) => {
+      call("tree", q);
+      return inner.tree(q);
+    },
     budget: (q) => inner.budget(q),
     shifts: (q) => inner.shifts(q),
     change: (q) => inner.change(q),

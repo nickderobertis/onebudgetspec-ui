@@ -386,7 +386,7 @@ test("the static source answers a window that picks another change, one ending b
   });
   const fixedCli = history.json<{ rows: BudgetRow[] }>(["history", "list", ...fixArgs]);
   // The fix is the window's change, whose suspects the export names only for the row's own
-  // change: shown as not available rather than guessed (manager ruling a24).
+  // change: shown as not available rather than guessed.
   expect(fixed.rows.map(said).map((each) => each.slice(0, 3))).toEqual(
     fixedCli.rows.map(said).map((each) => each.slice(0, 3)),
   );
@@ -421,7 +421,7 @@ function Twice() {
   return null;
 }
 
-test("the provider refuses hooks outside it, and counts a unit shown twice once", async () => {
+test("the provider refuses hooks outside it, a source asks with the page's fetch, and one unit can be on screen twice", async () => {
   expect(() => renderToString(<Bare />)).toThrow(
     "a budget hook was used outside a BudgetDataProvider",
   );
@@ -520,7 +520,7 @@ test("the stand-in server refuses what the API refuses, and serves files with GE
 test("a change whose suspects the source could not supply says so, rather than showing none", async () => {
   const source = createStaticSource({ documents });
   // Over the day before the newest steps, image-kib shows its earlier gradual move, whose
-  // suspects the export does not hold (manager ruling a24).
+  // suspects the export does not hold.
   const { rows } = await source.list({
     since: "2025-12-31T09:30:00Z",
     until: "2026-01-01T09:30:00Z",

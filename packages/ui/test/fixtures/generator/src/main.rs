@@ -317,7 +317,7 @@ fn shop() -> Generated {
 }
 
 /// The compact history CI saved at commit `at`: every run up to it.
-fn pack_at(history: &Generated, at: usize) -> Vec<u8> {
+fn pack_at(history: &Generated, at: usize) -> Result<Vec<u8>, Box<dyn Error>> {
     let runs: Vec<MeasuredRun> = history
         .runs
         .iter()
@@ -328,8 +328,8 @@ fn pack_at(history: &Generated, at: usize) -> Vec<u8> {
     let mut oldest_first = history.base.commits.clone();
     oldest_first.reverse();
     oldest_first.truncate(at + 1);
-    let packed = pack_append(None, &runs, &oldest_first).expect("the runs pack");
-    serde_json::to_vec(&packed.history).expect("the pack is JSON")
+    let packed = pack_append(None, &runs, &oldest_first)?;
+    Ok(serde_json::to_vec(&packed.history)?)
 }
 
 /// The base branch's commits up to `at`, newest first, as the provider lists them.
@@ -393,11 +393,16 @@ impl Host {
 
     /// The compact history saved at commit `at`, listed newest entry first; its file is
     /// written only when `saved`, since the provider downloads the newest entry alone.
-    fn history_at(&mut self, history: &Generated, at: usize, saved: bool) -> io::Result<Value> {
+    fn history_at(
+        &mut self,
+        history: &Generated,
+        at: usize,
+        saved: bool,
+    ) -> Result<Value, Box<dyn Error>> {
         let newest = history.commit(at).clone();
         let key = format!("history-{}", &newest.sha[..12]);
         if saved {
-            self.file(&key, PACK_FILE, &pack_at(history, at))?;
+            self.file(&key, PACK_FILE, &pack_at(history, at)?)?;
         }
         let listed = entry(
             &key,

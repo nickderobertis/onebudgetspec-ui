@@ -587,7 +587,7 @@ function rowOver(
         row.change.began_at === picked.began_at &&
         row.change.noise_ratio === picked.noise_ratio;
       // The export names a change's suspects only for the index row's own change; any other
-      // shows none rather than a guess (manager ruling a24).
+      // shows none rather than a guess.
       if (row.commit_related && same) suspects = row.suspects ?? undefined;
     }
   }
@@ -710,7 +710,7 @@ function shownOf(
  * A result's own link from an exported point, whose `link` onebudgetspec writes as "its result's
  * own link, else its budget's": a point link equal to the budget's own is read as none. It reads
  * a result whose own link is byte-identical to its budget's as having none, which shows the same
- * link either way (manager ruling a23); onebudgetspec is asked to export the point's own link.
+ * link either way; onebudgetspec is asked to export the point's own link.
  */
 export function resultLinkOf(
   point: Pick<BudgetPoint, "link">,
@@ -729,7 +729,7 @@ const LARGEST_RATIO = 1e6;
 /**
  * `value` from the baseline `step`, in signed multiples of its noise, positive meaning worse:
  * the one copy in onebudgetspec-ui of onebudgetspec 0.3.3's `history::rows::position_of`, with
- * `steps::moved_noise` and `steps::ratio` (manager ruling a22). The noise is the step's own, or,
+ * `steps::moved_noise` and `steps::ratio`. The noise is the step's own, or,
  * for a step with none (`noise: "zero"`), `noise_floor_percent` of `value`; the size is capped at
  * 1,000,000. Only a window ending before a budget's latest result needs it, since the export
  * holds no position for an earlier measurement; onebudgetspec is asked to export one, after

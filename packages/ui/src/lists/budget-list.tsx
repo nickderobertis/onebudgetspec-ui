@@ -84,7 +84,6 @@ export function BudgetList(props: BudgetListProps): ReactNode {
   const rows = given ?? pages.rows;
   const [start, setStart] = useState(0);
   const listKey = given ? "given" : JSON.stringify(query ?? null);
-  // A new question starts at the top.
   // biome-ignore lint/correctness/useExhaustiveDependencies: listKey names the question whose change resets the window
   useEffect(() => setStart(0), [listKey]);
   const end = Math.min(rows.length, start + maxRendered);

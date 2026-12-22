@@ -98,7 +98,7 @@ const FILTERS: { name: string; search?: string; label?: string[] }[] = [
  * does. Everything else in every document must equal the command line's.
  */
 const ALLOWED = {
-  /** Manager ruling a23: an exported point's link is its result's own, else its budget's, so a
+  /** An exported point's link is its result's own, else its budget's, so a
    * result whose own link is byte-identical to its budget's reads as having none. */
   resultLinkEqualToTheBudgets: (row: BudgetRow): BudgetRow => {
     if (!row.result_link || !row.link) return row;
@@ -107,7 +107,7 @@ const ALLOWED = {
     const { result_link: _same, ...rest } = row;
     return rest;
   },
-  /** Manager ruling a24: the export names suspects only for the change the index row shows over
+  /** The export names suspects only for the change the index row shows over
    * the whole history, so a change a window picks in its place shows none. */
   suspectsOfAnotherChange: (row: BudgetRow, indexed: IndexRow | undefined): BudgetRow => {
     if (!row.suspects || !row.change || row.regression?.state === "open") return row;

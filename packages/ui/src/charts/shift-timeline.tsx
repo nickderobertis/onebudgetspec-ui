@@ -13,7 +13,6 @@ export interface ShiftTimelineProps {
   shifts: HistoryShifts;
   /** Each unit's label; the unit itself where none is given. */
   labels?: Readonly<Record<string, string>>;
-  height?: number;
   className?: string;
   classNames?: PartClassNames<"row" | "shift" | "axis">;
 }
