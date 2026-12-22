@@ -110,19 +110,30 @@ export async function serveHistory(
   } = {},
 ): Promise<Served> {
   const log: Logged[] = [];
-  const server: Server = createServer(async (request, response) => {
-    try {
-      await handle(history, log, request, response, options.files);
-    } catch (error) {
-      send(response, 500, { error: { code: "internal", message: String(error) } });
-    }
+  // Requests still being answered: one runs the command line inside the history's folder, so
+  // closing waits for them, or the folder is removed under it (and Windows refuses to remove it).
+  const answering = new Set<Promise<void>>();
+  const server: Server = createServer((request, response) => {
+    const answer = (async () => {
+      try {
+        await handle(history, log, request, response, options.files);
+      } catch (error) {
+        send(response, 500, { error: { code: "internal", message: String(error) } });
+      }
+    })();
+    answering.add(answer);
+    void answer.finally(() => answering.delete(answer));
   });
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
   const address = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${address.port}`,
     log,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: async () => {
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      while (answering.size > 0) await Promise.allSettled([...answering]);
+      await closed;
+    },
   };
 }
 
