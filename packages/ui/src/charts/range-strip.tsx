@@ -72,10 +72,9 @@ export function RangeStrip({
   const reach = Math.max(3, ...marks.map((mark) => Math.abs(mark))) * 1.15;
   const x = scaleLinear<number>({ domain: [-reach, reach], range: [6, width - 6] });
   const middle = height / 2;
-  const [left, right] = [x(units(baseline.low)), x(units(baseline.high))].sort((a, b) => a - b) as [
-    number,
-    number,
-  ];
+  const ends = [x(units(baseline.low)), x(units(baseline.high))];
+  const left = Math.min(...ends);
+  const right = Math.max(...ends);
   const tone = toneOf(row.state);
   const label = [
     `${formatValue(row.current, unit)}${row.measured_at ? ` at ${formatTime(row.measured_at)}` : ""}`,
