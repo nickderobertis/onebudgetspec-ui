@@ -1,0 +1,21 @@
+# Writes the corpora the explorer's journeys read: what a GitHub stand-in answers (compact
+# history files saved as Actions artifacts, stage by stage) and, for a cache another program
+# filled, the host cache. Run by the journeys themselves (`cargo run --release -p
+# onebudgetspec-ui-corpus -- <corpus> <out>`); nothing ships from it.
+[package]
+name = "onebudgetspec-ui-corpus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+onebudgetspec-core = { version = "0.3.4", features = ["testing"] }
+serde_json = "1"
+sha2 = "0.11"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

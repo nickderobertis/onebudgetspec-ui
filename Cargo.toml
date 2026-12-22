@@ -1,6 +1,6 @@
 # The Cargo workspace: the crate published to crates.io (the same crate
 # whose binary the `onebudgetspec-ui-cli` wheels carry), its unpublished CLI journeys, and the
-# unpublished generator of `@onebudgetspec/ui`'s fixture host.
+# unpublished generator of `@onebudgetspec/ui`'s fixture host and the explorer journeys' corpora.
 # `[workspace.package] version` is
 # the lockstep version every published manifest moves to (scripts/release-select.mjs).
 [workspace]
@@ -9,6 +9,7 @@ members = [
   "crates/onebudgetspec-ui",
   "crates/onebudgetspec-ui-e2e",
   "packages/ui/test/fixtures/generator",
+  "apps/explorer-e2e/corpus",
 ]
 
 [workspace.package]

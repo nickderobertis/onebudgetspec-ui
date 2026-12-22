@@ -1424,6 +1424,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "onebudgetspec-ui-corpus"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "onebudgetspec-core",
+ "serde_json",
+ "sha2 0.11.3",
+ "zip",
+]
+
+[[package]]
 name = "onebudgetspec-ui-e2e"
 version = "0.1.0"
 dependencies = [

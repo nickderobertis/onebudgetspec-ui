@@ -60,6 +60,9 @@ use serde::{Deserialize, Serialize};
 /// are saved, as onebudgetspec's configuration names one.
 pub type UnitSource = Unit;
 
+/// How many units one refresh looks at at once: each look may read a unit's whole history.
+const LOOKS_AT_ONCE: usize = 4;
+
 /// How long after a unit's last look a refresh of it sends nothing remote.
 pub const QUIET: Duration = Duration::from_secs(60);
 
@@ -297,6 +300,7 @@ impl BudgetApiBuilder {
                 setup,
                 units,
                 quiet: self.quiet,
+                turns: tokio::sync::Semaphore::new(LOOKS_AT_ONCE),
                 looks: Mutex::new(HashMap::new()),
             }),
         })
@@ -400,6 +404,8 @@ struct Inner {
     setup: HistorySetup,
     units: Units,
     quiet: Duration,
+    /// Turns for looks: how many units one refresh looks at at once.
+    turns: tokio::sync::Semaphore,
     /// Each unit's look: held while one runs, so two never run at once.
     looks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Look>>>>,
 }
@@ -534,10 +540,15 @@ impl BudgetApi {
                 .cloned()
                 .collect()
         };
+        let spent = self.inner.store.spent();
         let mut looking = tokio::task::JoinSet::new();
         for (index, unit) in chosen.into_iter().enumerate() {
             let api = self.clone();
-            looking.spawn(async move { (index, api.look(unit).await) });
+            looking.spawn(async move {
+                // A few at a time, so a refresh of many units never holds them all at once.
+                let _turn = api.inner.turns.acquire().await;
+                (index, api.look(unit).await)
+            });
         }
         let mut done = Vec::new();
         while let Some(joined) = looking.join_next().await {
@@ -545,20 +556,21 @@ impl BudgetApi {
             done.push((index, look?));
         }
         done.sort_by_key(|(index, _)| *index);
-        let mut refreshed = Refreshed::default();
-        for (_, (repository, changed, requests, charged)) in done {
-            if changed {
-                refreshed.changed.push(repository);
-            }
-            refreshed.requests = refreshed.requests.saturating_add(requests);
-            refreshed.charged = refreshed.charged.saturating_add(charged);
-        }
-        Ok(refreshed)
+        // What every request since the first look cost, counted once however looks overlapped.
+        let cost = self.inner.store.spent().since(spent);
+        Ok(Refreshed {
+            changed: done
+                .into_iter()
+                .filter_map(|(_, (repository, moved))| moved.then_some(repository))
+                .collect(),
+            requests: cost.requests(),
+            charged: cost.charged(),
+        })
     }
 
     /// Look for `unit`'s newer results unless it was looked at within the quiet time:
-    /// its repository, whether its history changed, and the requests sent and charged.
-    async fn look(&self, unit: Unit) -> Result<(String, bool, u32, u32), ApiError> {
+    /// its repository, and whether its history changed.
+    async fn look(&self, unit: Unit) -> Result<(String, bool), ApiError> {
         let gate = {
             let mut looks = self
                 .inner
@@ -570,18 +582,17 @@ impl BudgetApi {
         let mut look = gate.lock().await;
         let repository = unit.repository.clone();
         if look.at.is_some_and(|at| at.elapsed() < self.inner.quiet) {
-            return Ok((repository, false, 0, 0));
+            return Ok((repository, false));
         }
         let inner = Arc::clone(&self.inner);
         let remembered = look.held.clone();
-        let (before, after, requests, charged) =
-            tokio::task::spawn_blocking(move || inner.look(&unit, remembered))
-                .await
-                .map_err(|e| stopped(&e))??;
+        let (before, after) = tokio::task::spawn_blocking(move || inner.look(&unit, remembered))
+            .await
+            .map_err(|e| stopped(&e))??;
         let moved = before != after;
         look.at = Some(Instant::now());
         look.held = Some(after);
-        Ok((repository, moved, requests, charged))
+        Ok((repository, moved))
     }
 
     /// The units `named` names, every one answered for; refused when one is not.
@@ -632,29 +643,25 @@ fn stopped(error: &tokio::task::JoinError) -> ApiError {
 type HeldMark = (Option<String>, usize);
 
 impl Inner {
-    /// One look at `unit`: what its history held before it and holds after it, and the
-    /// requests sent and charged. `remembered` is what it held at the last look, when known;
+    /// One look at `unit`: what its history held before it and holds after it.
+    /// `remembered` is what it held at the last look, when known;
     /// otherwise what it holds is read first.
     fn look(
         &self,
         unit: &Unit,
         remembered: Option<HeldMark>,
-    ) -> Result<(HeldMark, HeldMark, u32, u32), ApiError> {
+    ) -> Result<(HeldMark, HeldMark), ApiError> {
         let before = match remembered {
             Some(mark) => mark,
             None => self.mark(unit)?,
         };
         let refreshed = history::refresh(&self.store, std::slice::from_ref(unit))
             .map_err(|error| ApiError::new(ErrorCode::History, error.reason))?;
-        let (requests, charged) =
-            refreshed
-                .iter()
-                .fold((0_u32, 0_u32), |(requests, charged), looked| {
-                    (
-                        requests.saturating_add(looked.cost.requests()),
-                        charged.saturating_add(looked.cost.charged()),
-                    )
-                });
+        // The store's count of what this look charged; one overlapping it may add to it, which
+        // only makes the history be read below where it need not have been.
+        let charged = refreshed.iter().fold(0_u32, |charged, looked| {
+            charged.saturating_add(looked.cost.charged())
+        });
         // A host answers a listing that found nothing new uncharged, so a look at a unit saved
         // by CI that the host charged nothing for left its history as it was: nothing is read.
         let after = if matches!(unit.measurements, Measurements::Ci { .. }) && charged == 0 {
@@ -662,7 +669,7 @@ impl Inner {
         } else {
             self.mark(unit)?
         };
-        Ok((before, after, requests, charged))
+        Ok((before, after))
     }
 
     /// What `unit`'s history holds now: its newest run and how many runs.
