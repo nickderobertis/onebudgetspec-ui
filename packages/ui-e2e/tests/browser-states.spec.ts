@@ -114,7 +114,18 @@ test("every component that shows a value shows the date and time it was measured
   page,
 }) => {
   await openGallery(page, consumer, "view=explorer&source=static");
-  for (const row of (await page.locator("li.obs-row .obs-row-desktop").all()).slice(0, 15)) {
+  // The first page of the top changes is in before any row is read; an unmeasured budget there
+  // has no value, and says so without a time.
+  const top = page.getByRole("list", { name: "Top changes" });
+  await expect(top.locator("li.obs-row")).toHaveCount(25);
+  await expect(
+    top.locator("li.obs-row[data-state=unmeasured] .obs-row-desktop .obs-current-value"),
+  ).toHaveText(["No result"]);
+  const measured = await top
+    .locator("li.obs-row:not([data-state=unmeasured]) .obs-row-desktop")
+    .all();
+  expect(measured.length).toBeGreaterThanOrEqual(15);
+  for (const row of measured.slice(0, 15)) {
     await expect(row.locator(".obs-current-value")).toContainText(TIME);
     const strip = row.locator("svg.obs-range-strip");
     if ((await strip.getAttribute("data-empty")) !== "true")
@@ -126,6 +137,7 @@ test("every component that shows a value shows the date and time it was measured
   );
   await expect(page.locator(".obs-budget-facts")).toContainText(TIME);
   await expect(page.locator(".obs-chart-readout")).toContainText(TIME);
+  await page.locator("ol.obs-commit-list > li").nth(9).waitFor({ state: "attached" });
   for (const item of (await page.locator("ol.obs-commit-list > li").all()).slice(0, 10)) {
     await expect(item.locator(".obs-commit-value")).toContainText(
       /measured \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/,
@@ -134,6 +146,7 @@ test("every component that shows a value shows the date and time it was measured
   await page.goto(
     `${consumer.url}/gallery.html?view=explorer&source=static#/change/${SITE_PART}/${encodeURIComponent("pull/12")}/${"12".repeat(20)}`,
   );
+  await page.locator("li.obs-change-row").nth(9).waitFor({ state: "attached" });
   for (const row of (await page.locator("li.obs-change-row").all()).slice(0, 10)) {
     if ((await row.getAttribute("data-state")) === "unmeasured") continue;
     await expect(row.locator(".obs-value")).toContainText(TIME);
@@ -264,8 +277,16 @@ test("unmeasured budgets are counted and listed, each with its reason in a toolt
   await expect(section.locator("li.obs-row")).toHaveCount(1);
   const row = section.locator("li.obs-row[data-id=broken-ms] .obs-row-desktop");
   await expect(row.locator(".obs-verdict")).toContainText("Not measured");
-  await row.getByRole("button", { name: "Why broken-ms is not measured" }).hover();
-  await expect(page.getByRole("tooltip")).toHaveText("no result in the analysed history");
+  // Bringing the row into view brings the end of the top changes above it into view too, which
+  // reads their next page and moves the row from under the pointer, closing its hint as it
+  // should; the pointer goes back until the page above has stopped growing.
+  const why = row.getByRole("button", { name: "Why broken-ms is not measured" });
+  await expect(async () => {
+    await why.hover();
+    await expect(page.getByRole("tooltip")).toHaveText("no result in the analysed history", {
+      timeout: 1_000,
+    });
+  }).toPass();
 });
 
 test("a result later base results did not confirm reads Normal in ChangeBudgets, not counted, both figures in its tooltip", async ({
