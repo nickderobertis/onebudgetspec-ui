@@ -602,7 +602,7 @@ function rowOver(
         row.change.noise_ratio === picked.noise_ratio;
       // An export before 0.3.4 names a change's suspects only for the index row's own change;
       // any other shows none rather than a guess.
-      if (carries) suspects = own ?? undefined;
+      if (carries) suspects = exportedField(own, isSuspects, "a change's suspects");
       else if (row.commit_related && same) suspects = row.suspects ?? undefined;
     }
   }
@@ -697,7 +697,7 @@ function shownOf(
   if (!point) return { trend };
   const shown: Shown = { trend, current: point.value, measured_at: point.measured_at };
   const link = carries
-    ? (point.result_link ?? undefined)
+    ? exportedField(point.result_link, isLink, "a point's result_link")
     : resultLinkOf(point, row.link ?? undefined);
   if (link) shown.result_link = link;
   if (
@@ -713,7 +713,8 @@ function shownOf(
     row.direction === "max" ? row.limit - point.value < 0 : point.value - row.limit < 0;
   const baseline = row.baseline ?? undefined;
   if (carries) {
-    if (point.position !== undefined && point.position !== null) shown.position = point.position;
+    const position = exportedField(point.position, Number.isFinite, "a point's position");
+    if (position !== undefined) shown.position = position;
   } else if (baseline) {
     // The index's own position stands for the value it shows; any other is placed by the
     // one copy of onebudgetspec's rule.
@@ -725,6 +726,31 @@ function shownOf(
     if (position !== undefined) shown.position = position;
   }
   return shown;
+}
+
+/** A field `history export` writes inside a document whose outer shape alone is checked, read
+ * as none when absent or `null`, refused when it is not what `is` accepts. */
+function exportedField<T>(
+  value: T | null | undefined,
+  is: (value: unknown) => boolean,
+  what: string,
+): T | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!is(value)) throw new BudgetSourceError(`the export holds ${what} of another shape`);
+  return value;
+}
+
+function isLink(value: unknown): boolean {
+  return isRecord(value) && typeof value.url === "string" && typeof value.label === "string";
+}
+
+function isSuspects(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.total === "number" &&
+    Array.isArray(value.commits) &&
+    value.commits.every((commit) => isRecord(commit) && typeof commit.sha === "string")
+  );
 }
 
 /**

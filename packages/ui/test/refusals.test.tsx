@@ -183,6 +183,34 @@ test("the static source refuses what its export does not hold", async () => {
   expect((await refusal(brokenChange.change({ unit: SITE, ...PULL }))).message).toContain(
     "not a history-change document",
   );
+  // Each field a 0.3.4 export adds inside a document, of another shape.
+  type Exported = { rows: { id: string; changes: Record<string, unknown>[] }[] };
+  const index = documents["index.json"] as Exported;
+  const story = documents[`budgets/${key}.json`] as { points: Record<string, unknown>[] };
+  const whole = { since: "2025-12-01T00:00:00Z", until: "2026-01-10T00:00:00Z", limit: 1000 };
+  const oddly = (path: string, document: unknown) =>
+    createStaticSource({ documents: { ...documents, [path]: document } });
+  const oddSuspects = oddly("index.json", {
+    ...index,
+    rows: index.rows.map((row) => ({
+      ...row,
+      changes: row.changes.map((change) => ({ ...change, suspects: { commits: "x" } })),
+    })),
+  });
+  const oddPoints = (field: string, value: unknown) =>
+    oddly(`budgets/${key}.json`, {
+      ...story,
+      points: story.points.map((point) => ({ ...point, [field]: value })),
+    });
+  for (const [source, what] of [
+    [oddSuspects, "a change's suspects"],
+    [oddPoints("result_link", { url: 1 }), "a point's result_link"],
+    [oddPoints("position", "far"), "a point's position"],
+  ] as const) {
+    expect((await refusal(source.list(whole))).message).toBe(
+      `the export holds ${what} of another shape`,
+    );
+  }
 });
 
 test("a window is read as the command line reads it", () => {

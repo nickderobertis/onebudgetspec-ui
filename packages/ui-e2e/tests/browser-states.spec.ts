@@ -384,24 +384,25 @@ test("a group groupBy made of two repositories shows each distinct set of settin
 test("over the export an older change lists its suspected commits, and an earlier result its position and own link, as the live source gives them", async ({
   browser,
 }) => {
-  /** The explorer over the export, its last day up to `now`, and the live source's list of
-   * that day; each row of the explorer is found by a search for its id. */
+  /** The site's page of the explorer over the export, its last day up to `now`, and the live
+   * source's list of that day; each row of the page is found by a search for its id. */
   const atDay = async (now: string) => {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.clock.install({ time: new Date(now) });
-    await page.goto(`${consumer.url}/gallery.html?view=explorer&source=static`);
+    await page.goto(`${consumer.url}/gallery.html?view=explorer&source=static#/unit/${SITE_PART}`);
     await page.getByRole("combobox", { name: "Window" }).selectOption("1");
     const since = new Date(Date.parse(now) - 24 * 3_600_000).toISOString();
     const live = (await (
       await fetch(`${consumer.url}/api/list?limit=200&since=${since}&until=${now}`)
     ).json()) as { rows: BudgetRow[] };
     const row = async (id: string) => {
-      await page.getByRole("searchbox", { name: "Search budgets" }).fill(id);
-      await page.getByRole("searchbox", { name: "Search budgets" }).press("Enter");
-      const shown = page.locator(
-        `li.obs-row[data-id='${id}'][data-unit='${SITE}'] .obs-row-desktop`,
-      );
+      const search = page.getByRole("searchbox", { name: "Search budgets" });
+      await search.fill(id);
+      await search.press("Enter");
+      const shown = page
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("link", { name: id, exact: true }) });
       await expect(shown).toHaveCount(1);
       const answered = live.rows.find((each) => each.unit === SITE && each.id === id);
       if (!answered) throw new Error(`the live source answers no ${id} up to ${now}`);
@@ -417,10 +418,9 @@ test("over the export an older change lists its suspected commits, and an earlie
   expect(fix.answered.regression?.state).toBe("fixed");
   const commit = fix.answered.suspects?.commits.at(-1);
   expect(commit?.summary).toBe("commit 120");
-  const suspect = fix.shown.locator(".obs-row-suspect");
-  await expect(suspect.locator(".obs-suspects-unavailable")).toHaveCount(0);
+  await expect(fix.shown.getByText("Suspects not available")).toHaveCount(0);
   await expect(
-    suspect.getByRole("link", { name: `Commit ${commit?.sha.slice(0, 7)}: commit 120` }),
+    fix.shown.getByRole("link", { name: `Commit ${commit?.sha.slice(0, 7)}: commit 120` }),
   ).toHaveAttribute("href", commit?.url ?? "");
   await fixDay.close();
 
@@ -434,23 +434,21 @@ test("over the export an older change lists its suspected commits, and an earlie
     ["ttfb-ms", undefined],
   ] as const) {
     const { shown, answered } = await earlier.row(id);
-    expect(answered.measured_at?.startsWith("2026-01-09T04:")).toBe(true);
-    await expect(shown.locator(".obs-current-value .obs-time")).toHaveText(
-      `${answered.measured_at?.slice(0, 10)} ${answered.measured_at?.slice(11, 16)} UTC`,
-    );
-    await expect(shown.locator(".obs-row-strip [data-position]")).toHaveAttribute(
-      "data-position",
-      String(answered.position),
-    );
+    const at = answered.measured_at ?? "";
+    expect(at.startsWith("2026-01-09T04:")).toBe(true);
+    const position = answered.position ?? Number.NaN;
+    const placed = `${Math.abs(position).toFixed(1)}σ ${position >= 0 ? "toward worse" : "toward better"}`;
+    await expect(
+      shown.getByRole("img", {
+        name: new RegExp(` at ${at.slice(0, 10)} ${at.slice(11, 16)} UTC; ${placed} from `),
+      }),
+    ).toHaveCount(1);
     expect(answered.result_link?.label).toBe(own);
-    if (answered.result_link) {
-      await expect(shown.locator(".obs-own-link")).toHaveText(answered.result_link.label);
-      await expect(shown.locator(".obs-own-link")).toHaveAttribute(
-        "href",
-        answered.result_link.url,
-      );
-    } else {
-      await expect(shown.locator(".obs-own-link")).toHaveCount(0);
+    for (const label of ["trace", "dashboard"]) {
+      const link = shown.getByRole("link", { name: label, exact: true });
+      if (label === own)
+        await expect(link).toHaveAttribute("href", answered.result_link?.url ?? "");
+      else await expect(link).toHaveCount(0);
     }
   }
   await earlier.close();
