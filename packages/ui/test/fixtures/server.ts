@@ -113,7 +113,14 @@ export async function serveHistory(
   // Requests still being answered: one runs the command line inside the history's folder, so
   // closing waits for them, or the folder is removed under it (and Windows refuses to remove it).
   const answering = new Set<Promise<void>>();
+  let closing = false;
   const server: Server = createServer((request, response) => {
+    // Once closing, a request arriving on a socket the browser kept open runs nothing.
+    if (closing) {
+      response.writeHead(503, { connection: "close" });
+      response.end();
+      return;
+    }
     const answer = (async () => {
       try {
         await handle(history, log, request, response, options.files);
@@ -130,8 +137,12 @@ export async function serveHistory(
     url: `http://127.0.0.1:${address.port}`,
     log,
     close: async () => {
+      closing = true;
       const closed = new Promise<void>((resolve) => server.close(() => resolve()));
       while (answering.size > 0) await Promise.allSettled([...answering]);
+      // Nothing is being answered now; a socket the browser holds open, kept alive or opened
+      // ahead and never used, would otherwise keep the server open until its own timeout.
+      server.closeAllConnections();
       await closed;
     },
   };

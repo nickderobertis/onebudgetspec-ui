@@ -27,6 +27,8 @@ export async function serveConsumer(): Promise<Consumer> {
     served,
     close: async () => {
       await served.close();
+      // Every command line the server started has exited before its folder goes.
+      await history.settle();
       history.dispose();
     },
   };

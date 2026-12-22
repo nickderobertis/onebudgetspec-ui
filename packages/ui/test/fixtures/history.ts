@@ -2,7 +2,7 @@
 // packages/ui-e2e asks it: a fresh copy of ./host in a temporary directory, the stand-in
 // provider beside it, a fresh host cache and no user file. Nothing is mocked: each answer is
 // the command line's own JSON.
-import { execFile as execFileCallback, execFileSync } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -18,9 +18,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
-const execFile = promisify(execFileCallback);
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** The site, whose budgets are pages. */
@@ -54,6 +52,8 @@ export function binary(): string {
 /** One fixture host and cache: ask it questions, move it to a later state, export it. */
 export class FixtureHistory {
   readonly root: string;
+  /** Command lines `run` started that have not yet exited. */
+  private readonly running = new Set<ChildProcess>();
 
   constructor() {
     this.root = mkdtempSync(join(tmpdir(), "obs-ui-history-"));
@@ -105,23 +105,53 @@ export class FixtureHistory {
   }
 
   /** The command line's answer to `args`: its exit status, stdout and stderr. */
-  async run(args: readonly string[], extra: Record<string, string> = {}) {
-    try {
-      const { stdout, stderr } = await execFile(binary(), [...args], {
-        cwd: this.root,
-        env: this.environment(extra),
-        encoding: "utf8",
-        maxBuffer: 256 * 1024 * 1024,
-      });
-      return { code: 0, stdout, stderr };
-    } catch (error) {
-      const failed = error as { code?: number; stdout?: string; stderr?: string };
-      return {
-        code: typeof failed.code === "number" ? failed.code : 1,
-        stdout: failed.stdout ?? "",
-        stderr: failed.stderr ?? "",
-      };
-    }
+  async run(
+    args: readonly string[],
+    extra: Record<string, string> = {},
+  ): Promise<{ code: number; stdout: string; stderr: string }> {
+    return new Promise((resolve) => {
+      const child = execFile(
+        binary(),
+        [...args],
+        {
+          cwd: this.root,
+          env: this.environment(extra),
+          encoding: "utf8",
+          maxBuffer: 256 * 1024 * 1024,
+        },
+        (error, stdout, stderr) => {
+          const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+          resolve({ code, stdout, stderr });
+        },
+      );
+      // It reads nothing, so nothing it or its provider starts can wait on its input.
+      child.stdin?.end();
+      this.running.add(child);
+      child.once("exit", () => this.running.delete(child));
+      child.once("error", () => this.running.delete(child));
+    });
+  }
+
+  /** Wait until every command line `run` started has exited, stopping any still running
+   * after `grace` milliseconds, so the folder is never removed under a live process. */
+  async settle(grace = 2_000): Promise<void> {
+    const live = [...this.running].filter(
+      (child) => child.exitCode === null && child.signalCode === null,
+    );
+    await Promise.all(
+      live.map(
+        (child) =>
+          new Promise<void>((resolve) => {
+            if (child.exitCode !== null || child.signalCode !== null) return resolve();
+            const stop = setTimeout(() => child.kill(), grace);
+            child.once("exit", () => {
+              clearTimeout(stop);
+              resolve();
+            });
+          }),
+      ),
+    );
+    this.running.clear();
   }
 
   /** Write an export of everything, with the pull request, into `out`; answers `out`. */
