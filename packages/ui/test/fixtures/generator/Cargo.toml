@@ -1,0 +1,18 @@
+# Writes the fixture host the history tests ask onebudgetspec about: `cargo run --release --
+# ../host` from this directory. Its output is committed, so the tests never compile it, and
+# nothing ships from it.
+[package]
+name = "onebudgetspec-ui-fixtures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+onebudgetspec-core = { version = "=0.3.3", features = ["testing"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

@@ -4,3 +4,6 @@ coverage = true
 coverageReporter = ["text"]
 coverageThreshold = { lines = 0.95, functions = 0.95 }
 coverageSkipTestFiles = true
+# The app measures its own sources: the workspace library it imports (its built dist) holds its
+# own floor in packages/ui.
+coveragePathIgnorePatterns = ["../../packages/**"]

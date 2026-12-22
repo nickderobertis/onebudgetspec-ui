@@ -1,0 +1,6 @@
+{
+  "clean": true,
+  "head_ref": "feature/twelve",
+  "head_sha": "1212121212121212121212121212121212121212",
+  "repository": "example.test/acme/site"
+}

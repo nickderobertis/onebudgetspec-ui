@@ -1,0 +1,16 @@
+[
+  {
+    "created_at": "2026-01-09T06:40:00Z",
+    "expired": false,
+    "head_sha": "c8e839701a708f6a22b3b9834f25d27cc69e4eaa",
+    "key": "history-c8e839701a70",
+    "ref": "main"
+  },
+  {
+    "created_at": "2026-01-09T05:40:00Z",
+    "expired": false,
+    "head_sha": "c10dd77ba61b5f6d6ccef5b26ba2af35e3257127",
+    "key": "history-c10dd77ba61b",
+    "ref": "main"
+  }
+]

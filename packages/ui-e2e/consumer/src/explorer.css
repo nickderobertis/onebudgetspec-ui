@@ -1,0 +1,5 @@
+/* The consumer's tokens over the shipped defaults. */
+:root {
+  --obs-color-link: var(--brand-accent);
+  --obs-font-sans: var(--brand-font);
+}

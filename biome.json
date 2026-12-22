@@ -18,7 +18,8 @@
       "!!scripts/gate-time-budget.mjs",
       "!!scripts/coverage-merge.mjs",
       "!!scripts/actions-cache-prune.mjs",
-      "!!scripts/release-select.mjs"
+      "!!scripts/release-select.mjs",
+      "!!packages/ui/test/fixtures/host"
     ]
   },
   "formatter": {

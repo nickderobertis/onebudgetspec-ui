@@ -1,4 +1,3 @@
-import { afterEach } from "bun:test";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -14,9 +13,10 @@ export function render(node: ReactNode): HTMLElement {
   return container;
 }
 
-afterEach(() => {
+/** Unmounts everything `render` mounted; the preload runs it after every test of every file. */
+export function cleanup(): void {
   for (const { root, container } of mounted.splice(0)) {
     act(() => root.unmount());
     container.remove();
   }
-});
+}

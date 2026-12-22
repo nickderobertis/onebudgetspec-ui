@@ -121,7 +121,12 @@ test.each([
     "scripts/release.mjs",
     ["onebudgetspec-ui-coverage", "onebudgetspec-ui-root", "release-e2e", "workspace"],
   ],
-  ["packages/ui/src/root.tsx", ["explorer", "explorer-e2e", "release-e2e", "ui", "workspace"]],
+  // The browser journeys of packages/ui-e2e drive the library's build, so it is theirs too.
+  [
+    "packages/ui/src/root.tsx",
+    ["explorer", "explorer-e2e", "release-e2e", "ui", "ui-e2e", "workspace"],
+  ],
+  ["packages/ui-e2e/tests/consumer.spec.ts", ["ui-e2e"]],
   ["apps/explorer/src/app.tsx", ["explorer", "explorer-e2e"]],
   ["apps/explorer-e2e/tests/explorer.spec.ts", ["explorer-e2e"]],
 ])("a change to %s selects exactly %p", (file, expected) => {

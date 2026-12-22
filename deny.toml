@@ -1,6 +1,10 @@
 # cargo-deny policy, run by `just supply-chain` in the CI `lint` job.
 [graph]
 all-features = true
+# The fixture generator is a test fixture that is never published, and it reaches chrono
+# (RUSTSEC-2026-0543, unmaintained) only through onebudgetspec-core; leaving it out keeps every
+# shipped crate under the advisories, licences and bans checks without ignoring the advisory.
+exclude = ["onebudgetspec-ui-fixtures"]
 
 [advisories]
 yanked = "deny"

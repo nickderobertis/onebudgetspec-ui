@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "types": ["node"],
+    // The consumer's imports name the published package; type them by its sources here.
+    "paths": {
+      "@onebudgetspec/ui": ["../ui/src/index.ts"],
+      "@onebudgetspec/ui/*": ["../ui/src/*/index.ts"]
+    }
+  },
+  "include": ["tests", "support", "consumer/src", "playwright.config.ts"]
+}

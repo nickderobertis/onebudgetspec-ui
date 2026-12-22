@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Budget consumer: default look</title>
+    <!-- onepipeline-ui's design system stylesheet, beside the library's, for the reference. -->
+    <link rel="stylesheet" href="/reference/oneharness.css" />
+    <script>
+      if (new URLSearchParams(location.search).get("theme") === "dark") document.documentElement.classList.add("dark");
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./src/look.tsx"></script>
+  </body>
+</html>

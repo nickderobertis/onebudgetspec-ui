@@ -1,0 +1,481 @@
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { BudgetUiSettingsProvider, type RenderCommitExtra, type RenderLink } from "../shared/ui";
+import type {
+  BudgetDataSource,
+  BudgetQuery,
+  ChangeQuery,
+  HistoryBudget,
+  HistoryChange,
+  HistoryList,
+  HistoryShifts,
+  HistoryTree,
+  ListQuery,
+  ShiftsQuery,
+  TreeQuery,
+} from "./types";
+import { DEFAULT_WINDOW_DAYS, rfc3339 } from "./window";
+
+/** How long after the last look a person's return looks again. */
+export const LOOK_AGAIN_AFTER_MS = 10 * 60 * 1000;
+
+const DAY = 24 * 60 * 60 * 1000;
+
+interface Held {
+  source: BudgetDataSource;
+  /** The days every view shows and counts. */
+  days: number;
+  setDays: (days: number) => void;
+  /** The window's start every question names; its end is the source's now. */
+  since: string;
+  /** Each unit's version: raised whenever a look finds it changed. */
+  versions: Readonly<Record<string, number>>;
+  /** When the source was last asked for newer results; absent before any look. */
+  lastLook: number | undefined;
+  looking: boolean;
+  lookError: Error | undefined;
+  refresh: (q?: { units?: string[] }) => Promise<{ changed: string[] }>;
+  canRefresh: boolean;
+  autoRefresh: boolean;
+  /** The units on screen, each by how many views show it. */
+  onScreen: Map<string, number>;
+  cache: Map<string, Promise<unknown>>;
+}
+
+const DataContext = createContext<Held | undefined>(undefined);
+
+/** Props of {@link BudgetDataProvider}. */
+export interface BudgetDataProviderProps {
+  source: BudgetDataSource;
+  /** Whether to look for newer results on its own: when a page opens, and when a person
+   * returns more than ten minutes after the last look. A person's request and
+   * `useBudgetRefresh().refresh` look either way. On by default. */
+  autoRefresh?: boolean;
+  /** The days the window covers at first. */
+  days?: number;
+  renderLink?: RenderLink;
+  renderCommitExtra?: RenderCommitExtra;
+  /** What a unit is called, such as "repository" or "page". */
+  unitNoun?: string;
+  children?: ReactNode;
+}
+
+/**
+ * Holds a data source for every hook and component below it. It shows what the source holds at
+ * once and, over a source with `refresh`, looks for newer results of the units on screen when a
+ * page opens, when a person comes back more than ten minutes after the last look, and when they
+ * ask; never on a timer. A look re-reads only the units it found changed.
+ */
+export function BudgetDataProvider({
+  source,
+  autoRefresh = true,
+  days: initialDays = DEFAULT_WINDOW_DAYS,
+  renderLink,
+  renderCommitExtra,
+  unitNoun,
+  children,
+}: BudgetDataProviderProps): ReactNode {
+  const [days, setDaysState] = useState(initialDays);
+  const [anchor, setAnchor] = useState(() => Date.now());
+  const [versions, setVersions] = useState<Record<string, number>>({});
+  const [lastLook, setLastLook] = useState<number | undefined>(undefined);
+  const [looking, setLooking] = useState(false);
+  const [lookError, setLookError] = useState<Error | undefined>(undefined);
+  const onScreen = useRef(new Map<string, number>()).current;
+  const cache = useRef(new Map<string, Promise<unknown>>()).current;
+  const lastLookRef = useRef<number | undefined>(undefined);
+
+  const refresh = useCallback(
+    async (q: { units?: string[] } = {}) => {
+      if (!source.refresh) return { changed: [] };
+      setLooking(true);
+      try {
+        const answer = await source.refresh(q.units?.length ? { units: q.units } : {});
+        const now = Date.now();
+        lastLookRef.current = now;
+        setLastLook(now);
+        setLookError(undefined);
+        if (answer.changed.length > 0) {
+          // Every question names the versions of its units, so a changed unit's questions are
+          // asked again and every other's answers stay.
+          setVersions((was) => {
+            const next = { ...was };
+            for (const unit of answer.changed) next[unit] = (next[unit] ?? 0) + 1;
+            return next;
+          });
+        }
+        return answer;
+      } catch (error) {
+        setLookError(error instanceof Error ? error : new Error(String(error)));
+        throw error;
+      } finally {
+        setLooking(false);
+      }
+    },
+    [source],
+  );
+
+  const setDays = useCallback((next: number) => {
+    setDaysState(next);
+    setAnchor(Date.now());
+  }, []);
+
+  // A person returning after more than ten minutes looks again at what is on screen.
+  useEffect(() => {
+    if (!autoRefresh || !source.refresh) return;
+    const onReturn = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const last = lastLookRef.current;
+      if (last !== undefined && Date.now() - last <= LOOK_AGAIN_AFTER_MS) return;
+      const units = [...onScreen.keys()];
+      refresh(units.length ? { units } : {}).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
+  }, [autoRefresh, source, refresh, onScreen]);
+
+  const value = useMemo<Held>(
+    () => ({
+      source,
+      days,
+      setDays,
+      since: rfc3339(anchor - days * DAY),
+      versions,
+      lastLook,
+      looking,
+      lookError,
+      refresh,
+      canRefresh: typeof source.refresh === "function",
+      autoRefresh,
+      onScreen,
+      cache,
+    }),
+    [
+      source,
+      days,
+      setDays,
+      anchor,
+      versions,
+      lastLook,
+      looking,
+      lookError,
+      refresh,
+      autoRefresh,
+      onScreen,
+      cache,
+    ],
+  );
+  return (
+    <DataContext.Provider value={value}>
+      <BudgetUiSettingsProvider
+        renderLink={renderLink}
+        renderCommitExtra={renderCommitExtra}
+        unitNoun={unitNoun}
+      >
+        {children}
+      </BudgetUiSettingsProvider>
+    </DataContext.Provider>
+  );
+}
+
+function useHeld(): Held {
+  const held = useContext(DataContext);
+  if (!held)
+    throw new Error("a budget hook was used outside a BudgetDataProvider; wrap the view in one");
+  return held;
+}
+
+/** What a hook reads to ask: the source, the window's start, the units' versions and the
+ * answers held. */
+type Asking = Pick<Held, "since" | "versions" | "cache"> & { source: BudgetDataSource | undefined };
+
+/** What a hook that asks nothing reads where no provider stands, so a component given its
+ * document directly renders alone. */
+const IDLE: Asking = { source: undefined, since: "", versions: {}, cache: new Map() };
+
+/** The provider's holdings; where none stands, the idle ones, as long as nothing is asked. */
+function useHeldFor(asking: boolean): Asking {
+  const held = useContext(DataContext);
+  if (held) return held;
+  if (asking) {
+    throw new Error("a budget hook was used outside a BudgetDataProvider; wrap the view in one");
+  }
+  return IDLE;
+}
+
+/** The data source the nearest {@link BudgetDataProvider} holds. */
+export function useBudgetSource(): BudgetDataSource {
+  return useHeld().source;
+}
+
+/** The window every view shows: its days, the start every question names, and its setter. */
+export function useBudgetWindow(): {
+  days: number;
+  since: string;
+  setDays: (days: number) => void;
+} {
+  const { days, since, setDays } = useHeld();
+  return { days, since, setDays };
+}
+
+/** Look for newer results: `refresh({units?})`, when the source last looked and whether it is
+ * looking now. Works whether or not the provider looks on its own. */
+export function useBudgetRefresh(): {
+  refresh: (q?: { units?: string[] }) => Promise<{ changed: string[] }>;
+  lastLook: Date | undefined;
+  looking: boolean;
+  error: Error | undefined;
+  available: boolean;
+} {
+  const { refresh, lastLook, looking, lookError, canRefresh } = useHeld();
+  return {
+    refresh,
+    lastLook: lastLook === undefined ? undefined : new Date(lastLook),
+    looking,
+    error: lookError,
+    available: canRefresh,
+  };
+}
+
+/**
+ * Marks `units` as on screen while the calling view is mounted, and, when the provider looks on
+ * its own, looks for their newer results once as the view opens. `key` names the page, so a
+ * new page looks again.
+ */
+export function useLookOnOpen(units: readonly string[], key: string): void {
+  const { onScreen, autoRefresh, canRefresh, refresh } = useHeld();
+  const joined = units.join("\n");
+  useEffect(() => {
+    const listed = joined ? joined.split("\n") : [];
+    for (const unit of listed) onScreen.set(unit, (onScreen.get(unit) ?? 0) + 1);
+    return () => {
+      for (const unit of listed) {
+        const count = (onScreen.get(unit) ?? 1) - 1;
+        if (count <= 0) onScreen.delete(unit);
+        else onScreen.set(unit, count);
+      }
+    };
+  }, [joined, onScreen]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` names the page, and a new page is what looks again
+  useEffect(() => {
+    if (!autoRefresh || !canRefresh) return;
+    refresh(joined ? { units: joined.split("\n") } : {}).catch(() => undefined);
+  }, [key, autoRefresh, canRefresh, refresh, joined]);
+}
+
+/** What a hook answers: the document once read, the error a read gave, and whether it reads. */
+export interface Loaded<T> {
+  data: T | undefined;
+  error: Error | undefined;
+  loading: boolean;
+}
+
+/** Ask `ask` once per distinct question and per version of the units it names, sharing the
+ * answer between every view asking the same. */
+function useAsked<T>(
+  kind: string,
+  query: object | undefined,
+  units: readonly string[] | undefined,
+  ask: (source: BudgetDataSource) => Promise<T>,
+): Loaded<T> {
+  const held = useHeldFor(query !== undefined);
+  const version = units?.length
+    ? units.map((unit) => held.versions[unit] ?? 0).join(",")
+    : String(Object.values(held.versions).reduce((sum, each) => sum + each, 0));
+  const key = query === undefined ? undefined : `${kind} ${JSON.stringify(query)} v${version}`;
+  const [state, setState] = useState<{
+    key: string | undefined;
+    data: T | undefined;
+    error: Error | undefined;
+  }>({
+    key: undefined,
+    data: undefined,
+    error: undefined,
+  });
+  const askRef = useRef(ask);
+  askRef.current = ask;
+  useEffect(() => {
+    // Without a provider nothing is asked, so a key always comes with a source.
+    if (key === undefined || !held.source) return;
+    let current = true;
+    // A key names its kind, so what the cache holds under it is this hook's answer.
+    let promise = held.cache.get(key) as Promise<T> | undefined;
+    if (!promise) {
+      promise = askRef.current(held.source);
+      held.cache.set(key, promise);
+      promise.catch(() => held.cache.delete(key));
+    }
+    promise.then(
+      (data) => current && setState({ key, data, error: undefined }),
+      (error: unknown) =>
+        current &&
+        setState((was) => ({
+          key,
+          data: was.data,
+          error: error instanceof Error ? error : new Error(String(error)),
+        })),
+    );
+    return () => {
+      current = false;
+    };
+  }, [key, held.cache, held.source]);
+  const fresh = state.key === key;
+  return {
+    data: state.data,
+    error: fresh ? state.error : undefined,
+    loading: key !== undefined && !fresh,
+  };
+}
+
+// In each hook below, `asked` is defined whenever a query is, and only then does useAsked
+// call its `ask`, so each cast names what is always there.
+
+/** One page of a list, over the provider's window. `undefined` asks nothing. */
+export function useBudgetList(query: ListQuery | undefined): Loaded<HistoryList> {
+  const { since } = useHeldFor(query !== undefined);
+  const asked = query && { since, ...query };
+  return useAsked("list", asked, query?.unit, (source) => source.list(asked as ListQuery));
+}
+
+/** One level of a unit's tree, over the provider's window. */
+export function useBudgetTree(query: TreeQuery | undefined): Loaded<HistoryTree> {
+  const { since } = useHeldFor(query !== undefined);
+  const asked = query && { since, ...query };
+  return useAsked("tree", asked, query ? [query.unit] : undefined, (source) =>
+    source.tree(asked as TreeQuery),
+  );
+}
+
+/** One budget's story, over the provider's window. */
+export function useBudgetStory(query: BudgetQuery | undefined): Loaded<HistoryBudget> {
+  const { since } = useHeldFor(query !== undefined);
+  const asked = query && { since, ...query };
+  return useAsked("budget", asked, query ? [query.unit] : undefined, (source) =>
+    source.budget(asked as BudgetQuery),
+  );
+}
+
+/** The shifts of the provider's window. */
+export function useBudgetShifts(query: ShiftsQuery | undefined): Loaded<HistoryShifts> {
+  const { since } = useHeldFor(query !== undefined);
+  const asked = query && { since, ...query };
+  return useAsked("shifts", asked, query?.units, (source) => source.shifts(asked as ShiftsQuery));
+}
+
+/** One change's result. */
+export function useBudgetChange(query: ChangeQuery | undefined): Loaded<HistoryChange> {
+  return useAsked("change", query, query ? [query.unit] : undefined, (source) =>
+    source.change(query as ChangeQuery),
+  );
+}
+
+/** Every page of a list read so far, and `more()` to read the next; a new question starts over. */
+export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList> & {
+  rows: HistoryList["rows"];
+  more: () => void;
+  hasMore: boolean;
+} {
+  const { since, versions, source, cache } = useHeldFor(query !== undefined);
+  const asked = query && { since, ...query };
+  const version = query?.unit?.length
+    ? query.unit.map((unit) => versions[unit] ?? 0).join(",")
+    : String(Object.values(versions).reduce((sum, each) => sum + each, 0));
+  const key = asked === undefined ? undefined : `pages ${JSON.stringify(asked)} v${version}`;
+  const [pages, setPages] = useState<{
+    key: string | undefined;
+    pages: HistoryList[];
+    error: Error | undefined;
+    loading: boolean;
+  }>({
+    key: undefined,
+    pages: [],
+    error: undefined,
+    loading: false,
+  });
+  const askedRef = useRef(asked);
+  askedRef.current = asked;
+  const read = useCallback(
+    (cursor: string | undefined, forKey: string) => {
+      const question = askedRef.current;
+      if (!question || !source) return;
+      const pageKey = `${forKey} c${cursor ?? ""}`;
+      // A pages key holds a list's page alone.
+      let promise = cache.get(pageKey) as Promise<HistoryList> | undefined;
+      if (!promise) {
+        promise = source.list(cursor === undefined ? question : { ...question, cursor });
+        cache.set(pageKey, promise);
+        promise.catch(() => cache.delete(pageKey));
+      }
+      setPages((was) =>
+        was.key === forKey
+          ? { ...was, loading: true }
+          : { key: forKey, pages: [], error: undefined, loading: true },
+      );
+      promise.then(
+        (page) =>
+          setPages((was) => {
+            if (was.key !== forKey) return was;
+            const known = was.pages.some((each) => each === page);
+            return {
+              ...was,
+              pages: known ? was.pages : [...was.pages, page],
+              loading: false,
+              error: undefined,
+            };
+          }),
+        (error: unknown) =>
+          setPages((was) =>
+            was.key === forKey
+              ? {
+                  ...was,
+                  loading: false,
+                  error: error instanceof Error ? error : new Error(String(error)),
+                }
+              : was,
+          ),
+      );
+    },
+    [cache, source],
+  );
+  useEffect(() => {
+    if (key !== undefined) read(undefined, key);
+  }, [key, read]);
+  const fresh = pages.key === key;
+  const loaded = fresh ? pages.pages : [];
+  const last = loaded[loaded.length - 1];
+  const hasMore = last?.next_cursor !== undefined && last.next_cursor !== null;
+  const more = useCallback(() => {
+    if (!key || !fresh || pages.loading || !last?.next_cursor) return;
+    read(last.next_cursor, key);
+  }, [key, fresh, pages.loading, last, read]);
+  return {
+    data: loaded[0],
+    rows: loaded.flatMap((page) => page.rows),
+    error: fresh ? pages.error : undefined,
+    loading: key !== undefined && (!fresh || pages.loading),
+    more,
+    hasMore,
+  };
+}
+
+/** Whether `error` is a static source's answer that a change is not in its export. */
+export function isNotInExport(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    // A source from another copy of this package is not an instance of this one's class; its
+    // name and code say what it is.
+    (error.name === "NotInExportError" || (error as { code?: string }).code === "not_in_export")
+  );
+}
