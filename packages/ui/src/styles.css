@@ -206,7 +206,6 @@
   margin-left: var(--obs-space-1);
 }
 
-/* Hint */
 .obs-hint {
   position: relative;
   display: inline-flex;
@@ -258,7 +257,6 @@
   color: var(--obs-color-text);
 }
 
-/* Sort */
 .obs-sort {
   display: inline-flex;
   border: 1px solid var(--obs-color-border);
@@ -277,7 +275,6 @@
   background: var(--obs-color-surface-accent);
 }
 
-/* Totals */
 .obs-totals {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
@@ -306,7 +303,6 @@
   font-weight: 600;
 }
 
-/* Lists */
 .obs-list {
   list-style: none;
   margin: 0;
@@ -472,7 +468,6 @@
   stroke-linejoin: round;
 }
 
-/* Charts */
 .obs-range-track,
 .obs-chart-grid {
   stroke: var(--obs-color-surface-muted);
@@ -641,7 +636,6 @@
   font-weight: 600;
 }
 
-/* Tree */
 .obs-tree-level {
   list-style: none;
   margin: 0;
@@ -699,7 +693,6 @@
   font-size: var(--obs-font-size-small);
 }
 
-/* Measurements and steps */
 .obs-commit-list,
 .obs-steps,
 .obs-limits,
@@ -737,7 +730,6 @@
   color: var(--obs-color-text);
 }
 
-/* Settings */
 .obs-analysis {
   display: inline-flex;
   align-items: center;
@@ -771,7 +763,6 @@
   padding: 0 var(--obs-space-2);
 }
 
-/* Explorer */
 .obs-explorer {
   min-height: 100%;
   overflow-x: clip;
