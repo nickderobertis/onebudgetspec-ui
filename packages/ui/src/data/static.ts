@@ -744,12 +744,24 @@ function isLink(value: unknown): boolean {
   return isRecord(value) && typeof value.url === "string" && typeof value.label === "string";
 }
 
-function isSuspects(value: unknown): boolean {
+function isCommit(value: unknown): boolean {
   return (
     isRecord(value) &&
-    typeof value.total === "number" &&
-    Array.isArray(value.commits) &&
-    value.commits.every((commit) => isRecord(commit) && typeof commit.sha === "string")
+    ["sha", "author", "summary", "committed_at"].every((key) => typeof value[key] === "string") &&
+    (value.url === undefined || value.url === null || typeof value.url === "string")
+  );
+}
+
+function isSuspects(value: unknown): boolean {
+  if (!isRecord(value) || !Number.isInteger(value.total) || !Array.isArray(value.commits)) {
+    return false;
+  }
+  const span = value.span;
+  return (
+    value.commits.every(isCommit) &&
+    (span === undefined ||
+      span === null ||
+      (isRecord(span) && isCommit(span.first) && isCommit(span.last)))
   );
 }
 

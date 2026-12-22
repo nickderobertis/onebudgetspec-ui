@@ -190,20 +190,28 @@ test("the static source refuses what its export does not hold", async () => {
   const whole = { since: "2025-12-01T00:00:00Z", until: "2026-01-10T00:00:00Z", limit: 1000 };
   const oddly = (path: string, document: unknown) =>
     createStaticSource({ documents: { ...documents, [path]: document } });
-  const oddSuspects = oddly("index.json", {
-    ...index,
-    rows: index.rows.map((row) => ({
-      ...row,
-      changes: row.changes.map((change) => ({ ...change, suspects: { commits: "x" } })),
-    })),
-  });
+  const oddSuspects = (suspects: unknown) =>
+    oddly("index.json", {
+      ...index,
+      rows: index.rows.map((row) => ({
+        ...row,
+        changes: row.changes.map((change) => ({ ...change, suspects })),
+      })),
+    });
+  const commit = { sha: "a", author: "b", summary: "c", committed_at: "2026-01-01T00:00:00Z" };
   const oddPoints = (field: string, value: unknown) =>
     oddly(`budgets/${key}.json`, {
       ...story,
       points: story.points.map((point) => ({ ...point, [field]: value })),
     });
   for (const [source, what] of [
-    [oddSuspects, "a change's suspects"],
+    [oddSuspects({ commits: "x", total: 1 }), "a change's suspects"],
+    [oddSuspects({ commits: [{ sha: "a" }], total: 1 }), "a change's suspects"],
+    [
+      oddSuspects({ commits: [], total: 0, span: { first: commit, last: {} } }),
+      "a change's suspects",
+    ],
+    [oddSuspects({ commits: [{ ...commit, url: 1 }], total: 1 }), "a change's suspects"],
     [oddPoints("result_link", { url: 1 }), "a point's result_link"],
     [oddPoints("position", "far"), "a point's position"],
   ] as const) {
