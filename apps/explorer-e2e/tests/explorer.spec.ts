@@ -34,10 +34,19 @@ test("the region wears the default tokens, and a consumer's ancestor restyles it
   // the font stack its DAG view sets.
   await expect(region).toHaveCSS("color", "rgb(19, 25, 40)");
   await expect(region).toHaveCSS("background-color", "rgb(248, 249, 252)");
-  await expect(region).toHaveCSS(
-    "font-family",
-    'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-  );
+  // Read through an element given the stack itself, as the browser writes it back: Chromium on
+  // macOS writes BlinkMacSystemFont as "system-ui".
+  const stack = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.fontFamily =
+      'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    document.body.append(probe);
+    const family = getComputedStyle(probe).fontFamily;
+    probe.remove();
+    return family;
+  });
+  expect(stack).toMatch(/^Inter, ui-sans-serif, system-ui, -apple-system, /);
+  await expect(region).toHaveCSS("font-family", stack);
   // A consumer sets the tokens on any ancestor of the region, here the page's body.
   await page.evaluate(() => {
     document.body.style.setProperty("--obs-color-text", "rgb(1, 2, 3)");
