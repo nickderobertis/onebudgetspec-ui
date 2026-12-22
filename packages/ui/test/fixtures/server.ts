@@ -184,17 +184,26 @@ async function handle(
   if (route === "refresh") {
     if (method !== "POST")
       return send(response, 405, { error: { code: "method", message: "refresh takes POST" } });
-    let asked: { units?: unknown } = {};
+    let asked: unknown;
     try {
       const text = await body(request);
-      asked = text ? (JSON.parse(text) as { units?: unknown }) : {};
+      asked = text ? JSON.parse(text) : {};
     } catch {
       return send(response, 400, { error: { code: "invalid", message: "the body is not JSON" } });
     }
-    const units =
-      Array.isArray(asked.units) && asked.units.every((unit) => typeof unit === "string")
-        ? (asked.units as string[])
-        : [SITE, SHOP];
+    if (typeof asked !== "object" || asked === null || Array.isArray(asked))
+      return send(response, 400, {
+        error: { code: "invalid", message: "the body is not a JSON object" },
+      });
+    const named: unknown = "units" in asked ? asked.units : undefined;
+    if (
+      named !== undefined &&
+      !(Array.isArray(named) && named.every((unit): unit is string => typeof unit === "string"))
+    )
+      return send(response, 400, {
+        error: { code: "invalid", message: "`units` is not a list of unit names" },
+      });
+    const units = named ?? [SITE, SHOP];
     let before: Record<string, number>;
     try {
       before = runs(history, units);

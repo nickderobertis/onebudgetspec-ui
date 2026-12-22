@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, extname, join } from "node:path";
+import { dirname, extname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,9 +21,34 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const PROJECT = join(here, "..");
 /** packages/ui, the package under test. */
 export const PACKAGE = join(PROJECT, "..", "ui");
+/** The consumer's own package name, which marks a directory as an earlier consumer build. */
+const CONSUMER_NAME = "budget-consumer";
+
+/** `OBS_CONSUMER_DIR` when it is an absolute path that is missing, empty or an earlier consumer
+ * build, since every run removes it first; `.consumer` when unset. */
+function consumerDir(asked: string | undefined): string {
+  if (asked === undefined || asked === "") return join(PROJECT, ".consumer");
+  if (!isAbsolute(asked))
+    throw new Error(`OBS_CONSUMER_DIR must be an absolute path; got ${asked}`);
+  if (!existsSync(asked) || readdirSync(asked).length === 0) return asked;
+  let name: unknown;
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(join(asked, "package.json"), "utf8"));
+    if (typeof manifest === "object" && manifest !== null && "name" in manifest)
+      name = manifest.name;
+  } catch {
+    name = undefined;
+  }
+  if (name !== CONSUMER_NAME)
+    throw new Error(
+      `OBS_CONSUMER_DIR ${asked} holds files but no earlier consumer build; point it at a new or empty directory`,
+    );
+  return asked;
+}
+
 /** Where the consumer is installed and built: `.consumer`, or `OBS_CONSUMER_DIR`, so two runs
  * in one checkout never build into each other's. */
-export const WORK = process.env.OBS_CONSUMER_DIR ?? join(PROJECT, ".consumer");
+export const WORK = consumerDir(process.env.OBS_CONSUMER_DIR);
 /** The consumer's built pages. */
 export const DIST = join(WORK, "dist");
 
@@ -61,7 +86,7 @@ export async function buildConsumer(): Promise<void> {
     join(WORK, "package.json"),
     `${JSON.stringify(
       {
-        name: "budget-consumer",
+        name: CONSUMER_NAME,
         private: true,
         type: "module",
         dependencies: { "@onebudgetspec/ui": `file:./${tarball}`, react, "react-dom": react },

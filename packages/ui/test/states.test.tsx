@@ -247,7 +247,7 @@ test("a change's unconfirmed result reads Normal with both figures, a removed bu
   const key = index().exported_changes[0]?.key;
   const change = documents[`changes/${key}.json`] as HistoryChange;
   const row = change.rows.find((each) => each.id === "metric-00-ms") as BudgetRow;
-  // 0.3.3 never fills `unconfirmed`: set on a real exported row, as a later release writes it.
+  // The fixture history holds no unconfirmed result, so one real exported row is given it.
   const crafted: HistoryChange = {
     ...change,
     rows: [
@@ -483,6 +483,15 @@ test("the stand-in server refuses what the API refuses, and serves files with GE
     requests: 0,
     charged: 0,
   });
+  // A body that is not an object, or names units in any shape but a list of names, is refused
+  // rather than read as a refresh of every unit.
+  for (const body of [
+    "null",
+    "[]",
+    JSON.stringify({ units: SITE }),
+    JSON.stringify({ units: [1] }),
+  ])
+    expect((await ask("/api/refresh", { method: "POST", body })).status).toBe(400);
   const { writeFileSync } = await import("node:fs");
   writeFileSync(`${history.host}/fails.json`, JSON.stringify([{ op: "entries" }]));
   expect(
