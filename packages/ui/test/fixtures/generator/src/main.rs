@@ -57,38 +57,37 @@ fn budget(
     budget
 }
 
-fn site() -> Generated {
-    let home = "pages/home/budgets.yaml";
-    let hero = "pages/home/hero/budgets.yaml";
-    let blog = "pages/blog/budgets.yaml";
-    let post = "pages/blog/post/budgets.yaml";
-    let docs = "pages/docs/budgets.yaml";
-    let deep = "pages/docs/guide/deep/budgets.yaml";
-    let shared = "shared/budgets.yaml";
-    let mut scenario = Scenario::new(21, SITE_COMMITS);
-    scenario.repository = SITE.into();
-    scenario.unmeasured = (176..=180).collect();
-    let mut budgets = Vec::new();
+/// The site's budget files, one per folder its moving budgets live in.
+const HOME: &str = "pages/home/budgets.yaml";
+const HERO: &str = "pages/home/hero/budgets.yaml";
+const BLOG: &str = "pages/blog/budgets.yaml";
+const POST: &str = "pages/blog/post/budgets.yaml";
+const DOCS: &str = "pages/docs/budgets.yaml";
+const DEEP: &str = "pages/docs/guide/deep/budgets.yaml";
+const SHARED: &str = "shared/budgets.yaml";
 
-    let mut lcp = budget("lcp-ms", home, &["lab"], 190.0, 4.0, "ms");
+/// The site's budgets whose value moved: shifts, fixes, gradual changes and remeasurements.
+fn site_moving() -> Vec<BudgetScenario> {
+    let mut budgets = Vec::new();
+    let mut lcp = budget("lcp-ms", HOME, &["lab"], 190.0, 4.0, "ms");
     lcp.events.push(Event::Shift { at: 150, by: 9.0 });
     lcp.samples = 5;
     lcp.link = true;
     lcp.threshold = 300.0;
     budgets.push(lcp);
 
-    let mut fps = budget("frame-rate", home, &["lab"], 58.5, 0.5, "fps");
+    let mut fps = budget("frame-rate", HOME, &["lab"], 58.5, 0.5, "fps");
     fps.direction = Direction::Min;
     fps.threshold = 30.0;
     fps.events.push(Event::Shift { at: 185, by: -9.0 });
     budgets.push(fps);
 
-    let mut tbt = budget("tbt-ms", hero, &["lab"], 300.0, 5.0, "ms");
+    let mut tbt = budget("tbt-ms", HERO, &["lab"], 300.0, 5.0, "ms");
     tbt.events.push(Event::Shift { at: 60, by: 10.0 });
     tbt.events.push(Event::Fix { at: 120 });
     budgets.push(tbt);
 
-    let mut cls = budget("cls", blog, &["field"], 10.0, 0.2, "score");
+    let mut cls = budget("cls", BLOG, &["field"], 10.0, 0.2, "score");
     cls.threshold = 12.0;
     cls.events.push(Event::Shift { at: 80, by: 10.0 });
     cls.events.push(Event::Limit {
@@ -97,7 +96,7 @@ fn site() -> Generated {
     });
     budgets.push(cls);
 
-    let mut js = budget("js-kib", post, &["size"], 400.0, 1.0, "kib");
+    let mut js = budget("js-kib", POST, &["size"], 400.0, 1.0, "kib");
     js.events.push(Event::Gradual {
         from: 90,
         commits: 60,
@@ -105,7 +104,7 @@ fn site() -> Generated {
     });
     budgets.push(js);
 
-    let mut images = budget("image-kib", post, &["size"], 800.0, 2.0, "kib");
+    let mut images = budget("image-kib", POST, &["size"], 800.0, 2.0, "kib");
     images.events.push(Event::Gradual {
         from: 100,
         commits: 50,
@@ -113,18 +112,18 @@ fn site() -> Generated {
     });
     budgets.push(images);
 
-    let mut ttfb = budget("ttfb-ms", docs, &["field"], 190.0, 4.0, "ms");
+    let mut ttfb = budget("ttfb-ms", DOCS, &["field"], 190.0, 4.0, "ms");
     ttfb.events.push(Event::Shift { at: 190, by: -11.0 });
     budgets.push(ttfb);
 
-    let mut requests = budget("requests", deep, &[], 0.0, 0.0, "requests");
+    let mut requests = budget("requests", DEEP, &[], 0.0, 0.0, "requests");
     requests.threshold = 10.0;
     requests.figures = (0..SITE_COMMITS)
         .map(|at| if at < 170 { 0.0 } else { 3.0 })
         .collect();
     budgets.push(requests);
 
-    let mut score = budget("score", docs, &["field"], 90.0, 0.5, "points");
+    let mut score = budget("score", DOCS, &["field"], 90.0, 0.5, "points");
     score.direction = Direction::Min;
     score.threshold = 50.0;
     score.events.push(Event::Shift { at: 70, by: -8.0 });
@@ -135,7 +134,7 @@ fn site() -> Generated {
     });
     budgets.push(score);
 
-    let mut build = budget("build-seconds", docs, &["size"], 100.0, 1.0, "s");
+    let mut build = budget("build-seconds", DOCS, &["size"], 100.0, 1.0, "s");
     build.events.push(Event::Shift { at: 60, by: 8.0 });
     build.events.push(Event::Command {
         at: 115,
@@ -147,7 +146,7 @@ fn site() -> Generated {
     });
     budgets.push(build);
 
-    let mut flip = budget("render-ms", docs, &["lab"], 400.0, 3.0, "ms");
+    let mut flip = budget("render-ms", DOCS, &["lab"], 400.0, 3.0, "ms");
     flip.events.push(Event::Shift { at: 50, by: 8.0 });
     flip.events.push(Event::Unit {
         at: 100,
@@ -161,42 +160,47 @@ fn site() -> Generated {
     });
     budgets.push(flip);
 
-    let mut heap = budget("heap-mib", shared, &["field"], 300.0, 2.0, "mib");
+    let mut heap = budget("heap-mib", SHARED, &["field"], 300.0, 2.0, "mib");
     heap.commit_related = false;
     heap.events.push(Event::Shift { at: 160, by: 8.0 });
     budgets.push(heap);
 
-    let mut old = budget("old-metric", shared, &[], 10.0, 0.2, "s");
+    let mut old = budget("old-metric", SHARED, &[], 10.0, 0.2, "s");
     old.events.push(Event::Shift { at: 120, by: 9.0 });
     old.events.push(Event::Remove { at: 160 });
     budgets.push(old);
 
-    let mut up = budget("gap-up-ms", blog, &["lab"], 120.0, 2.0, "ms");
+    let mut up = budget("gap-up-ms", BLOG, &["lab"], 120.0, 2.0, "ms");
     up.events.push(Event::Shift { at: 181, by: 9.0 });
     budgets.push(up);
 
-    let mut down = budget("gap-down-ms", blog, &["lab"], 140.0, 2.0, "ms");
+    let mut down = budget("gap-down-ms", BLOG, &["lab"], 140.0, 2.0, "ms");
     down.events.push(Event::Shift { at: 181, by: -9.0 });
     budgets.push(down);
+    budgets
+}
 
-    let mut cached = budget("cache-hit-ms", home, &["lab"], 50.0, 1.0, "ms");
+/// The site's budgets each standing for one state a reader has to understand.
+fn site_states() -> Vec<BudgetScenario> {
+    let mut budgets = Vec::new();
+    let mut cached = budget("cache-hit-ms", HOME, &["lab"], 50.0, 1.0, "ms");
     cached.replays = Some(Replays::new(0.3, ReplayTimes::Same));
     budgets.push(cached);
 
-    let mut renamed = budget("first-paint-ms", blog, &["lab"], 800.0, 5.0, "ms");
+    let mut renamed = budget("first-paint-ms", BLOG, &["lab"], 800.0, 5.0, "ms");
     renamed.events.push(Event::Rename {
         at: 195,
         id: "first-contentful-paint-ms".into(),
     });
     budgets.push(renamed);
 
-    let mut broken = budget("broken-ms", docs, &[], 70.0, 1.0, "ms");
+    let mut broken = budget("broken-ms", DOCS, &[], 70.0, 1.0, "ms");
     broken.failures = 1.0;
     budgets.push(broken);
 
     budgets.push(budget(
         "dependency-count",
-        shared,
+        SHARED,
         &["size"],
         42.0,
         0.0,
@@ -204,7 +208,7 @@ fn site() -> Generated {
     ));
 
     // A step at 0 with no spread, whose noise is the floor of the value it is held against.
-    let mut errors = budget("errors", shared, &["size"], 4.0, 0.0, "errors");
+    let mut errors = budget("errors", SHARED, &["size"], 4.0, 0.0, "errors");
     errors.threshold = 10.0;
     errors.figures = (0..SITE_COMMITS)
         .map(|at| if at < 10 { 4.0 } else { 0.0 })
@@ -212,7 +216,7 @@ fn site() -> Generated {
     budgets.push(errors);
 
     // A value so far from a tight newest step that its position is capped.
-    let mut spike = budget("spike-kib", shared, &["size"], 1.0, 0.0, "kib");
+    let mut spike = budget("spike-kib", SHARED, &["size"], 1.0, 0.0, "kib");
     spike.threshold = 50_000.0;
     spike.figures = (0..SITE_COMMITS)
         .map(|at| if at < 10 { 20_000.0 } else { 1.0 })
@@ -221,9 +225,13 @@ fn site() -> Generated {
 
     // A budget with a link of its own, whose results link to their own trace, or to the very
     // address of the budget's link, or to nothing (set after generation, below).
-    budgets.push(budget(DASHBOARD, shared, &["field"], 250.0, 2.0, "ms"));
+    budgets.push(budget(DASHBOARD, SHARED, &["field"], 250.0, 2.0, "ms"));
+    budgets
+}
 
-    // Steady budgets filling nested folders, so folders hold many and lists page.
+/// Steady budgets filling nested folders, so folders hold many and lists page.
+fn site_steady() -> Vec<BudgetScenario> {
+    let mut budgets = Vec::new();
     let folders = [
         "pages/home/budgets.yaml",
         "pages/home/hero/budgets.yaml",
@@ -250,13 +258,23 @@ fn site() -> Generated {
             "ms",
         ));
     }
+    budgets
+}
+
+fn site() -> Generated {
+    let mut scenario = Scenario::new(21, SITE_COMMITS);
+    scenario.repository = SITE.into();
+    scenario.unmeasured = (176..=180).collect();
+    let mut budgets = site_moving();
+    budgets.extend(site_states());
+    budgets.extend(site_steady());
     scenario.budgets = budgets;
     let mut generated = scenario.generate();
     let budget_link = Link::new(DASHBOARD_URL, "dashboard").expect("an http link");
     for (run, at) in generated.runs.iter_mut().zip(&generated.measured) {
         let mut own = BudgetExtras::default();
         own.link = Some(budget_link.clone());
-        run.set_budget_extras(shared, DASHBOARD, own);
+        run.set_budget_extras(SHARED, DASHBOARD, own);
         let mut extras = Extras::default();
         extras.link = match at % 3 {
             0 => Some(
@@ -266,7 +284,7 @@ fn site() -> Generated {
             1 => Some(budget_link.clone()),
             _ => None,
         };
-        run.set_extras(shared, DASHBOARD, extras);
+        run.set_extras(SHARED, DASHBOARD, extras);
     }
     let mut stated = SavedAnalysis::default();
     stated.min_noise_ratio = Some(3.5);
