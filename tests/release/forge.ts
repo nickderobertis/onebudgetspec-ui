@@ -7,6 +7,8 @@ import { spawnSync } from "node:child_process";
 
 export const OWNER = "nickderobertis";
 export const REPO = "onebudgetspec-ui";
+/** The token the workflow's step is given; the forge refuses any request without it. */
+export const FORGE_TOKEN = "stand-in-token";
 
 /** A pull request the forge reports as merged into `mergeSha`. */
 export interface MergedPr {
@@ -23,7 +25,6 @@ export interface Call {
   method: string;
   path: string;
   body: unknown;
-  authorized: boolean;
 }
 
 function git(args: string[], cwd: string, input?: string): string {
@@ -49,7 +50,10 @@ export class StandInForge {
   private readonly server: ReturnType<typeof Bun.serve>;
 
   /** Serve the forge of the bare repository at `bare`. */
-  constructor(private readonly bare: string) {
+  constructor(
+    private readonly bare: string,
+    private readonly token: string,
+  ) {
     this.server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (r) => this.answer(r) });
   }
 
@@ -82,8 +86,12 @@ export class StandInForge {
   private async answer(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     const body = request.method === "GET" ? undefined : await request.json();
-    const authorized = /^(Bearer|token) \S+$/.test(request.headers.get("authorization") ?? "");
-    this.calls.push({ method: request.method, path, body, authorized });
+    this.calls.push({ method: request.method, path, body });
+    // As GitHub does for a token-less write, and here for a read too, so a call made without
+    // the workflow's token fails release-plz rather than passing unnoticed.
+    const credential = request.headers.get("authorization");
+    if (credential !== `Bearer ${this.token}` && credential !== `token ${this.token}`)
+      return json({ message: "Requires authentication" }, 401);
     const route = new RegExp(`^/api/v3/repos/${OWNER}/${REPO}/(.+)$`).exec(path)?.[1] ?? "";
     const commitPulls = /^commits\/([0-9a-f]{40})\/pulls$/.exec(route);
     if (request.method === "GET" && commitPulls) {

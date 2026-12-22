@@ -7,9 +7,10 @@
 // Linux only: release-plz.yml runs on ubuntu-latest, and CI's test-linux job is the one that
 // installs release-plz at its .github/ci-tool-versions pin.
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { StandInForge } from "./forge";
+import { FORGE_TOKEN, StandInForge } from "./forge";
 import { ok, root, run, scratch } from "./support";
 
 const LINUX = process.platform === "linux";
@@ -26,28 +27,54 @@ function pin(tool: string): string {
   return found;
 }
 
-interface Step {
-  name?: string;
-  run?: string;
-  env?: Record<string, string>;
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The `run` and `env` of the release-plz job's step `name`, as release-plz.yml states them. */
 function workflowStep(name: string): { run: string; env: Record<string, string> } {
-  const parsed = Bun.YAML.parse(
+  const parsed: unknown = Bun.YAML.parse(
     readFileSync(join(root, ".github/workflows/release-plz.yml"), "utf8"),
-  ) as { jobs: { "release-plz": { steps: Step[] } } };
-  const step = parsed.jobs["release-plz"].steps.find((s) => s.name === name);
-  if (!step?.run) throw new Error(`release-plz.yml has no step '${name}' that runs a command`);
-  return { run: step.run, env: step.env ?? {} };
+  );
+  const jobs = isRecord(parsed) ? parsed.jobs : undefined;
+  const job = isRecord(jobs) ? jobs["release-plz"] : undefined;
+  const steps = isRecord(job) && Array.isArray(job.steps) ? job.steps : [];
+  const step: unknown = steps.find((s) => isRecord(s) && s.name === name);
+  if (!isRecord(step) || typeof step.run !== "string") {
+    throw new Error(`release-plz.yml's release-plz job has no step '${name}' that runs a command`);
+  }
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(isRecord(step.env) ? step.env : {})) {
+    if (typeof value !== "string") throw new Error(`step '${name}' sets ${key} to a non-string`);
+    env[key] = value;
+  }
+  return { run: step.run, env };
 }
 
-/** The environment of a CI runner holding no credential to any registry or forge. */
-function uncredentialed(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined && !/TOKEN|PASSWORD|^CARGO_REGISTR/.test(name)) env[name] = value;
+/**
+ * The environment of a runner holding no credential to any registry or forge: only the
+ * variables the toolchain needs, a fresh HOME, git reading no user or system configuration (so
+ * no credential helper), and a CARGO_HOME that shares the registry cache and nothing else.
+ */
+function uncredentialed(dir: string): Record<string, string> {
+  const home = process.env.HOME ?? homedir();
+  const realCargoHome = process.env.CARGO_HOME ?? join(home, ".cargo");
+  const cargoHome = join(dir, "cargo-home");
+  mkdirSync(cargoHome);
+  for (const cache of ["registry", "git"]) {
+    if (existsSync(join(realCargoHome, cache)))
+      symlinkSync(join(realCargoHome, cache), join(cargoHome, cache), "dir");
   }
+  const freshHome = join(dir, "home");
+  mkdirSync(freshHome);
+  const env: Record<string, string> = {
+    PATH: process.env.PATH ?? "",
+    HOME: freshHome,
+    CARGO_HOME: cargoHome,
+    RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(home, ".rustup"),
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+  if (process.env.TMPDIR) env.TMPDIR = process.env.TMPDIR;
   return env;
 }
 
@@ -81,7 +108,7 @@ function cloneToMain(): Clone {
   const work = join(dir, "work");
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  const forge = new StandInForge(bare);
+  const forge = new StandInForge(bare, FORGE_TOKEN);
   const cargoLog = join(dir, "cargo.log");
   const ghLog = join(dir, "gh.log");
   writeFileSync(cargoLog, "");
@@ -98,9 +125,10 @@ function cloneToMain(): Clone {
   writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> '${ghLog}'\n`, {
     mode: 0o755,
   });
+  const base = uncredentialed(dir);
   const env = {
-    ...uncredentialed(),
-    PATH: `${bin}:${process.env.PATH}`,
+    ...base,
+    PATH: `${bin}:${base.PATH}`,
     GIT_AUTHOR_NAME: "release-e2e",
     GIT_AUTHOR_EMAIL: "release-e2e@example.invalid",
     GIT_COMMITTER_NAME: "release-e2e",
@@ -140,7 +168,7 @@ async function releaseStep(clone: Clone) {
     cwd: clone.work,
     env: {
       ...clone.env,
-      GITHUB_TOKEN: "stand-in-token",
+      GITHUB_TOKEN: FORGE_TOKEN,
       CARGO: join(clone.dir, "bin", "cargo-recorder"),
     },
     stdout: "pipe",
@@ -190,13 +218,11 @@ test.skipIf(!LINUX)(
     const released = await releaseStep(clone);
     expect(released.status, released.output).toBe(0);
     expect(released.output).toContain("skipping release: current commit is not from a release PR");
-    // It asked the forge about this commit, with the workflow's token, and wrote nothing there.
     expect(released.calls).toEqual([
       {
         method: "GET",
         path: `/api/v3/repos/nickderobertis/onebudgetspec-ui/commits/${head}/pulls`,
         body: undefined,
-        authorized: true,
       },
     ]);
     expect(released.cargo.filter((line) => line.startsWith("publish"))).toEqual([]);
@@ -212,13 +238,12 @@ test.skipIf(!LINUX)(
     if (!before) throw new Error("the root Cargo.toml states no version");
     expect((await releaseStep(clone)).status).toBe(0);
 
-    // The selector and the proposer, as the workflow runs them after the release step.
     const selected = workflowRun(clone, SELECT_STEP, workflowStep(SELECT_STEP).env);
     expect(selected.status, `${selected.stdout}${selected.stderr}`).toBe(0);
     const next = readFileSync(join(clone.work, "target/release-proposal"), "utf8").trim();
     expect(next).toMatch(/^\d+\.\d+\.\d+$/);
     expect(newer(next, before), `${next} is not after ${before}`).toBe(true);
-    const proposed = workflowRun(clone, PROPOSE_STEP, { GH_TOKEN: "stand-in-token" });
+    const proposed = workflowRun(clone, PROPOSE_STEP, { GH_TOKEN: FORGE_TOKEN });
     expect(proposed, `${proposed.stdout}${proposed.stderr}`).toEqual({
       status: 0,
       stdout: `release-propose: opened the release pull request for ${next}\n`,
@@ -270,7 +295,6 @@ test.skipIf(!LINUX)(
         ({ method, path }) => `${method} ${path.replace(/^.*\/repos\/[^/]+\/[^/]+\//, "")}`,
       ),
     ).toEqual(["POST git/tags", "POST git/refs", "POST releases"]);
-    expect(writes.every((call) => call.authorized)).toBe(true);
     expect(writes[0]?.body).toMatchObject({ tag, object: mergeSha, type: "commit" });
     expect(writes[1]?.body).toMatchObject({ ref: `refs/tags/${tag}` });
     // The GitHub Release release.yml fires on: named for the tag, published, with the notes.
