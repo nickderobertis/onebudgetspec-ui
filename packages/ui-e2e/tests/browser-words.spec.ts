@@ -210,7 +210,7 @@ test("every change gives its absolute amount, its relative change and its σ; a 
 }) => {
   await openGallery(page, consumer, "view=list&source=static");
   const every = page.getByRole("list", { name: "Every budget" });
-  await expect(every.locator("li.obs-row")).toHaveCount(81);
+  await expect(every.locator("li.obs-row")).toHaveCount(84);
   const rows = every.locator("li.obs-row .obs-row-desktop");
   let changed = 0;
   for (const row of await rows.all()) {

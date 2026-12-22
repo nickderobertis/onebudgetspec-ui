@@ -143,8 +143,17 @@ function bigSource(index: HistoryIndex): BudgetDataSource {
       unit: index.units[0]?.unit ?? from.unit,
     };
   });
+  // The synthesized index in place of the export's; each row's story is still the export's own
+  // file of the budget it repeats, read over the network as any page reads it.
+  const synthesized = JSON.stringify({ ...index, rows, removed: [], exported_changes: [] });
   const inner = createStaticSource({
-    documents: { "index.json": { ...index, rows, removed: [], exported_changes: [] } },
+    baseUrl: "./export",
+    fetch: (url, init) =>
+      url.endsWith("/index.json")
+        ? Promise.resolve(
+            new Response(synthesized, { headers: { "content-type": "application/json" } }),
+          )
+        : fetch(url, init),
   });
   globals.galleryCalls = [];
   const counted =
