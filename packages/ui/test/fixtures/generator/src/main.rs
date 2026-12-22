@@ -15,7 +15,9 @@
 //! of unit and of command and one changed back, a removal, a rename that left a budget
 //! learning, one never measured, one not commit related, replays, samples and links.
 
+use std::error::Error;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
@@ -351,11 +353,18 @@ fn commits_up_to(history: &Generated, at: usize) -> Value {
     )
 }
 
-fn write_json(path: &Path, value: &Value) {
-    fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
-    let mut text = serde_json::to_string_pretty(value).expect("JSON");
+/// Write `bytes` to `path`, creating the directories above it.
+fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, bytes)
+}
+
+fn write_json(path: &Path, value: &Value) -> io::Result<()> {
+    let mut text = serde_json::to_string_pretty(value)?;
     text.push('\n');
-    fs::write(path, text).expect("written");
+    write_file(path, text.as_bytes())
 }
 
 fn entry(key: &str, branch: &str, head: &str, created_at: DateTime<Utc>) -> Value {
@@ -378,19 +387,17 @@ impl Host {
         }
     }
 
-    fn file(&self, key: &str, name: &str, bytes: &[u8]) {
-        let path = self.directory.join("files").join(key).join(name);
-        fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
-        fs::write(path, bytes).expect("written");
+    fn file(&self, key: &str, name: &str, bytes: &[u8]) -> io::Result<()> {
+        write_file(&self.directory.join("files").join(key).join(name), bytes)
     }
 
     /// The compact history saved at commit `at`, listed newest entry first; its file is
     /// written only when `saved`, since the provider downloads the newest entry alone.
-    fn history_at(&mut self, history: &Generated, at: usize, saved: bool) -> Value {
+    fn history_at(&mut self, history: &Generated, at: usize, saved: bool) -> io::Result<Value> {
         let newest = history.commit(at).clone();
         let key = format!("history-{}", &newest.sha[..12]);
         if saved {
-            self.file(&key, PACK_FILE, &pack_at(history, at));
+            self.file(&key, PACK_FILE, &pack_at(history, at))?;
         }
         let listed = entry(
             &key,
@@ -399,21 +406,22 @@ impl Host {
             newest.committed_at + Duration::minutes(40),
         );
         self.history.insert(0, listed.clone());
-        listed
+        Ok(listed)
     }
 
-    fn finish(&self, commits: &Value) {
-        write_json(&self.directory.join("commits.json"), commits);
+    fn finish(&self, commits: &Value) -> io::Result<()> {
+        write_json(&self.directory.join("commits.json"), commits)?;
         write_json(
             &self.directory.join("artifacts/budget-history.json"),
             &Value::Array(self.history.clone()),
-        );
+        )?;
         if !self.results.is_empty() {
             write_json(
                 &self.directory.join("artifacts/budget-results.json"),
                 &Value::Array(self.results.clone()),
-            );
+            )?;
         }
+        Ok(())
     }
 }
 
@@ -451,28 +459,53 @@ fn move_result(run: &mut MeasuredRun, id: &str, by: f64) {
     result.headroom_percent = percent;
 }
 
-fn main() {
+/// Refuse to replace `out` unless it is a directory named `host` that is missing, empty or
+/// already a fixture host, so a mistyped argument never deletes anything else.
+fn check_out(out: &Path) -> Result<(), String> {
+    if out.file_name().and_then(|name| name.to_str()) != Some("host") {
+        return Err(format!(
+            "refusing to replace {}: the fixture host's directory is named `host`; pass ../host",
+            out.display()
+        ));
+    }
+    let Ok(mut entries) = fs::read_dir(out) else {
+        return Ok(());
+    };
+    if entries.next().is_none() || out.join("repositories.json").is_file() {
+        return Ok(());
+    }
+    Err(format!(
+        "refusing to replace {}: it holds files but no repositories.json, so it is not a fixture host",
+        out.display()
+    ))
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
     let out = PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "../host".into()));
-    let _ = fs::remove_dir_all(&out);
+    check_out(&out)?;
+    match fs::remove_dir_all(&out) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
     let site = site();
     let shop = shop();
 
     let mut site_host = Host::new(out.join("site"));
-    site_host.history_at(&site, SITE_HELD, true);
+    site_host.history_at(&site, SITE_HELD, true)?;
     let pull = pull_request(&site);
     let completed = site.commit(SITE_HELD).committed_at + Duration::hours(2);
     site_host.file(
         "results-pull-12",
         RUN_FILE,
-        &serde_json::to_vec_pretty(&pull).expect("JSON"),
-    );
+        &serde_json::to_vec_pretty(&pull)?,
+    )?;
     site_host.results.push(entry(
         "results-pull-12",
         "feature/twelve",
         PULL_HEAD,
         completed,
     ));
-    site_host.finish(&commits_up_to(&site, SITE_HELD));
+    site_host.finish(&commits_up_to(&site, SITE_HELD))?;
 
     // Each later state is the whole site directory as it stands once that result is saved.
     for (name, at) in [("later-1", SITE_HELD + 1), ("later-2", SITE_HELD + 2)] {
@@ -481,24 +514,25 @@ fn main() {
         later.file(
             "results-pull-12",
             RUN_FILE,
-            &serde_json::to_vec_pretty(&pull).expect("JSON"),
-        );
+            &serde_json::to_vec_pretty(&pull)?,
+        )?;
         for held in SITE_HELD..=at {
-            later.history_at(&site, held, held == at);
+            later.history_at(&site, held, held == at)?;
         }
-        later.finish(&commits_up_to(&site, at));
+        later.finish(&commits_up_to(&site, at))?;
     }
 
     let mut shop_host = Host::new(out.join("shop"));
-    shop_host.history_at(&shop, shop.base.commits.len() - 1, true);
-    shop_host.finish(&commits_up_to(&shop, shop.base.commits.len() - 1));
+    shop_host.history_at(&shop, shop.base.commits.len() - 1, true)?;
+    shop_host.finish(&commits_up_to(&shop, shop.base.commits.len() - 1))?;
 
     write_json(
         &out.join("repositories.json"),
         &json!({SITE: "site", SHOP: "shop"}),
-    );
+    )?;
     write_json(
         &out.join("workspace.json"),
         &json!({"repository": SITE, "head_sha": PULL_HEAD, "head_ref": "feature/twelve", "clean": true}),
-    );
+    )?;
+    Ok(())
 }
