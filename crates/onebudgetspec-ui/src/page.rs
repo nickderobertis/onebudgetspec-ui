@@ -64,3 +64,27 @@ fn kind(path: &str) -> &'static str {
         _ => "application/octet-stream",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::kind;
+
+    #[test]
+    fn each_file_is_served_as_its_kind() {
+        let kinds = [
+            ("index.html", "text/html; charset=utf-8"),
+            ("assets/index.js", "text/javascript; charset=utf-8"),
+            ("assets/index.css", "text/css; charset=utf-8"),
+            ("assets/index.js.map", "application/json"),
+            ("manifest.json", "application/json"),
+            ("logo.svg", "image/svg+xml"),
+            ("logo.png", "image/png"),
+            ("favicon.ico", "image/x-icon"),
+            ("font.woff2", "font/woff2"),
+            ("LICENSE", "application/octet-stream"),
+        ];
+        for (path, expected) in kinds {
+            assert_eq!(kind(path), expected, "{path}");
+        }
+    }
+}

@@ -27,12 +27,8 @@ pub(crate) struct Serving {
 
 /// Serve until interrupted or terminated; why it could not, when it could not.
 pub(crate) fn serve(serving: Serving) -> Result<(), String> {
-    let sources = Sources::from_process(serving.sets, serving.config).map_err(|error| {
-        format!("{error}\nnext: fix the setting it names, then run serve again")
-    })?;
-    let configuration = config::resolve(&sources).map_err(|error| {
-        format!("{error}\nnext: fix the setting it names; `onebudgetspec config show` prints the settings in force")
-    })?;
+    let sources = Sources::from_process(serving.sets, serving.config).map_err(|e| refused(&e))?;
+    let configuration = config::resolve(&sources).map_err(|e| refused(&e))?;
     let mut builder = BudgetApi::builder().config(sources);
     if !serving.repositories.is_empty() {
         let configured = &configuration.history().repositories;
@@ -74,6 +70,13 @@ pub(crate) fn serve(serving: Serving) -> Result<(), String> {
         .build()
         .map_err(|error| format!("could not start the server's runtime: {error}"))?;
     runtime.block_on(answer(api, serving.bind))
+}
+
+/// A setting refused, and what to do about it.
+fn refused(error: &config::ConfigError) -> String {
+    format!(
+        "{error}\nnext: fix the setting it names; `onebudgetspec config show` prints the settings in force"
+    )
 }
 
 async fn answer(api: BudgetApi, bind: SocketAddr) -> Result<(), String> {

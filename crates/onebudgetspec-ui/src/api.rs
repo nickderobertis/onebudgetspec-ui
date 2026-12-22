@@ -154,12 +154,15 @@ impl From<QueryError> for ApiError {
         match error {
             QueryError::Settings(error) => Self::new(ErrorCode::Settings, error.to_string()),
             QueryError::History(error) => Self::new(ErrorCode::History, error.to_string()),
-            QueryError::Invalid(reason) if reason.contains("is not a cursor") => {
-                Self::new(ErrorCode::BadCursor, reason)
+            // `Invalid`, and a kind of refusal this version does not know: the question's.
+            other => {
+                let reason = other.to_string();
+                if reason.contains("is not a cursor") {
+                    Self::new(ErrorCode::BadCursor, reason)
+                } else {
+                    Self::new(ErrorCode::NotFound, reason)
+                }
             }
-            QueryError::Invalid(reason) => Self::new(ErrorCode::NotFound, reason),
-            // A kind of refusal this version does not know is the question's, as `Invalid` is.
-            other => Self::new(ErrorCode::NotFound, other.to_string()),
         }
     }
 }
@@ -538,9 +541,7 @@ impl BudgetApi {
         }
         let mut done = Vec::new();
         while let Some(joined) = looking.join_next().await {
-            let (index, look) = joined.map_err(|error| {
-                ApiError::new(ErrorCode::History, format!("a look stopped: {error}"))
-            })?;
+            let (index, look) = joined.map_err(|e| stopped(&e))?;
             done.push((index, look?));
         }
         done.sort_by_key(|(index, _)| *index);
@@ -576,9 +577,7 @@ impl BudgetApi {
         let (before, after, requests, charged) =
             tokio::task::spawn_blocking(move || inner.look(&unit, remembered))
                 .await
-                .map_err(|error| {
-                    ApiError::new(ErrorCode::History, format!("a look stopped: {error}"))
-                })??;
+                .map_err(|e| stopped(&e))??;
         let moved = before != after;
         look.at = Some(Instant::now());
         look.held = Some(after);
@@ -620,10 +619,13 @@ impl BudgetApi {
             question(&reader).map_err(ApiError::from)
         })
         .await
-        .map_err(|error| {
-            ApiError::new(ErrorCode::History, format!("a question stopped: {error}"))
-        })?
+        .map_err(|e| stopped(&e))?
     }
+}
+
+/// A blocking question or look that stopped before it answered, which only a panic in it does.
+fn stopped(error: &tokio::task::JoinError) -> ApiError {
+    ApiError::new(ErrorCode::History, format!("the question stopped: {error}"))
 }
 
 /// What a unit's history holds, to tell a look that found something from one that did not.
@@ -814,21 +816,11 @@ fn date(name: &str, text: &str) -> Result<DateTime<Utc>, ApiError> {
 
 /// `value` as a JSON response no cache keeps.
 fn json<T: Serialize>(value: &T) -> Response {
-    match serde_json::to_vec(value) {
-        Ok(body) => (
-            [
-                (
-                    header::CONTENT_TYPE,
-                    HeaderValue::from_static("application/json"),
-                ),
-                (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-            ],
-            body,
-        )
-            .into_response(),
-        // Every document here serializes; a failure is reported rather than an empty body.
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
-    }
+    (
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+        axum::Json(value),
+    )
+        .into_response()
 }
 
 fn answered<T: Serialize>(answer: Result<T, ApiError>) -> Response {
@@ -988,4 +980,44 @@ async fn wrong_method() -> Response {
     .into_response();
     *response.status_mut() = StatusCode::METHOD_NOT_ALLOWED;
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use onebudgetspec_core::config::{self, Sources};
+    use onebudgetspec_core::history::QueryError;
+
+    use super::{ApiError, BudgetApi, ErrorCode};
+
+    #[test]
+    fn each_code_has_its_name_and_status() {
+        let codes = [
+            (ErrorCode::BadQuery, "bad_query", 400),
+            (ErrorCode::BadCursor, "bad_cursor", 400),
+            (ErrorCode::UnknownUnit, "unknown_unit", 404),
+            (ErrorCode::NotFound, "not_found", 404),
+            (ErrorCode::NoRoute, "no_route", 404),
+            (ErrorCode::Settings, "settings", 500),
+            (ErrorCode::History, "history", 502),
+        ];
+        for (code, name, status) in codes {
+            assert_eq!((code.name(), code.status().as_u16()), (name, status));
+        }
+    }
+
+    #[test]
+    fn an_invalid_setting_found_while_answering_is_a_settings_error() {
+        let mut sources = Sources::new(".");
+        sources.sets = vec!["analysis.confidence=7".into()];
+        let refused = config::resolve(&sources).unwrap_err();
+        let error = ApiError::from(QueryError::Settings(refused));
+        assert_eq!(error.code(), ErrorCode::Settings);
+        assert!(error.message().contains("analysis.confidence"), "{error}");
+    }
+
+    #[test]
+    fn the_builder_and_the_api_describe_themselves() {
+        let builder = BudgetApi::builder().units(Vec::new);
+        assert!(format!("{builder:?}").starts_with("BudgetApiBuilder"));
+    }
 }

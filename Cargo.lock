@@ -1430,6 +1430,8 @@ dependencies = [
  "assert_cmd",
  "onebudgetspec-ui",
  "predicates",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -14,6 +14,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use onebudgetspec_core::config::Sources;
+use onebudgetspec_core::history::cache::{HostCache, Program};
+use onebudgetspec_core::history::provider::ProgramProvider;
 use onebudgetspec_core::history::{ChangeQuery, ChangeRowsQuery, ListQuery, Unit};
 use onebudgetspec_ui::{BudgetApi, ErrorCode};
 use serde_json::{Value, json};
@@ -23,6 +25,8 @@ const SITE: &str = "example.test/acme/site";
 const SHOP: &str = "example.test/acme/shop";
 const UNTIL: &str = "2026-01-09T06:00:00Z";
 const PULL_HEAD: &str = "1212121212121212121212121212121212121212";
+/// The site's newest base commit held, which a landed change is asked about by.
+const LANDED: &str = "c10dd77ba61b5f6d6ccef5b26ba2af35e3257127";
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -256,6 +260,10 @@ fn questions() -> Vec<(String, String)> {
         })
         .collect();
     questions.push((
+        format!("change?unit={site}&ref=pull%2F11&commit={LANDED}&state=worse&limit=3"),
+        format!("history change --unit {SITE} --commit {LANDED} --state worse --limit 3 pull/11"),
+    ));
+    questions.push((
         format!("change?unit={site}&ref=pull%2F12&head={PULL_HEAD}&search=ms&sort=name"),
         format!("history change --unit {SITE} --head {PULL_HEAD} --search ms --sort name pull/12"),
     ));
@@ -341,6 +349,11 @@ async fn refused_questions_give_the_documented_error() {
             "bad_query",
         ),
         ("GET", "/tree", "", 400, "bad_query"),
+        ("GET", "/tree?unit=a&colour=red", "", 400, "bad_query"),
+        ("GET", "/budget?colour=red", "", 400, "bad_query"),
+        ("GET", "/change?colour=red", "", 400, "bad_query"),
+        ("GET", "/units?colour=red", "", 400, "bad_query"),
+        ("GET", "/shifts?colour=red", "", 400, "bad_query"),
         ("GET", &format!("/budget?unit={site}"), "", 400, "bad_query"),
         ("GET", &format!("/change?unit={site}"), "", 400, "bad_query"),
         ("POST", "/refresh", "[1, 2]", 400, "bad_query"),
@@ -448,6 +461,28 @@ async fn the_builder_takes_units_settings_and_a_provider() {
         analysis["min_noise_ratio"],
         json!({"value": 4.0, "layer": "flag", "name": "analysis.min_noise_ratio"})
     );
+
+    // A provider and a cache given to the builder are the ones asked; with no repository
+    // configured, the provider names the working directory's.
+    let unconfigured = Fixture::new();
+    let provider = workspace().join("packages/ui/test/fixtures/provider.mjs");
+    std::fs::write(unconfigured.root.path().join("onebudgetspec.yaml"), "{}\n").unwrap();
+    let program = Program::new(vec![
+        "node".into(),
+        provider.display().to_string(),
+        unconfigured.root.path().join("host").display().to_string(),
+    ])
+    .unwrap();
+    let given = BudgetApi::builder()
+        .config(unconfigured.sources(&[]))
+        .provider(ProgramProvider::new(program))
+        .cache(HostCache::new(unconfigured.root.path().join("cache")))
+        .build()
+        .unwrap();
+    assert_eq!(given.unit_sources(), vec![Unit::new(SITE)]);
+    assert!(format!("{given:?}").starts_with("BudgetApi"));
+    let listed = given.units(None, None).await.unwrap();
+    assert_eq!(listed.units[0].unit, SITE);
 
     // The linked onevcs provider asks only about a repository it can name on its host.
     let linked = Fixture::with_settings("");
