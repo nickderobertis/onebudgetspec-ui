@@ -1,7 +1,7 @@
 // The browser journeys' page: the packed library's components with its shipped stylesheet,
 // over the live API, the export, or documents a journey hands the page before it loads
 // (`window.galleryDocuments`), such as real exported documents with a field onebudgetspec
-// 0.3.3 never writes yet added on.
+// 0.3.4 never writes yet added on.
 //
 //   ?view=explorer&source=live|static[&group=page]   the whole experience
 //   ?view=list&source=live|static                    totals, badges, a list and a tree

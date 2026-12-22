@@ -1,6 +1,7 @@
 // Both data sources against the released onebudgetspec over one fixture history: the static
 // source reading what `history export` wrote gives, for any window and filter, the rows,
-// states and counts `history list` and `history tree` give; and every document the fixture
+// states, suspects, positions, links and counts `history list` and `history tree` give, and
+// over an export written before 0.3.4 what it gave before; and every document the fixture
 // holds renders through the HTTP source (a real server running the command line) and the
 // static source with the same rows in the same order.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -25,7 +26,15 @@ import { BudgetList } from "../src/lists/budget-list";
 import { BudgetTree } from "../src/lists/budget-tree";
 import { ChangeBudgets } from "../src/lists/change";
 import { CommitList } from "../src/lists/commit-list";
-import { documentsOf, FixtureHistory, PULL, SHOP, SITE, UNTIL } from "./fixtures/history";
+import {
+  documentsOf,
+  FixtureHistory,
+  PULL,
+  predating,
+  SHOP,
+  SITE,
+  UNTIL,
+} from "./fixtures/history";
 import { type Served, serveHistory } from "./fixtures/server";
 import { cleanup, render } from "./render";
 
@@ -93,12 +102,12 @@ const FILTERS: { name: string; search?: string; label?: string[] }[] = [
 ];
 
 /**
- * The only two differences from the command line the static source is allowed, each a field the
- * released export cannot supply; onebudgetspec is asked to export both, and each goes when it
- * does. Everything else in every document must equal the command line's.
+ * The only two differences from the command line the static source keeps over an export written
+ * before onebudgetspec 0.3.4, each a field such an export does not hold. Over a later export
+ * every document must equal the command line's whole.
  */
-const ALLOWED = {
-  /** An exported point's link is its result's own, else its budget's, so a
+const PREDATING = {
+  /** Such an export's point link is its result's own, else its budget's, so a
    * result whose own link is byte-identical to its budget's reads as having none. */
   resultLinkEqualToTheBudgets: (row: BudgetRow): BudgetRow => {
     if (!row.result_link || !row.link) return row;
@@ -107,7 +116,7 @@ const ALLOWED = {
     const { result_link: _same, ...rest } = row;
     return rest;
   },
-  /** The export names suspects only for the change the index row shows over
+  /** Such an export names suspects only for the change the index row shows over
    * the whole history, so a change a window picks in its place shows none. */
   suspectsOfAnotherChange: (row: BudgetRow, indexed: IndexRow | undefined): BudgetRow => {
     if (!row.suspects || !row.change || row.regression?.state === "open") return row;
@@ -119,13 +128,13 @@ const ALLOWED = {
   },
 };
 
-/** The command line's row as the static source must give it: whole, but for the allowances. */
-function asExportable(row: BudgetRow): BudgetRow {
+/** The command line's row as the static source gives it over an export before 0.3.4. */
+function asPredating(row: BudgetRow): BudgetRow {
   const index = documents["index.json"] as HistoryIndex;
   const indexed = index.rows.find(
     (each) => each.unit === row.unit && each.file === row.file && each.id === row.id,
   );
-  return ALLOWED.suspectsOfAnotherChange(ALLOWED.resultLinkEqualToTheBudgets(row), indexed);
+  return PREDATING.suspectsOfAnotherChange(PREDATING.resultLinkEqualToTheBudgets(row), indexed);
 }
 
 /** A document without the moment it was answered or the cache last looked, which differ
@@ -169,7 +178,7 @@ describe("the static source answers every document as the released command line 
           ...(filter.label ? { label: filter.label } : {}),
         });
         expect(cli.rows.length).toBeGreaterThan(0);
-        expect(steady(mine)).toEqual(steady({ ...cli, rows: cli.rows.map(asExportable) }));
+        expect(steady(mine)).toEqual(steady(cli));
       }
     });
   }
@@ -242,7 +251,7 @@ describe("the static source answers every document as the released command line 
           since: window.since,
           until: window.until,
         });
-        expect(steady(mine)).toEqual(steady({ ...cli, row: asExportable(cli.row) }));
+        expect(steady(mine)).toEqual(steady(cli));
       }
     });
   }
@@ -347,7 +356,9 @@ describe("the static source answers every document as the released command line 
         true,
       );
     }
-    // And both allowances are met by this fixture, so neither stands unexercised.
+    // And the fixture holds both fields an export before 0.3.4 lacked, which the documents
+    // above hold to the command line's: a result whose own link is its budget's very address,
+    // and an older change's suspects.
     const linked = history.json<HistoryList>([
       "history",
       "list",
@@ -358,19 +369,61 @@ describe("the static source answers every document as the released command line 
       "--limit",
       "1000",
     ]);
-    expect(linked.rows.some((row) => ALLOWED.resultLinkEqualToTheBudgets(row) !== row)).toBe(true);
-    expect(
-      early.rows.some(
-        (row) =>
-          ALLOWED.suspectsOfAnotherChange(
-            row,
-            index.rows.find(
-              (each) => each.unit === row.unit && each.id === row.id && each.file === row.file,
-            ),
-          ) !== row,
-      ),
-    ).toBe(true);
+    expect(linked.rows.some((row) => PREDATING.resultLinkEqualToTheBudgets(row) !== row)).toBe(
+      true,
+    );
+    expect(early.rows.some((row) => asPredating(row) !== row)).toBe(true);
   });
+});
+
+describe("over an export written before onebudgetspec 0.3.4, the static source answers as before", () => {
+  // Each window holds a case only such an export lacks: a result whose own link is its
+  // budget's address, positions of earlier results, and an older change's suspects.
+  for (const window of [
+    windowOf("2026-01-09T04:30:00Z", 1),
+    windowOf(PAST, 1),
+    windowOf(EARLY, 1),
+  ]) {
+    test(`history list and every budget over ${window.name}`, async () => {
+      const source = createStaticSource({ documents: predating(documents) });
+      const asked = { since: window.since, until: window.until };
+      const cli = history.json<HistoryList>([
+        "history",
+        "list",
+        "--since",
+        window.since,
+        "--until",
+        window.until,
+        "--limit",
+        "1000",
+      ]);
+      const mine = await source.list({ ...asked, limit: 1000 });
+      expect(steady(mine)).toEqual(steady({ ...cli, rows: cli.rows.map(asPredating) }));
+      const index = documents["index.json"] as HistoryIndex;
+      for (const budget of index.rows) {
+        const one = { unit: budget.unit, file: budget.file, id: budget.id };
+        const cliBudget = history.json<HistoryBudget>([
+          "history",
+          "budget",
+          "--unit",
+          one.unit,
+          "--file",
+          one.file,
+          one.id,
+          "--since",
+          window.since,
+          "--until",
+          window.until,
+        ]);
+        const points = cliBudget.points.map(
+          ({ position: _position, result_link: _link, ...rest }) => rest,
+        );
+        expect(steady(await source.budget({ ...one, ...asked }))).toEqual(
+          steady({ ...cliBudget, row: asPredating(cliBudget.row), points }),
+        );
+      }
+    });
+  }
 });
 
 test("positionOf places a value as onebudgetspec does, in both directions, at the floor and at the cap", () => {

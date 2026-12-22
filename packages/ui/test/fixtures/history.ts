@@ -241,3 +241,31 @@ export function documentsOf(out: string): Record<string, unknown> {
   walk(out);
   return documents;
 }
+
+/** `documents` as an export written before onebudgetspec 0.3.4 holds them: the same files
+ * without every change's `suspects`, nor each point's `position` and `result_link`. 0.3.3's
+ * export of this fixture differs from 0.3.4's by these three fields alone, besides its times. */
+export function predating(documents: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const without = (value: unknown, keys: readonly string[]) => {
+    const copy = { ...(value as Record<string, unknown>) };
+    for (const key of keys) delete copy[key];
+    return copy;
+  };
+  return Object.fromEntries(
+    Object.entries(documents).map(([path, document]) => {
+      const held = document as { rows?: { changes: unknown[] }[]; points?: unknown[] };
+      if (path === "index.json" && held.rows) {
+        const rows = held.rows.map((row) => ({
+          ...row,
+          changes: row.changes.map((change) => without(change, ["suspects"])),
+        }));
+        return [path, { ...held, rows }];
+      }
+      if (path.startsWith("budgets/") && held.points) {
+        const points = held.points.map((point) => without(point, ["position", "result_link"]));
+        return [path, { ...held, points }];
+      }
+      return [path, document];
+    }),
+  );
+}
