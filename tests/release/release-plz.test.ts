@@ -233,7 +233,7 @@ test.skipIf(!LINUX)(
         body: undefined,
       },
     ]);
-    // The recorder saw release-plz's cargo, and no publish among it.
+    // An empty recording would pass the publish check below vacuously.
     expect(released.cargo).toContainEqual(expect.stringMatching(/^metadata /));
     expect(released.cargo.filter((line) => line.startsWith("publish"))).toEqual([]);
     expect(git(clone, ["tag", "--list"], clone.bare)).toBe(git(clone, ["tag", "--list"]));
