@@ -5,9 +5,10 @@
 // no installed packages and no build, runs those steps there, then checks each enforced budget
 // the way the report does: a measurement error (exit 3) or an invalid file (exit 2) fails here,
 // as it fails the required check. Over or within its limit is the budget's verdict, not this
-// test's.
+// test's. The job runs on a push to main as well as on a pull request, and ci.yml's top-level
+// env reads the pull request's SHAs, which are empty on a push, so the steps run under both.
 import { afterAll, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readWorkflow, root } from "./workflow-contract";
@@ -52,6 +53,29 @@ function budgetsJob() {
   const at = steps.findIndex((step) => step.uses?.startsWith(ACTION));
   if (at < 0) throw new Error(`ci.yml: the budgets job has no ${ACTION} step; restore it`);
   return { before: steps.slice(0, at), uses: steps[at]?.uses, inputs: steps[at]?.with ?? {} };
+}
+
+/**
+ * ci.yml's top-level env as each event the budgets job runs on sets it: every value reads the
+ * pull request, so a push sets each name to an empty string and a pull request to `sha`.
+ */
+function eventEnvs(sha: string): Record<"push" | "pull_request", Record<string, string>> {
+  const parsed: unknown = Bun.YAML.parse(
+    readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
+  );
+  const env = isRecord(parsed) && isRecord(parsed.env) ? parsed.env : {};
+  const names = Object.keys(env);
+  for (const name of names) {
+    if (!/^\$\{\{ github\.event\.pull_request\.[a-z_.]+ \}\}$/.test(String(env[name]))) {
+      throw new Error(
+        `ci.yml: env.${name} is not a pull request field; extend eventEnvs to model it`,
+      );
+    }
+  }
+  return {
+    push: Object.fromEntries(names.map((name) => [name, ""])),
+    pull_request: Object.fromEntries(names.map((name) => [name, sha])),
+  };
 }
 
 /** Each enforced budget the report would run here: `[budgets file, id]`. */
@@ -112,16 +136,24 @@ test.skipIf(process.platform !== "linux")(
       expect(run(command, work).status).toBe(0);
     }
 
-    // `uses:` steps are what this runner already provides: the checkout, just and bun.
+    // `uses:` steps are what this runner already provides: the checkout, just and bun. A push
+    // runs first: it is the event whose empty env a pull request's run cannot catch.
+    const sha = run(["git", "rev-parse", "HEAD"], work).output;
+    const envs = eventEnvs(sha);
+    expect(Object.keys(envs.push)).toContain("NX_BASE");
     const output = join(work, ".github-output");
-    writeFileSync(output, "");
-    for (const step of before.filter((step) => step.run !== undefined)) {
-      const script = step.run ?? "";
-      expect(script).not.toContain("${{");
-      const prepared = run(["bash", "-e", "-o", "pipefail", "-c", script], work, {
-        GITHUB_OUTPUT: output,
-      });
-      expect({ step: script, ...prepared }).toMatchObject({ status: 0 });
+    for (const event of ["push", "pull_request"] as const) {
+      writeFileSync(output, "");
+      for (const step of before.filter((step) => step.run !== undefined)) {
+        const script = step.run ?? "";
+        expect(script).not.toContain("${{");
+        const prepared = run(["bash", "-e", "-o", "pipefail", "-c", script], work, {
+          ...envs[event],
+          GITHUB_EVENT_NAME: event,
+          GITHUB_OUTPUT: output,
+        });
+        expect({ event, step: script, ...prepared }).toMatchObject({ status: 0 });
+      }
     }
 
     for (const [file, id] of budgets) {
@@ -134,3 +166,15 @@ test.skipIf(process.platform !== "linux")(
     }
   },
 );
+
+// The justfile validates NX_BASE when it loads, so a value carrying shell syntax stops every
+// recipe — the budgets job's included — before any command runs.
+test("the budgets job's recipes refuse an NX_BASE carrying shell syntax before running", () => {
+  const marker = join(work, "nx-base-injected");
+  const refused = run(["just", "budget-report-prep"], root, {
+    NX_BASE: `main;touch ${marker}`,
+  });
+  expect(refused.status).not.toBe(0);
+  expect(refused.output).toContain("NX_BASE must be a plain git ref or SHA");
+  expect(existsSync(marker)).toBe(false);
+});
