@@ -3,6 +3,7 @@ import { compareBudgets } from "./order";
 import {
   type Analysis,
   type BudgetDataSource,
+  type BudgetPoint,
   type BudgetQuery,
   type BudgetRow,
   BudgetSourceError,
@@ -17,11 +18,13 @@ import {
   type HistoryShifts,
   type HistoryTree,
   type IndexRow,
+  type Link,
   type ListedUnit,
   type ListQuery,
   NotInExportError,
   type Regression,
   type ShiftsQuery,
+  type Step,
   type Suspects,
   type Totals,
   type TreeQuery,
@@ -111,14 +114,53 @@ export function createStaticSource(
     return shifts as unknown as HistoryShifts;
   };
 
-  /** Every held row over `window`, by the table, and the suspects a picked change needs. */
-  const rowsOver = async (loaded: Loaded, window: Window): Promise<BudgetRow[]> => {
-    const whole = sameWindow(window, loaded.index.window);
-    let shifts: HistoryShifts | undefined;
-    if (!whole) {
-      shifts = await shiftsFile().catch(() => undefined);
+  /** A held row's exported story, its budgets/<key>.json. */
+  const storyOf = async (held: Held): Promise<HistoryBudget> => {
+    const document = await read(`budgets/${held.row.key}.json`);
+    if (!isRecord(document) || !isRecord(document.row) || !Array.isArray(document.points)) {
+      throw new BudgetSourceError(`budgets/${held.row.key}.json is not a history-budget document`);
     }
-    return loaded.held.map(({ row, origin }) => rowOver(row, origin, window, shifts));
+    // Its shape is checked above; the SDK's types name the rest of what onebudgetspec wrote.
+    return document as unknown as HistoryBudget;
+  };
+
+  /** The row of `held` over `window`, from its story when given. */
+  const over = (loaded: Loaded, held: Held, window: Window, story?: HistoryBudget) =>
+    rowOver(
+      held.row,
+      window,
+      story,
+      loaded.byOrigin.get(held.origin)?.analysis.noise_floor_percent.value,
+    );
+
+  /**
+   * Every held row over `window`, by the table. A row
+   * whose latest result is later than the window's end shows an earlier one, which only its own
+   * story holds; that story is read for it, since its value decides whether it is over its limit.
+   */
+  const rowsOver = async (
+    loaded: Loaded,
+    window: Window,
+  ): Promise<{ held: Held; row: BudgetRow }[]> => {
+    const until = Date.parse(window.until);
+    return Promise.all(
+      loaded.held.map(async (held) => {
+        const later = held.row.measured_at && Date.parse(held.row.measured_at) > until;
+        const story = later ? await storyOf(held) : undefined;
+        return { held, row: over(loaded, held, window, story) };
+      }),
+    );
+  };
+
+  /** `rows` as a page shows them: each with its trend and shown value from its own story. */
+  const shownRows = async (
+    loaded: Loaded,
+    window: Window,
+    rows: { held: Held; row: BudgetRow }[],
+  ) => {
+    return Promise.all(
+      rows.map(async ({ held }) => over(loaded, held, window, await storyOf(held))),
+    );
   };
 
   return {
@@ -126,15 +168,22 @@ export function createStaticSource(
       const loaded = await load();
       const window = windowOf(q);
       const rows = await rowsOver(loaded, window);
-      const kept = rows.filter((row) => passes(row, q));
-      const units = listedUnits(loaded, kept, q.unit);
-      const inUnits = q.unit?.length ? kept.filter((row) => q.unit?.includes(row.unit)) : kept;
-      const all = totalsOf(inUnits);
+      const kept = rows.filter(({ row }) => passes(row, q));
+      const units = listedUnits(
+        loaded,
+        kept.map(({ row }) => row),
+        q.unit,
+      );
+      const inUnits = q.unit?.length ? kept.filter(({ row }) => q.unit?.includes(row.unit)) : kept;
+      const all = totalsOf(inUnits.map(({ row }) => row));
       const shown = q.state?.length
-        ? inUnits.filter((row) => q.state?.includes(row.state))
+        ? inUnits.filter(({ row }) => q.state?.includes(row.state))
         : inUnits;
-      shown.sort(compareBudgets(q.sort ?? "change"));
-      const { page, next } = paged(shown, q.cursor, q.limit);
+      const order = compareBudgets(q.sort ?? "change");
+      shown.sort((left, right) => order(left.row, right.row));
+      const paging = paged(shown, q.cursor, q.limit);
+      const page = await shownRows(loaded, window, paging.page);
+      const next = paging.next;
       return {
         schema_version: 1,
         observed_at: loaded.index.observed_at,
@@ -152,9 +201,9 @@ export function createStaticSource(
       const unit = unitOf(loaded, q.unit);
       const window = windowOf(q);
       const path = (q.path ?? "").replace(/\/+$/, "");
-      const rows = (await rowsOver(loaded, window)).filter(
-        (row) => row.unit === unit.unit && passes(row, { ...q, path }),
-      );
+      const rows = (await rowsOver(loaded, window))
+        .map(({ row }) => row)
+        .filter((row) => row.unit === unit.unit && passes(row, { ...q, path }));
       const children = new Map<string, { kind: "folder" | "file"; rows: BudgetRow[] }>();
       for (const row of rows) {
         const segments = locationOf(row);
@@ -227,10 +276,17 @@ export function createStaticSource(
       // Its shape is checked above; the SDK's types name the rest of what onebudgetspec wrote.
       const story = document as unknown as HistoryBudget;
       const inside = (at: string) => within(at, window);
-      const shifts = held ? await shiftsFile().catch(() => undefined) : undefined;
+      // A budget no longer declared has no index row: its story's own row keeps its state as it
+      // stood, and what it shows over this window comes from its story as any other's does.
       const row = held
-        ? rowOver(held.row, held.origin, window, shifts)
-        : regroup(story.row, options.groupBy).row;
+        ? over(loaded, held, window, story)
+        : regroup(
+            {
+              ...story.row,
+              ...shownOf(story.row, story, window, story.analysis.noise_floor_percent.value),
+            },
+            options.groupBy,
+          ).row;
       return {
         ...story,
         window,
@@ -483,13 +539,6 @@ function within(at: string, window: Window): boolean {
   return Date.parse(window.since) <= time && time <= Date.parse(window.until);
 }
 
-function sameWindow(left: Window, right: Window): boolean {
-  return (
-    Date.parse(left.since) === Date.parse(right.since) &&
-    Date.parse(left.until) === Date.parse(right.until)
-  );
-}
-
 /** Positive where `amount` is worse under `direction`. */
 function worse(direction: BudgetRow["direction"], amount: number): number {
   return direction === "max" ? amount : -amount;
@@ -499,13 +548,15 @@ function worse(direction: BudgetRow["direction"], amount: number): number {
  * The row of `held` over `window`, by onebudgetspec's own table: its open regression's change,
  * else the largest substantial change that began inside the window, the newest on a tie; its
  * state the first of unmeasured, learning, worse, fixed, accepted, better and normal that
- * holds. Nothing is recomputed from measurements: every figure is one the export wrote.
+ * holds. What it shows of its measurements comes from its own exported story when given:
+ * without one, the index's current value stands, which is right only for a window ending at or
+ * after it, and the trend is empty.
  */
 function rowOver(
   held: IndexRow,
-  origin: string,
   window: Window,
-  shifts: HistoryShifts | undefined,
+  story?: HistoryBudget,
+  noiseFloorPercent?: number,
 ): BudgetRow {
   const { changes, key: _key, ...row } = held;
   const regression: Regression | undefined = row.regression ?? undefined;
@@ -535,19 +586,9 @@ function rowOver(
         row.change &&
         row.change.began_at === picked.began_at &&
         row.change.noise_ratio === picked.noise_ratio;
-      if (!row.commit_related) suspects = undefined;
-      else if (same) suspects = row.suspects ?? undefined;
-      else {
-        const shift = shifts?.shifts.find(
-          (each) =>
-            each.unit === origin &&
-            each.file === row.file &&
-            each.id === row.id &&
-            each.noise_ratio === picked.noise_ratio &&
-            Date.parse(each.at) <= Date.parse(picked.began_at),
-        );
-        suspects = shift?.commit ? { commits: [shift.commit], total: 1 } : undefined;
-      }
+      // The export names a change's suspects only for the index row's own change; any other
+      // shows none rather than a guess (manager ruling a24).
+      if (row.commit_related && same) suspects = row.suspects ?? undefined;
     }
   }
   let state: BudgetState;
@@ -557,37 +598,7 @@ function rowOver(
   else if (change && worse(row.direction, change.amount) < 0) state = "better";
   else state = "normal";
 
-  const trend = row.trend.filter((point) => within(point.at, window));
-  let current = row.current ?? undefined;
-  let measuredAt = row.measured_at ?? undefined;
-  let samples = row.samples ?? undefined;
-  let resultLink = row.result_link ?? undefined;
-  // A window ending before the latest result shows the latest point of the exported trend up to
-  // its end: the index holds at most 60 points of each budget, so that is the nearest result it
-  // has without reading every budget's own file.
-  if (measuredAt && Date.parse(measuredAt) > Date.parse(window.until)) {
-    const before = row.trend.filter((point) => Date.parse(point.at) <= Date.parse(window.until));
-    const latest = before[before.length - 1];
-    if (latest) {
-      current = latest.value;
-      measuredAt = latest.at;
-      samples = undefined;
-      resultLink = undefined;
-    }
-  }
-  const moved = current !== (row.current ?? undefined);
-  const baseline = row.baseline ?? undefined;
-  const position = !moved
-    ? (row.position ?? undefined)
-    : current !== undefined && baseline && baseline.sd > 0
-      ? worse(row.direction, current - baseline.mean) / baseline.sd
-      : undefined;
-  const overLimit =
-    current === undefined
-      ? undefined
-      : row.direction === "max"
-        ? current > row.limit
-        : current < row.limit;
+  const shown = story ? shownOf(row, story, window, noiseFloorPercent) : indexShown(row);
   const shownRegression = open ?? closed;
   const {
     change: _change,
@@ -604,17 +615,139 @@ function rowOver(
   return {
     ...rest,
     state,
-    trend,
-    ...(current === undefined ? {} : { current }),
-    ...(measuredAt === undefined ? {} : { measured_at: measuredAt }),
-    ...(resultLink === undefined ? {} : { result_link: resultLink }),
-    ...(samples === undefined ? {} : { samples }),
-    ...(overLimit === undefined ? {} : { over_limit: overLimit }),
-    ...(position === undefined ? {} : { position }),
+    ...shown,
     ...(change === undefined ? {} : { change }),
     ...(shownRegression === undefined ? {} : { regression: shownRegression }),
     ...(suspects === undefined ? {} : { suspects }),
   };
+}
+
+/** What a row shows of its measurements: its trend, its shown value and that value's date,
+ * samples, own link, limit and position. */
+type Shown = Pick<
+  BudgetRow,
+  "trend" | "current" | "measured_at" | "samples" | "result_link" | "over_limit" | "position"
+>;
+
+/** The most points a row's trend holds, as onebudgetspec's `TREND_POINTS`. */
+const TREND_POINTS = 60;
+
+/** The index's own shown value, for a window ending at or after it. */
+function indexShown(row: BudgetRow): Shown {
+  const shown: Shown = { trend: [] };
+  if (row.current !== undefined && row.current !== null) shown.current = row.current;
+  if (row.measured_at) shown.measured_at = row.measured_at;
+  if (row.samples) shown.samples = row.samples;
+  if (row.result_link) shown.result_link = row.result_link;
+  if (row.over_limit !== undefined && row.over_limit !== null) shown.over_limit = row.over_limit;
+  if (row.position !== undefined && row.position !== null) shown.position = row.position;
+  return shown;
+}
+
+/**
+ * What a row shows over `window`, read from its budget's exported story as onebudgetspec's
+ * `history::rows::budget_row` picks it: the measurements of the newest stretch; the latest
+ * inside the window, else the latest up to its end, else the latest; and the trend, every one
+ * inside the window evenly thinned to 60, the first and the newest kept.
+ */
+function shownOf(
+  row: BudgetRow,
+  story: HistoryBudget,
+  window: Window,
+  noiseFloorPercent: number | undefined,
+): Shown {
+  const newest = story.stretches.length - 1;
+  const values = story.points.filter((point) => point.stretch === newest);
+  const until = Date.parse(window.until);
+  const inWindow = values.filter((point) => within(point.measured_at, window));
+  const point =
+    inWindow[inWindow.length - 1] ??
+    values.filter((each) => Date.parse(each.measured_at) <= until).pop() ??
+    values[values.length - 1];
+  // A trend's step counts the newest stretch's own steps; a story's counts every step.
+  const firstStep = story.steps.findIndex((step) => step.stretch === newest);
+  const picked =
+    inWindow.length <= TREND_POINTS
+      ? inWindow
+      : Array.from(
+          { length: TREND_POINTS },
+          (_, at) =>
+            inWindow[Math.floor((at * (inWindow.length - 1)) / (TREND_POINTS - 1))] as BudgetPoint,
+        );
+  const trend = picked.map((each) => ({
+    at: each.measured_at,
+    value: each.value,
+    ...(each.step === undefined || each.step === null ? {} : { step: each.step - firstStep }),
+  }));
+  if (!point) return { trend };
+  const shown: Shown = { trend, current: point.value, measured_at: point.measured_at };
+  const link = resultLinkOf(point, row.link ?? undefined);
+  if (link) shown.result_link = link;
+  if (
+    point.samples &&
+    point.low !== undefined &&
+    point.low !== null &&
+    point.high !== undefined &&
+    point.high !== null
+  ) {
+    shown.samples = { count: point.samples.length, low: point.low, high: point.high };
+  }
+  shown.over_limit =
+    row.direction === "max" ? row.limit - point.value < 0 : point.value - row.limit < 0;
+  const baseline = row.baseline ?? undefined;
+  if (baseline) {
+    // The index's own position stands for the value it shows; any other is placed by the
+    // one copy of onebudgetspec's rule.
+    const same = point.measured_at === row.measured_at && point.value === row.current;
+    const position =
+      same && row.position !== undefined && row.position !== null
+        ? row.position
+        : positionOf(row.direction, point.value, baseline, noiseFloorPercent ?? 1);
+    if (position !== undefined) shown.position = position;
+  }
+  return shown;
+}
+
+/**
+ * A result's own link from an exported point, whose `link` onebudgetspec writes as "its result's
+ * own link, else its budget's": a point link equal to the budget's own is read as none. It reads
+ * a result whose own link is byte-identical to its budget's as having none, which shows the same
+ * link either way (manager ruling a23); onebudgetspec is asked to export the point's own link.
+ */
+export function resultLinkOf(
+  point: Pick<BudgetPoint, "link">,
+  budgetLink: Link | undefined,
+): Link | undefined {
+  const link = point.link ?? undefined;
+  if (!link) return undefined;
+  if (budgetLink && budgetLink.url === link.url && budgetLink.label === link.label)
+    return undefined;
+  return link;
+}
+
+/** onebudgetspec's largest ratio, `history::LARGEST_RATIO`. */
+const LARGEST_RATIO = 1e6;
+
+/**
+ * `value` from the baseline `step`, in signed multiples of its noise, positive meaning worse:
+ * the one copy in onebudgetspec-ui of onebudgetspec 0.3.3's `history::rows::position_of`, with
+ * `steps::moved_noise` and `steps::ratio` (manager ruling a22). The noise is the step's own, or,
+ * for a step with none (`noise: "zero"`), `noise_floor_percent` of `value`; the size is capped at
+ * 1,000,000. Only a window ending before a budget's latest result needs it, since the export
+ * holds no position for an earlier measurement; onebudgetspec is asked to export one, after
+ * which this goes.
+ */
+export function positionOf(
+  direction: BudgetRow["direction"],
+  value: number,
+  step: Pick<Step, "mean" | "sd" | "noise">,
+  noiseFloorPercent: number,
+): number | undefined {
+  const amount = worse(direction, value - step.mean);
+  if (!Number.isFinite(amount)) return undefined;
+  const noise = step.noise === "zero" ? (noiseFloorPercent / 100) * Math.abs(value) : step.sd;
+  const ratio = amount === 0 ? 0 : Math.min(Math.abs(amount) / noise, LARGEST_RATIO);
+  return amount < 0 ? -ratio : ratio;
 }
 
 export type { StaticBudgetSource as StaticSource };

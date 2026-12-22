@@ -163,14 +163,14 @@ test("a list pages on as its end comes into view, keeps the rows it draws bounde
     const sentinels = () => container.querySelectorAll(".obs-sentinel");
     await until(() => Number(list()?.getAttribute("data-rows")) === 10);
     // Scrolled to the end, again and again: more pages, the rows drawn never more than 20.
-    for (let step = 0; step < 30 && Number(list()?.getAttribute("data-rows")) < 81; step++) {
+    for (let step = 0; step < 30 && Number(list()?.getAttribute("data-rows")) < 84; step++) {
       place(sentinels()[0] ?? null, -5000);
       place(sentinels()[1] ?? null, 10);
       await fire(sentinels()[1] ?? null);
       await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
       expect(Number(list()?.getAttribute("data-rendered"))).toBeLessThanOrEqual(20);
     }
-    expect(Number(list()?.getAttribute("data-rows"))).toBe(81);
+    expect(Number(list()?.getAttribute("data-rows"))).toBe(84);
     for (let step = 0; step < 6; step++) {
       place(sentinels()[1] ?? null, 10);
       await fire(sentinels()[1] ?? null);
@@ -385,10 +385,15 @@ test("the static source answers a window that picks another change, one ending b
     search: "tbt",
   });
   const fixedCli = history.json<{ rows: BudgetRow[] }>(["history", "list", ...fixArgs]);
-  expect(fixed.rows.map(said)).toEqual(fixedCli.rows.map(said));
-  expect(fixed.rows.find((row) => row.id === "tbt-ms")?.suspects?.commits[0]?.summary).toBe(
+  // The fix is the window's change, whose suspects the export names only for the row's own
+  // change: shown as not available rather than guessed (manager ruling a24).
+  expect(fixed.rows.map(said).map((each) => each.slice(0, 3))).toEqual(
+    fixedCli.rows.map(said).map((each) => each.slice(0, 3)),
+  );
+  expect(fixedCli.rows.find((row) => row.id === "tbt-ms")?.suspects?.commits[0]?.summary).toBe(
     "commit 120",
   );
+  expect(fixed.rows.find((row) => row.id === "tbt-ms")?.suspects).toBeUndefined();
   // Ending before the latest result: the latest up to its end, placed against its baseline.
   const past = (
     await source.list({ since: "2026-01-02T00:00:00Z", until: "2026-01-05T00:00:00Z", limit: 1000 })
@@ -501,4 +506,32 @@ test("the stand-in server refuses what the API refuses, and serves files with GE
   const failed = await history.run(["history", "budget", "--unit", SITE, "nothing"]);
   expect(failed.code).toBe(2);
   expect(history.requests().some((request) => request.op === "entries")).toBe(true);
+});
+
+test("a change whose suspects the source could not supply says so, rather than showing none", async () => {
+  const source = createStaticSource({ documents });
+  // Over the day before the newest steps, image-kib shows its earlier gradual move, whose
+  // suspects the export does not hold (manager ruling a24).
+  const { rows } = await source.list({
+    since: "2025-12-31T09:30:00Z",
+    until: "2026-01-01T09:30:00Z",
+    limit: 1000,
+    search: "image-kib",
+  });
+  const row = rows[0] as BudgetRow;
+  expect(row.change?.kind).toBe("gradual");
+  expect(row.suspects).toBeUndefined();
+  const container = render(<BudgetList rows={rows} />);
+  const said = container.querySelector(".obs-row-desktop .obs-suspects-unavailable");
+  expect(said?.firstChild?.textContent).toBe("Suspects not available");
+  const hint = said?.querySelector("button") as HTMLButtonElement;
+  expect(hint.getAttribute("aria-label")).toBe("About the suspects of image-kib");
+  await act(async () => hint.focus());
+  expect(container.querySelector("[role=tooltip]")?.textContent).toContain(
+    "does not hold the commits suspected of this change",
+  );
+  expect(container.querySelector(".obs-row-phone .obs-suspects-unavailable")).not.toBeNull();
+  // A budget commits do not cause names none, and says nothing of it.
+  const free = render(<BudgetList rows={[{ ...row, commit_related: false }]} />);
+  expect(free.querySelector(".obs-suspects-unavailable")).toBeNull();
 });

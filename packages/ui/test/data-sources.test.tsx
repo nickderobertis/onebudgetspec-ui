@@ -10,8 +10,17 @@ import { act } from "react";
 import { ShiftTimeline } from "../src/charts/shift-timeline";
 import { createHttpSource } from "../src/data/http";
 import { BudgetDataProvider } from "../src/data/provider";
-import { createStaticSource } from "../src/data/static";
-import type { BudgetRow, HistoryList, HistoryTree } from "../src/data/types";
+import { createStaticSource, positionOf, resultLinkOf } from "../src/data/static";
+import type {
+  BudgetRow,
+  HistoryBudget,
+  HistoryChange,
+  HistoryIndex,
+  HistoryList,
+  HistoryShifts,
+  HistoryTree,
+  IndexRow,
+} from "../src/data/types";
 import { BudgetList } from "../src/lists/budget-list";
 import { BudgetTree } from "../src/lists/budget-tree";
 import { ChangeBudgets } from "../src/lists/change";
@@ -51,13 +60,32 @@ afterAll(async () => {
 });
 
 const HOUR = 3_600_000;
-const sinceOf = (days: number) =>
-  new Date(Date.parse(UNTIL) - days * 24 * HOUR).toISOString().replace(".000Z", "Z");
-const WINDOWS = [
-  { name: "one day", since: sinceOf(1) },
-  { name: "7 days", since: sinceOf(7) },
-  { name: "60 days", since: sinceOf(60) },
+const before = (until: string, days: number) =>
+  new Date(Date.parse(until) - days * 24 * HOUR).toISOString().replace(".000Z", "Z");
+const sinceOf = (days: number) => before(UNTIL, days);
+/** Window ends before the site's latest result (2026-01-09 05:1x), which show earlier results:
+ * at a result whose own link is its own trace (03:30), the budget's very address (04:30), two
+ * days earlier, four, and before the zero-noise and capped budgets reached their newest steps. */
+const PAST = "2026-01-07T12:00:00Z";
+const EARLY = "2026-01-01T09:30:00Z";
+const ENDS = [
+  UNTIL,
+  "2026-01-09T04:30:00Z",
+  "2026-01-09T03:30:00Z",
+  PAST,
+  "2026-01-05T00:00:00Z",
+  EARLY,
 ];
+const days = (until: string) =>
+  [1, 7, 60].map((count) => ({
+    name: `${count} days to ${until}`,
+    since: before(until, count),
+    until,
+  }));
+/** Every window the command line is asked over. */
+const ALL_WINDOWS = ENDS.flatMap(days);
+/** The windows the rendering checks below use: 1, 7 and 60 days ending now and before. */
+const WINDOWS = [...days(UNTIL), ...days(PAST)];
 const FILTERS: { name: string; search?: string; label?: string[] }[] = [
   { name: "no filter" },
   { name: "a search", search: "MS" },
@@ -65,19 +93,51 @@ const FILTERS: { name: string; search?: string; label?: string[] }[] = [
   { name: "a search and a label", search: "metric", label: ["field", "size"] },
 ];
 
-/** What a row says, the trend aside: a static export holds each budget's trend over its whole
- * history, at most 60 points, so a window's trend is the points of that trend inside it. */
-const said = (row: BudgetRow) => ({
-  at: `${row.unit} ${row.file} ${row.id}`,
-  state: row.state,
-  change: row.change,
-  suspects: row.suspects,
-  regression: row.regression,
-  current: row.current,
-  measured_at: row.measured_at,
-  position: row.position,
-  over_limit: row.over_limit,
-});
+/**
+ * The only two differences from the command line the static source is allowed, each a field the
+ * released export cannot supply; onebudgetspec is asked to export both, and each goes when it
+ * does. Everything else in every document must equal the command line's.
+ */
+const ALLOWED = {
+  /** Manager ruling a23: an exported point's link is its result's own, else its budget's, so a
+   * result whose own link is byte-identical to its budget's reads as having none. */
+  resultLinkEqualToTheBudgets: (row: BudgetRow): BudgetRow => {
+    if (!row.result_link || !row.link) return row;
+    if (row.result_link.url !== row.link.url || row.result_link.label !== row.link.label)
+      return row;
+    const { result_link: _same, ...rest } = row;
+    return rest;
+  },
+  /** Manager ruling a24: the export names suspects only for the change the index row shows over
+   * the whole history, so a change a window picks in its place shows none. */
+  suspectsOfAnotherChange: (row: BudgetRow, indexed: IndexRow | undefined): BudgetRow => {
+    if (!row.suspects || !row.change || row.regression?.state === "open") return row;
+    const own = indexed?.change;
+    if (own && own.began_at === row.change.began_at && own.noise_ratio === row.change.noise_ratio)
+      return row;
+    const { suspects: _absent, ...rest } = row;
+    return rest;
+  },
+};
+
+/** The command line's row as the static source must give it: whole, but for the allowances. */
+function asExportable(row: BudgetRow): BudgetRow {
+  const index = documents["index.json"] as HistoryIndex;
+  const indexed = index.rows.find(
+    (each) => each.unit === row.unit && each.file === row.file && each.id === row.id,
+  );
+  return ALLOWED.suspectsOfAnotherChange(ALLOWED.resultLinkEqualToTheBudgets(row), indexed);
+}
+
+/** A document without the moment it was answered or the cache last looked, which differ
+ * between an export and a later question. */
+function steady<T>(document: T): T {
+  return JSON.parse(
+    JSON.stringify(document, (key, value) =>
+      key === "observed_at" || key === "refreshed_at" ? undefined : value,
+    ),
+  );
+}
 
 function filterArgs(filter: { search?: string; label?: string[] }): string[] {
   const args: string[] = [];
@@ -86,49 +146,41 @@ function filterArgs(filter: { search?: string; label?: string[] }): string[] {
   return args;
 }
 
-describe("the static source gives the command line's rows, states and counts", () => {
-  for (const window of WINDOWS) {
-    for (const filter of FILTERS) {
-      test(`history list over ${window.name} with ${filter.name}`, async () => {
-        const source = createStaticSource({ documents });
+describe("the static source answers every document as the released command line does", () => {
+  for (const window of ALL_WINDOWS) {
+    test(`history list over ${window.name}, with every filter`, async () => {
+      const source = createStaticSource({ documents });
+      for (const filter of FILTERS) {
         const cli = history.json<HistoryList>([
           "history",
           "list",
           "--since",
           window.since,
           "--until",
-          UNTIL,
+          window.until,
           "--limit",
           "1000",
           ...filterArgs(filter),
         ]);
         const mine = await source.list({
           since: window.since,
-          until: UNTIL,
+          until: window.until,
           limit: 1000,
           ...(filter.search ? { search: filter.search } : {}),
           ...(filter.label ? { label: filter.label } : {}),
         });
         expect(cli.rows.length).toBeGreaterThan(0);
-        expect(mine.rows.map(said)).toEqual(cli.rows.map(said));
-        expect(mine.totals).toEqual(cli.totals);
-        expect(mine.units.map((unit) => [unit.unit, unit.totals])).toEqual(
-          cli.units.map((unit) => [unit.unit, unit.totals]),
-        );
-        expect(mine.window).toEqual(cli.window);
-        // Each row's trend is the exported trend's points inside the window.
-        for (const row of mine.rows) {
-          for (const point of row.trend) {
-            expect(Date.parse(point.at)).toBeGreaterThanOrEqual(Date.parse(window.since));
-            expect(Date.parse(point.at)).toBeLessThanOrEqual(Date.parse(UNTIL));
-          }
-        }
-      });
+        expect(steady(mine)).toEqual(steady({ ...cli, rows: cli.rows.map(asExportable) }));
+      }
+    });
+  }
 
-      test(`history tree at every folder over ${window.name} with ${filter.name}`, async () => {
-        const source = createStaticSource({ documents });
+  for (const window of [...days(UNTIL), ...days(PAST), ...days(EARLY)]) {
+    test(`history tree at every folder over ${window.name}, with every filter`, async () => {
+      const source = createStaticSource({ documents });
+      for (const filter of FILTERS) {
         for (const unit of [SITE, SHOP]) {
-          const walk = async (path: string): Promise<number> => {
+          const walk = async (path: string) => {
             const args = [
               "history",
               "tree",
@@ -137,7 +189,7 @@ describe("the static source gives the command line's rows, states and counts", (
               "--since",
               window.since,
               "--until",
-              UNTIL,
+              window.until,
               ...filterArgs(filter),
             ];
             if (path) args.push("--path", path);
@@ -145,26 +197,194 @@ describe("the static source gives the command line's rows, states and counts", (
             const mine = await source.tree({
               unit,
               since: window.since,
-              until: UNTIL,
+              until: window.until,
               ...(path ? { path } : {}),
               ...(filter.search ? { search: filter.search } : {}),
               ...(filter.label ? { label: filter.label } : {}),
             });
-            expect({ path: mine.path, totals: mine.totals, children: mine.children }).toEqual({
-              path: cli.path,
-              totals: cli.totals,
-              children: cli.children,
-            });
-            let folders = 1;
-            for (const child of cli.children)
-              if (child.kind === "folder") folders += await walk(child.path);
-            return folders;
+            expect(steady(mine)).toEqual(steady(cli));
+            for (const child of cli.children) if (child.kind === "folder") await walk(child.path);
           };
-          expect(await walk("")).toBeGreaterThan(unit === SITE && !filter.search ? 3 : 0);
+          await walk("");
         }
-      });
-    }
+      }
+    });
   }
+
+  for (const window of [days(UNTIL)[2], days(PAST)[0], days(PAST)[2], days(EARLY)[0]] as {
+    name: string;
+    since: string;
+    until: string;
+  }[]) {
+    test(`history budget of every budget, no longer declared ones too, over ${window.name}`, async () => {
+      const source = createStaticSource({ documents });
+      const index = documents["index.json"] as HistoryIndex;
+      const budgets = [...index.rows, ...index.removed];
+      expect(index.removed.length).toBeGreaterThan(0);
+      for (const budget of budgets) {
+        const cli = history.json<HistoryBudget>([
+          "history",
+          "budget",
+          "--unit",
+          budget.unit,
+          "--file",
+          budget.file,
+          budget.id,
+          "--since",
+          window.since,
+          "--until",
+          window.until,
+        ]);
+        const mine = await source.budget({
+          unit: budget.unit,
+          file: budget.file,
+          id: budget.id,
+          since: window.since,
+          until: window.until,
+        });
+        expect(steady(mine)).toEqual(steady({ ...cli, row: asExportable(cli.row) }));
+      }
+    });
+  }
+
+  test("history shifts of every window, every unit and each alone", async () => {
+    const source = createStaticSource({ documents });
+    for (const window of ALL_WINDOWS) {
+      for (const units of [undefined, [SITE], [SHOP]]) {
+        const cli = history.json<HistoryShifts>([
+          "history",
+          "shifts",
+          "--since",
+          window.since,
+          "--until",
+          window.until,
+          ...(units ?? []).flatMap((unit) => ["--unit", unit]),
+        ]);
+        const mine = await source.shifts({
+          since: window.since,
+          until: window.until,
+          ...(units ? { units } : {}),
+        });
+        expect(steady(mine)).toEqual(steady(cli));
+      }
+    }
+  });
+
+  test("history change of the exported pull request, searched, narrowed, ordered and paged", async () => {
+    const source = createStaticSource({ documents });
+    for (const q of [
+      {},
+      { search: "E", sort: "name" as const, limit: 3, cursor: "3" },
+      { state: ["worse", "better"] as BudgetRow["state"][] },
+      { sort: "name" as const },
+    ]) {
+      const args = [
+        "history",
+        "change",
+        "--unit",
+        SITE,
+        PULL.ref,
+        "--head",
+        PULL.head,
+        "--limit",
+        String(q.limit ?? 1000),
+      ];
+      if (q.search) args.push("--search", q.search);
+      if (q.sort) args.push("--sort", q.sort);
+      if (q.cursor) args.push("--cursor", q.cursor);
+      for (const state of q.state ?? []) args.push("--state", state);
+      const cli = history.json<HistoryChange>(args);
+      const mine = await source.change({ unit: SITE, ...PULL, limit: 1000, ...q });
+      expect(steady(mine)).toEqual(steady(cli));
+    }
+  });
+
+  test("the windows cover what the export holds only in each budget's own story", async () => {
+    const index = documents["index.json"] as HistoryIndex;
+    const cli = history.json<HistoryList>([
+      "history",
+      "list",
+      "--since",
+      before(PAST, 1),
+      "--until",
+      PAST,
+      "--limit",
+      "1000",
+    ]);
+    // A shown measurement the index's thinned trend left out.
+    const omitted = cli.rows.filter((row) => {
+      const indexed = index.rows.find(
+        (each) => each.unit === row.unit && each.file === row.file && each.id === row.id,
+      );
+      return row.measured_at && !indexed?.trend.some((point) => point.at === row.measured_at);
+    });
+    expect(omitted.length).toBeGreaterThan(0);
+    // Each case of a position the export holds no figure for, as the command line places it.
+    const early = history.json<HistoryList>([
+      "history",
+      "list",
+      "--since",
+      before(EARLY, 1),
+      "--until",
+      EARLY,
+      "--limit",
+      "1000",
+    ]);
+    const at = (id: string) => early.rows.find((row) => row.unit === SITE && row.id === id);
+    expect(at("errors")?.baseline?.noise).toBe("zero");
+    expect(at("errors")?.position).toBe(100);
+    expect(at("spike-kib")?.position).toBe(1_000_000);
+    expect(at("dependency-count")?.position).toBe(0);
+    expect(at("frame-rate")?.direction).toBe("min");
+    expect(at("frame-rate")?.position).toBeLessThan(0);
+    // Placed toward worse and toward better, under both directions.
+    const placed = early.rows.filter((row) => typeof row.position === "number");
+    for (const direction of ["max", "min"] as const) {
+      expect(placed.some((row) => row.direction === direction && (row.position ?? 0) > 0)).toBe(
+        true,
+      );
+      expect(placed.some((row) => row.direction === direction && (row.position ?? 0) < 0)).toBe(
+        true,
+      );
+    }
+    // And both allowances are met by this fixture, so neither stands unexercised.
+    const linked = history.json<HistoryList>([
+      "history",
+      "list",
+      "--since",
+      before("2026-01-09T04:30:00Z", 1),
+      "--until",
+      "2026-01-09T04:30:00Z",
+      "--limit",
+      "1000",
+    ]);
+    expect(linked.rows.some((row) => ALLOWED.resultLinkEqualToTheBudgets(row) !== row)).toBe(true);
+    expect(
+      early.rows.some(
+        (row) =>
+          ALLOWED.suspectsOfAnotherChange(
+            row,
+            index.rows.find(
+              (each) => each.unit === row.unit && each.id === row.id && each.file === row.file,
+            ),
+          ) !== row,
+      ),
+    ).toBe(true);
+  });
+});
+
+test("positionOf places a value as onebudgetspec does, in both directions, at the floor and at the cap", () => {
+  const step = { mean: 100, sd: 4, noise: "measured" as const };
+  expect(positionOf("max", 112, step, 1)).toBe(3);
+  expect(positionOf("max", 88, step, 1)).toBe(-3);
+  expect(positionOf("min", 88, step, 1)).toBe(3);
+  expect(positionOf("min", 100, step, 1)).toBe(0);
+  // A step with no noise is held against the floor of the value it places.
+  expect(positionOf("max", 4, { mean: 0, sd: 0, noise: "zero" }, 1)).toBe(100);
+  expect(positionOf("max", 0, { mean: 0, sd: 0, noise: "zero" }, 1)).toBe(0);
+  expect(positionOf("max", 20_000, { mean: 1, sd: 0.01, noise: "floor" }, 1)).toBe(1_000_000);
+  expect(positionOf("max", Number.POSITIVE_INFINITY, step, 1)).toBeUndefined();
+  expect(resultLinkOf({ link: null }, undefined)).toBeUndefined();
 });
 
 /** Render `node` and wait until `ready` says its rows are in. */
@@ -202,7 +422,7 @@ describe("every document renders through both sources with the same rows in the 
           const container = render(
             <BudgetDataProvider source={source} autoRefresh={false}>
               <BudgetList
-                query={{ since: window.since, until: UNTIL, sort, limit: 200 }}
+                query={{ since: window.since, until: window.until, sort, limit: 200 }}
                 maxRendered={500}
               />
             </BudgetDataProvider>,
@@ -214,7 +434,7 @@ describe("every document renders through both sources with the same rows in the 
             ),
           );
         }
-        expect(orders[0]?.length).toBe(81);
+        expect(orders[0]?.length).toBe(84);
         expect(orders[1]).toEqual(orders[0] as (string | null)[]);
         const cli = history.json<HistoryList>([
           "history",
@@ -222,7 +442,7 @@ describe("every document renders through both sources with the same rows in the 
           "--since",
           window.since,
           "--until",
-          UNTIL,
+          window.until,
           "--sort",
           sort,
           "--limit",
@@ -260,7 +480,7 @@ describe("every document renders through both sources with the same rows in the 
       await settle(container, () => container.querySelectorAll("li.obs-change-row").length > 0);
       orders.push(ids(container, "li.obs-change-row", "data-id"));
     }
-    expect(orders[0]?.length).toBe(78);
+    expect(orders[0]?.length).toBe(81);
     expect(orders[1]).toEqual(orders[0] as (string | null)[]);
   });
 
@@ -268,7 +488,7 @@ describe("every document renders through both sources with the same rows in the 
     for (const window of WINDOWS) {
       const orders: (string | null)[][] = [];
       for (const { source } of sources()) {
-        const shifts = await source.shifts({ since: window.since, until: UNTIL });
+        const shifts = await source.shifts({ since: window.since, until: window.until });
         const container = render(<ShiftTimeline shifts={shifts} />);
         orders.push(
           ids(container, "[data-part=shift]", "data-id").map(

@@ -36,6 +36,8 @@ import {
   SavedSteps,
   StepGlyph,
   SuspectRef,
+  SuspectsUnavailable,
+  suspectsUnavailable,
   verdictText,
 } from "../lists/parts";
 import { StepList } from "../lists/step-list";
@@ -736,6 +738,10 @@ function BudgetPage({
             renderLink={settings.renderLink}
             renderCommitExtra={settings.renderCommitExtra}
           />
+        </div>
+      ) : suspectsUnavailable(row) ? (
+        <div className="obs-card obs-suspected-row">
+          <SuspectsUnavailable row={row} />
         </div>
       ) : null}
       <Fold title="Commits" count={String(commitCount)} open={wide}>

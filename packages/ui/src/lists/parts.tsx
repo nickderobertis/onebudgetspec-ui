@@ -91,6 +91,28 @@ export function SuspectRef({
   );
 }
 
+/** Whether a row's change has suspects its source could not supply: every change of a budget
+ * commits cause names its suspects, so their absence there is the source's, not the change's. */
+export function suspectsUnavailable(
+  row: Pick<BudgetRow, "commit_related" | "change" | "suspects">,
+): boolean {
+  return row.commit_related && row.change !== undefined && row.change !== null && !row.suspects;
+}
+
+/** Said in place of the suspects a source could not supply for a change, so their absence does
+ * not read as a change no commit is suspected of. */
+export function SuspectsUnavailable({ row }: { row: Pick<BudgetRow, "id"> }): ReactNode {
+  return (
+    <span className="obs-quiet obs-suspects-unavailable">
+      Suspects not available
+      <Hint label={`About the suspects of ${row.id}`}>
+        This source does not hold the commits suspected of this change: an export names them only
+        for the change its budget shows over the whole history.
+      </Hint>
+    </span>
+  );
+}
+
 /** A budget's or a result's own link, by its label; nothing where there is none. */
 export function OwnLink({
   link,

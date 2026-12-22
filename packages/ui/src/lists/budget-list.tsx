@@ -20,6 +20,8 @@ import {
   SavedSteps,
   StepGlyph,
   SuspectRef,
+  SuspectsUnavailable,
+  suspectsUnavailable,
   verdictText,
 } from "./parts";
 
@@ -290,6 +292,8 @@ function BudgetListRow({
               renderLink={renderLink}
               renderCommitExtra={renderCommitExtra}
             />
+          ) : suspectsUnavailable(row) ? (
+            <SuspectsUnavailable row={row} />
           ) : null}
           <OwnLink link={link} renderLink={renderLink} />
         </div>
@@ -345,6 +349,13 @@ function BudgetListRow({
                     renderLink={renderLink}
                     renderCommitExtra={renderCommitExtra}
                   />
+                </dd>
+              </div>
+            ) : suspectsUnavailable(row) ? (
+              <div>
+                <dt>Suspected</dt>
+                <dd>
+                  <SuspectsUnavailable row={row} />
                 </dd>
               </div>
             ) : null}

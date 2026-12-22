@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Duration, Utc};
 use onebudgetspec_core::Direction;
 use onebudgetspec_core::history::{Commit, PACK_FILE, RUN_FILE, pack_append};
-use onebudgetspec_core::measured::{MeasuredRun, SavedAnalysis};
+use onebudgetspec_core::measured::{BudgetExtras, Extras, Link, MeasuredRun, SavedAnalysis};
 use onebudgetspec_core::testing::{
     BudgetScenario, Event, Generated, ReplayTimes, Replays, Scenario,
 };
@@ -35,6 +35,9 @@ const SHOP: &str = "example.test/acme/shop";
 const SITE_COMMITS: usize = 200;
 /// The site's newest commit held at first; `later-1` and `later-2` add one each.
 const SITE_HELD: usize = SITE_COMMITS - 3;
+/// The budget with a link of its own, and that link.
+const DASHBOARD: &str = "dashboard-ms";
+const DASHBOARD_URL: &str = "https://example.test/dashboards/dashboard-ms";
 /// The pull request's head, which no base history holds.
 pub const PULL_HEAD: &str = "1212121212121212121212121212121212121212";
 
@@ -200,6 +203,26 @@ fn site() -> Generated {
         "deps",
     ));
 
+    // A step at 0 with no spread, whose noise is the floor of the value it is held against.
+    let mut errors = budget("errors", shared, &["size"], 4.0, 0.0, "errors");
+    errors.threshold = 10.0;
+    errors.figures = (0..SITE_COMMITS)
+        .map(|at| if at < 10 { 4.0 } else { 0.0 })
+        .collect();
+    budgets.push(errors);
+
+    // A value so far from a tight newest step that its position is capped.
+    let mut spike = budget("spike-kib", shared, &["size"], 1.0, 0.0, "kib");
+    spike.threshold = 50_000.0;
+    spike.figures = (0..SITE_COMMITS)
+        .map(|at| if at < 10 { 20_000.0 } else { 1.0 })
+        .collect();
+    budgets.push(spike);
+
+    // A budget with a link of its own, whose results link to their own trace, or to the very
+    // address of the budget's link, or to nothing (set after generation, below).
+    budgets.push(budget(DASHBOARD, shared, &["field"], 250.0, 2.0, "ms"));
+
     // Steady budgets filling nested folders, so folders hold many and lists page.
     let folders = [
         "pages/home/budgets.yaml",
@@ -229,6 +252,22 @@ fn site() -> Generated {
     }
     scenario.budgets = budgets;
     let mut generated = scenario.generate();
+    let budget_link = Link::new(DASHBOARD_URL, "dashboard").expect("an http link");
+    for (run, at) in generated.runs.iter_mut().zip(&generated.measured) {
+        let mut own = BudgetExtras::default();
+        own.link = Some(budget_link.clone());
+        run.set_budget_extras(shared, DASHBOARD, own);
+        let mut extras = Extras::default();
+        extras.link = match at % 3 {
+            0 => Some(
+                Link::new(format!("https://example.test/traces/{at}"), "trace")
+                    .expect("an http link"),
+            ),
+            1 => Some(budget_link.clone()),
+            _ => None,
+        };
+        run.set_extras(shared, DASHBOARD, extras);
+    }
     let mut stated = SavedAnalysis::default();
     stated.min_noise_ratio = Some(3.5);
     for run in &mut generated.runs {
