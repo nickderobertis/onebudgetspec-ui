@@ -11,8 +11,9 @@
 # The merge base the affected tier keys off, as it arrives from the environment.
 # Derive it EXPLICITLY: Nx's implicit default is not deterministic across a
 # shallow CI checkout. CI exports NX_BASE (e.g. with `nx-set-shas`); locally this
-# falls back to the fork point from main.
-_nx_base_input := env_var_or_default("NX_BASE", "origin/main")
+# falls back to the fork point from main. An empty NX_BASE counts as unset: ci.yml
+# exports the pull request's base SHA, which is empty on a push to main.
+_nx_base_input := if env("NX_BASE", "") == "" { "origin/main" } else { env("NX_BASE") }
 
 # Validate that environment input at the boundary, before anything interpolates
 # it into a command: a git ref or SHA is letters, digits and `. _ / -`, so a
