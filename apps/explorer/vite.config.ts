@@ -27,5 +27,8 @@ export default defineConfig({
       },
     },
   ],
+  // Relative, so the page works wherever it is served: at a server's root, under a path, or
+  // as files beside an export.
+  base: "./",
   build: { outDir: "dist", emptyOutDir: true },
 });

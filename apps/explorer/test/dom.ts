@@ -6,5 +6,6 @@ declare global {
 }
 
 // react-dom/client and these tests read the DOM's globals, so they exist before either loads.
-GlobalRegistrator.register();
+// Served under a path, as a page mounted by another server is, so relative addresses show.
+GlobalRegistrator.register({ url: "http://127.0.0.1:8737/budgets/" });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;

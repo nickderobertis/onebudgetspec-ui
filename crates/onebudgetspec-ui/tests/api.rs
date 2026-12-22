@@ -1,0 +1,468 @@
+//! The budget API over the fixture host every history test of this repository reads
+//! (`packages/ui/test/fixtures/host`, written by onebudgetspec's own seeded generator), asked
+//! the way each caller asks it: through its routes, through the router mounted under another
+//! server's path, by calling the library, and by the released `onebudgetspec` command line over
+//! the same cache. Nothing is mocked: the provider is the stand-in program the command line's
+//! own journeys use, and the cache is the host cache in a temporary directory.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use onebudgetspec_core::config::Sources;
+use onebudgetspec_core::history::{ChangeQuery, ChangeRowsQuery, ListQuery, Unit};
+use onebudgetspec_ui::{BudgetApi, ErrorCode};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const SITE: &str = "example.test/acme/site";
+const SHOP: &str = "example.test/acme/shop";
+const UNTIL: &str = "2026-01-09T06:00:00Z";
+const PULL_HEAD: &str = "1212121212121212121212121212121212121212";
+
+fn workspace() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// A fresh copy of the fixture host and an empty host cache, configured as the command line's
+/// journeys configure them.
+struct Fixture {
+    root: tempfile::TempDir,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        Self::with_settings("")
+    }
+
+    fn with_settings(extra: &str) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        copy(
+            &workspace().join("packages/ui/test/fixtures/host"),
+            &root.path().join("host"),
+        );
+        for name in ["cache", "home", "xdg"] {
+            std::fs::create_dir_all(root.path().join(name)).unwrap();
+        }
+        let provider = workspace().join("packages/ui/test/fixtures/provider.mjs");
+        let settings = format!(
+            "provider: {}\ncache: {{from: host}}\nrepositories:\n  - repository: {SITE}\n  - repository: {SHOP}\n{extra}",
+            json!(["node", provider, root.path().join("host")])
+        );
+        std::fs::write(root.path().join("onebudgetspec.yaml"), settings).unwrap();
+        Self { root }
+    }
+
+    fn environment(&self) -> Vec<(String, String)> {
+        let path = |name: &str| self.root.path().join(name).display().to_string();
+        vec![
+            ("ONEBUDGETSPEC_CACHE_DIR".into(), path("cache")),
+            ("HOME".into(), path("home")),
+            ("XDG_CONFIG_HOME".into(), path("xdg")),
+            ("APPDATA".into(), path("xdg")),
+            ("LOCALAPPDATA".into(), path("home")),
+        ]
+    }
+
+    fn sources(&self, sets: &[&str]) -> Sources {
+        let mut sources = Sources::new(self.root.path());
+        sources.environment = self.environment();
+        sources.sets = sets.iter().map(|set| (*set).to_owned()).collect();
+        sources
+    }
+
+    fn api(&self) -> BudgetApi {
+        BudgetApi::builder()
+            .config(self.sources(&[]))
+            .build()
+            .unwrap()
+    }
+
+    /// Move the site's host to `later`, a later state of it the fixture holds.
+    fn advance(&self, later: &str) {
+        std::fs::write(
+            self.root.path().join("host/repositories.json"),
+            json!({SITE: later, SHOP: "shop"}).to_string(),
+        )
+        .unwrap();
+    }
+
+    /// The released command line's JSON answer to `args`, over this fixture's cache.
+    fn cli(&self, args: &[&str]) -> Value {
+        let mut command = Command::new(onebudgetspec());
+        command
+            .args(args)
+            .arg("--json")
+            .current_dir(self.root.path())
+            .env_remove("ONEBUDGETSPEC_CONFIG");
+        for (name, value) in self.environment() {
+            command.env(name, value);
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "onebudgetspec {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_dir() {
+            copy(&entry.path(), &to.join(entry.file_name()));
+        } else {
+            std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
+/// The released `onebudgetspec` the workspace installed, found by its own launcher.
+fn onebudgetspec() -> PathBuf {
+    let launcher = workspace().join("node_modules/@onebudgetspec/cli/lib/launcher.js");
+    let script = format!(
+        "const l=require({launcher:?});const r=require('module').createRequire(require.resolve({package:?}));const f=l.locate(process.platform,process.arch,r.resolve);if(!f.binary){{console.error(f.message);process.exit(1)}}process.stdout.write(f.binary)",
+        launcher = launcher.display().to_string(),
+        package = workspace()
+            .join("node_modules/@onebudgetspec/cli/package.json")
+            .display()
+            .to_string(),
+    );
+    let found = Command::new("node").args(["-e", &script]).output().unwrap();
+    assert!(
+        found.status.success(),
+        "the released onebudgetspec is not installed; run `just bootstrap`: {}",
+        String::from_utf8_lossy(&found.stderr)
+    );
+    PathBuf::from(String::from_utf8(found.stdout).unwrap())
+}
+
+/// `uri` asked of `router`: its status and JSON body.
+async fn ask(router: &Router, method: &str, uri: &str, body: &str) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .body(Body::from(body.to_owned()))
+        .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+        panic!(
+            "{uri} answered {status} with no JSON: {}",
+            String::from_utf8_lossy(&bytes)
+        )
+    });
+    (status, value)
+}
+
+async fn get(router: &Router, uri: &str) -> Value {
+    let (status, body) = ask(router, "GET", uri, "").await;
+    assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+    body
+}
+
+/// Whether two documents say the same: equal but for the last bits of a figure, which a
+/// binary built with other optimisations may round otherwise.
+fn same(left: &Value, right: &Value) -> bool {
+    match (left, right) {
+        (Value::Number(left), Value::Number(right)) => {
+            let (left, right) = (left.as_f64().unwrap(), right.as_f64().unwrap());
+            (left - right).abs() <= 1e-9 * left.abs().max(right.abs()).max(1.0)
+        }
+        (Value::Array(left), Value::Array(right)) => {
+            left.len() == right.len() && left.iter().zip(right).all(|(l, r)| same(l, r))
+        }
+        (Value::Object(left), Value::Object(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .all(|(key, value)| right.get(key).is_some_and(|other| same(value, other)))
+        }
+        _ => left == right,
+    }
+}
+
+#[track_caller]
+fn assert_same(left: &Value, right: &Value, what: &str) {
+    assert!(same(left, right), "{what}: {left}\n!=\n{right}");
+}
+
+/// `document` without when it was answered, which differs between any two answers.
+fn settled(mut document: Value) -> Value {
+    if let Some(object) = document.as_object_mut() {
+        object.remove("observed_at");
+    }
+    document
+}
+
+/// Each question as a route asks it and as the command line does, in the window from
+/// 2025-12-20 to [`UNTIL`] for every route that takes one.
+fn questions() -> Vec<(String, String)> {
+    let site = SITE.replace('/', "%2F");
+    let shop = SHOP.replace('/', "%2F");
+    let windowed = [
+        ("list?", String::new()),
+        (
+            &format!("list?unit={site}&search=ms&") as &str,
+            format!(" --unit {SITE} --search ms"),
+        ),
+        (
+            &format!("list?unit={site}&label=lab&label=size&"),
+            format!(" --unit {SITE} --label lab --label size"),
+        ),
+        (
+            "list?label=lab&search=lcp&state=worse&state=better&sort=name&limit=2&",
+            " --label lab --search lcp --state worse --state better --sort name --limit 2".into(),
+        ),
+        (
+            "list?path=pages%2Fblog&cursor=2&limit=3&",
+            " --path pages/blog --cursor 2 --limit 3".into(),
+        ),
+        (&format!("tree?unit={site}&"), format!(" --unit {SITE}")),
+        (
+            &format!("tree?unit={site}&path=pages&search=ms&"),
+            format!(" --unit {SITE} --path pages --search ms"),
+        ),
+        (
+            &format!("tree?unit={site}&path=pages&label=lab&search=t&"),
+            format!(" --unit {SITE} --path pages --label lab --search t"),
+        ),
+        (
+            &format!("budget?unit={site}&file=pages%2Fhome%2Fbudgets.yaml&id=lcp-ms&"),
+            format!(" --unit {SITE} --file pages/home/budgets.yaml lcp-ms"),
+        ),
+        (
+            &format!("shifts?unit={site}&unit={shop}&"),
+            format!(" --unit {SITE} --unit {SHOP}"),
+        ),
+    ]
+    .map(|(route, flags)| (route.to_owned(), flags));
+    let mut questions: Vec<(String, String)> = windowed
+        .into_iter()
+        .map(|(route, flags)| {
+            let verb = route.split('?').next().unwrap_or_default().to_owned();
+            (
+                format!("{route}since=2025-12-20&until={UNTIL}"),
+                format!("history {verb}{flags} --since 2025-12-20 --until {UNTIL}"),
+            )
+        })
+        .collect();
+    questions.push((
+        format!("change?unit={site}&ref=pull%2F12&head={PULL_HEAD}&search=ms&sort=name"),
+        format!("history change --unit {SITE} --head {PULL_HEAD} --search ms --sort name pull/12"),
+    ));
+    questions
+}
+
+/// Each route, the router mounted under another server's path and the command line give the
+/// same document for the same question and window.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_route_mounted_or_not_answers_as_the_command_line_does() {
+    let fixture = Fixture::new();
+    let api = fixture.api();
+    let router = api.router();
+    let mounted = Router::new().nest("/tools/budgets/api", api.router());
+    // The first question about each unit fetches it once; every later one reads the cache.
+    api.refresh(&[]).await.unwrap();
+    let site = SITE.replace('/', "%2F");
+    for (route, args) in questions() {
+        let args: Vec<&str> = args.split(' ').collect();
+        let expected = settled(fixture.cli(&args));
+        let answer = settled(get(&router, &format!("/{route}")).await);
+        assert_same(&answer, &expected, &format!("/{route}"));
+        let through = settled(get(&mounted, &format!("/tools/budgets/api/{route}")).await);
+        assert_eq!(through, answer, "mounted /{route}");
+    }
+    // `/units` is the list with no rows: every unit and its totals.
+    let mut expected = settled(fixture.cli(&["history", "list", "--limit", "1", "--until", UNTIL]));
+    expected["rows"] = json!([]);
+    expected.as_object_mut().unwrap().remove("next_cursor");
+    let units = settled(get(&router, &format!("/units?until={UNTIL}")).await);
+    assert_same(&units, &expected, "/units");
+    // The library answers what the route does, without HTTP.
+    let mut change = ChangeRowsQuery::new(SITE, ChangeQuery::new("pull/12").head(PULL_HEAD));
+    change.search = Some("ms".into());
+    let direct = serde_json::to_value(api.change(change).await.unwrap()).unwrap();
+    assert_eq!(
+        settled(direct),
+        settled(
+            get(
+                &router,
+                &format!("/change?unit={site}&ref=pull%2F12&head={PULL_HEAD}&search=ms")
+            )
+            .await
+        )
+    );
+}
+
+/// An unknown unit, a bad cursor and a malformed query each give the documented error.
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_questions_give_the_documented_error() {
+    let fixture = Fixture::new();
+    let router = fixture.api().router();
+    let site = SITE.replace('/', "%2F");
+    let refused = [
+        ("GET", "/list?unit=someone%2Felse", "", 404, "unknown_unit"),
+        ("GET", "/tree?unit=someone%2Felse", "", 404, "unknown_unit"),
+        (
+            "POST",
+            "/refresh",
+            r#"{"units": ["someone/else"]}"#,
+            404,
+            "unknown_unit",
+        ),
+        ("GET", "/list?cursor=page-two", "", 400, "bad_cursor"),
+        (
+            "GET",
+            &format!("/list?cursor=9999&until={UNTIL}"),
+            "",
+            400,
+            "bad_cursor",
+        ),
+        ("GET", "/list?colour=red", "", 400, "bad_query"),
+        ("GET", "/list?sort=size", "", 400, "bad_query"),
+        ("GET", "/list?sort=name&sort=change", "", 400, "bad_query"),
+        ("GET", "/list?state=wonderful", "", 400, "bad_query"),
+        ("GET", "/list?limit=0", "", 400, "bad_query"),
+        ("GET", "/list?since=yesterday", "", 400, "bad_query"),
+        (
+            "GET",
+            "/list?since=2026-01-09&until=2026-01-01",
+            "",
+            400,
+            "bad_query",
+        ),
+        ("GET", "/tree", "", 400, "bad_query"),
+        ("GET", &format!("/budget?unit={site}"), "", 400, "bad_query"),
+        ("GET", &format!("/change?unit={site}"), "", 400, "bad_query"),
+        ("POST", "/refresh", "[1, 2]", 400, "bad_query"),
+        ("POST", "/refresh?units=all", "", 400, "bad_query"),
+        (
+            "GET",
+            &format!("/budget?unit={site}&id=no-such-budget&until={UNTIL}"),
+            "",
+            404,
+            "not_found",
+        ),
+        ("GET", "/everything", "", 404, "no_route"),
+        ("GET", "/refresh", "", 405, "no_route"),
+        ("POST", "/list", "", 405, "no_route"),
+    ];
+    for (method, uri, body, status, code) in refused {
+        let (answered, document) = ask(&router, method, uri, body).await;
+        assert_eq!(answered.as_u16(), status, "{method} {uri}: {document}");
+        assert_eq!(
+            document["error"]["code"], code,
+            "{method} {uri}: {document}"
+        );
+        assert!(
+            document["error"]["message"]
+                .as_str()
+                .is_some_and(|message| !message.is_empty()),
+            "{method} {uri}: {document}"
+        );
+    }
+}
+
+/// A refresh sends nothing remote within the quiet time of the last, and says which units a
+/// look found newer results for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_reports_what_changed_and_keeps_quiet_after_a_look() {
+    let fixture = Fixture::new();
+    let api = fixture.api();
+    let first = api.refresh(&[]).await.unwrap();
+    assert!(first.requests > 0, "{first:?}");
+    let again = api.refresh(&[SITE.to_owned()]).await.unwrap();
+    assert_eq!(
+        (again.requests, again.charged, again.changed.len()),
+        (0, 0, 0)
+    );
+
+    let eager = BudgetApi::builder()
+        .config(fixture.sources(&[]))
+        .quiet(Duration::ZERO)
+        .build()
+        .unwrap();
+    let unchanged = eager.refresh(&[SITE.to_owned()]).await.unwrap();
+    assert!(unchanged.changed.is_empty(), "{unchanged:?}");
+    let unchanged = eager.refresh(&[SITE.to_owned()]).await.unwrap();
+    assert!(unchanged.changed.is_empty(), "{unchanged:?}");
+    fixture.advance("later-1");
+    let found = eager
+        .refresh(&[SITE.to_owned(), SHOP.to_owned()])
+        .await
+        .unwrap();
+    assert_eq!(found.changed, vec![SITE.to_owned()], "{found:?}");
+
+    let router = eager.router();
+    let (status, body) = ask(&router, "POST", "/refresh", "").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["changed"], json!([]), "{body}");
+}
+
+/// Units given to the builder are the ones answered for; settings come from the sources.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_builder_takes_units_settings_and_a_provider() {
+    let fixture = Fixture::new();
+    let only_site = BudgetApi::builder()
+        .config(fixture.sources(&[]))
+        .units(|| vec![Unit::new(SITE)])
+        .build()
+        .unwrap();
+    assert_eq!(only_site.unit_sources(), vec![Unit::new(SITE)]);
+    let mut query = ListQuery::new();
+    query.units = vec![SHOP.to_owned()];
+    let refused = only_site.list(query).await.unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::UnknownUnit);
+    assert!(
+        refused.to_string().starts_with("unknown_unit: no unit"),
+        "{refused}"
+    );
+
+    let invalid = BudgetApi::builder()
+        .config(fixture.sources(&["analysis.confidence=2"]))
+        .build()
+        .unwrap_err();
+    assert_eq!(invalid.code(), ErrorCode::Settings);
+    assert!(
+        invalid.message().contains("analysis.confidence"),
+        "{invalid}"
+    );
+
+    // A setting given as a flag wins over the project file, and every answer states it.
+    let judged = BudgetApi::builder()
+        .config(fixture.sources(&["analysis.min_noise_ratio=4"]))
+        .build()
+        .unwrap();
+    let units = judged.units(None, None).await.unwrap();
+    let analysis = serde_json::to_value(&units.units[0].analysis).unwrap();
+    assert_eq!(
+        analysis["min_noise_ratio"],
+        json!({"value": 4.0, "layer": "flag", "name": "analysis.min_noise_ratio"})
+    );
+
+    // The linked onevcs provider asks only about a repository it can name on its host.
+    let linked = Fixture::with_settings("");
+    std::fs::write(
+        linked.root.path().join("onebudgetspec.yaml"),
+        format!("repositories:\n  - repository: {SITE}\n"),
+    )
+    .unwrap();
+    let onevcs = BudgetApi::builder()
+        .config(linked.sources(&[]))
+        .build()
+        .unwrap();
+    let failed = onevcs.units(None, None).await.unwrap_err();
+    assert_eq!(failed.code(), ErrorCode::History);
+    assert!(failed.message().contains("onevcs"), "{failed}");
+    let failed = onevcs.refresh(&[]).await.unwrap_err();
+    assert_eq!(failed.code(), ErrorCode::History, "{failed}");
+}
