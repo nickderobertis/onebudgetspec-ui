@@ -110,10 +110,12 @@ export async function serveHistory(
   } = {},
 ): Promise<Served> {
   const log: Logged[] = [];
-  const server: Server = createServer((request, response) => {
-    handle(history, log, request, response, options.files).catch((error: unknown) => {
+  const server: Server = createServer(async (request, response) => {
+    try {
+      await handle(history, log, request, response, options.files);
+    } catch (error) {
       send(response, 500, { error: { code: "internal", message: String(error) } });
-    });
+    }
   });
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));
   const address = server.address() as AddressInfo;
@@ -171,7 +173,12 @@ async function handle(
       Array.isArray(asked.units) && asked.units.every((unit) => typeof unit === "string")
         ? (asked.units as string[])
         : [SITE, SHOP];
-    const before = runs(history, units);
+    let before: Record<string, number>;
+    try {
+      before = runs(history, units);
+    } catch (error) {
+      return send(response, 502, { error: { code: "refresh", message: String(error) } });
+    }
     const args = ["history", "refresh"];
     for (const unit of units) args.push("--unit", unit);
     const result = await history.run(args);

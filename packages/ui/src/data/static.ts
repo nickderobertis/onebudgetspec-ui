@@ -1,4 +1,4 @@
-import { isRecord } from "./http";
+import { type Fetch, isRecord } from "./http";
 import { compareBudgets } from "./order";
 import {
   type Analysis,
@@ -33,7 +33,7 @@ import { windowOf } from "./window";
  * same files' documents in memory, by their path inside the export (`index.json`,
  * `shifts.json`, `budgets/<key>.json`, `changes/<key>.json`). */
 export type StaticSourceInput =
-  { baseUrl: string; fetch?: typeof fetch } | { documents: Readonly<Record<string, unknown>> };
+  { baseUrl: string; fetch?: Fetch } | { documents: Readonly<Record<string, unknown>> };
 
 /** Options of {@link createStaticSource}. */
 export interface StaticSourceOptions {
@@ -538,7 +538,8 @@ function rowOver(
             each.unit === origin &&
             each.file === row.file &&
             each.id === row.id &&
-            Date.parse(each.at) === Date.parse(picked.began_at),
+            each.noise_ratio === picked.noise_ratio &&
+            Date.parse(each.at) <= Date.parse(picked.began_at),
         );
         suspects = shift?.commit ? { commits: [shift.commit], total: 1 } : undefined;
       }
@@ -556,6 +557,9 @@ function rowOver(
   let measuredAt = row.measured_at ?? undefined;
   let samples = row.samples ?? undefined;
   let resultLink = row.result_link ?? undefined;
+  // A window ending before the latest result shows the latest point of the exported trend up to
+  // its end: the index holds at most 60 points of each budget, so that is the nearest result it
+  // has without reading every budget's own file.
   if (measuredAt && Date.parse(measuredAt) > Date.parse(window.until)) {
     const before = row.trend.filter((point) => Date.parse(point.at) <= Date.parse(window.until));
     const latest = before[before.length - 1];

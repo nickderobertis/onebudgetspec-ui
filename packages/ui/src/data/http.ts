@@ -20,8 +20,11 @@ export interface HttpSourceOptions {
    * are served, such as `/api` or `https://budgets.example.com/api`. */
   baseUrl: string;
   /** The `fetch` to ask with; the global one when absent. */
-  fetch?: typeof fetch;
+  fetch?: Fetch;
 }
+
+/** What a source asks a server with: `fetch`, or anything answering as it does. */
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 type Parameters = Record<string, string | number | readonly string[] | undefined>;
 

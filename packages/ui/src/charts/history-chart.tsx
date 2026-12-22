@@ -52,13 +52,11 @@ interface Part {
 
 function partsOf(budget: HistoryBudget): Part[] {
   const parts: Part[] = [];
-  budget.stretches.forEach((stretch, index) => {
+  budget.stretches.forEach((_stretch, index) => {
     const points = budget.points.filter((point) => point.stretch === index);
     if (points.length === 0) return;
-    const times = extent(points.map((point) => timeOf(point.measured_at))) ?? [
-      timeOf(stretch.from),
-      timeOf(stretch.to),
-    ];
+    // A stretch with a point has an extent.
+    const times = extent(points.map((point) => timeOf(point.measured_at))) as [number, number];
     const steps = budget.steps
       .map((step, at) => ({ step, index: at }))
       .filter(

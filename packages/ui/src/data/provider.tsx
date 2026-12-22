@@ -197,28 +197,16 @@ function useHeld(): Held {
   return held;
 }
 
-const nothing = () => Promise.reject(new Error("no BudgetDataProvider holds a source"));
+/** What a hook reads to ask: the source, the window's start, the units' versions and the
+ * answers held. */
+type Asking = Pick<Held, "since" | "versions" | "cache"> & { source: BudgetDataSource | undefined };
 
 /** What a hook that asks nothing reads where no provider stands, so a component given its
  * document directly renders alone. */
-const IDLE: Held = {
-  source: { list: nothing, tree: nothing, budget: nothing, shifts: nothing, change: nothing },
-  days: DEFAULT_WINDOW_DAYS,
-  setDays: () => undefined,
-  since: "",
-  versions: {},
-  lastLook: undefined,
-  looking: false,
-  lookError: undefined,
-  refresh: async () => ({ changed: [] }),
-  canRefresh: false,
-  autoRefresh: false,
-  onScreen: new Map(),
-  cache: new Map(),
-};
+const IDLE: Asking = { source: undefined, since: "", versions: {}, cache: new Map() };
 
 /** The provider's holdings; where none stands, the idle ones, as long as nothing is asked. */
-function useHeldFor(asking: boolean): Held {
+function useHeldFor(asking: boolean): Asking {
   const held = useContext(DataContext);
   if (held) return held;
   if (asking) {
@@ -319,7 +307,8 @@ function useAsked<T>(
   const askRef = useRef(ask);
   askRef.current = ask;
   useEffect(() => {
-    if (key === undefined) return;
+    // Without a provider nothing is asked, so a key always comes with a source.
+    if (key === undefined || !held.source) return;
     let current = true;
     let promise = held.cache.get(key) as Promise<T> | undefined;
     if (!promise) {
@@ -416,7 +405,7 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
   const read = useCallback(
     (cursor: string | undefined, forKey: string) => {
       const question = askedRef.current;
-      if (!question) return;
+      if (!question || !source) return;
       const pageKey = `${forKey} c${cursor ?? ""}`;
       let promise = cache.get(pageKey) as Promise<HistoryList> | undefined;
       if (!promise) {

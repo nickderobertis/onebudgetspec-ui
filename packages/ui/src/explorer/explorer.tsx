@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { HistoryChart } from "../charts/history-chart";
 import { RangeStrip } from "../charts/range-strip";
 import { ShiftTimeline } from "../charts/shift-timeline";
@@ -114,7 +114,7 @@ export function BudgetExplorer(props: BudgetExplorerProps): ReactNode {
   );
 }
 
-function useHashRoute(): [Route, (route: Route) => void] {
+function useHashRoute(): Route {
   const [hash, setHash] = useState(() =>
     typeof window === "undefined" ? "" : window.location.hash,
   );
@@ -124,11 +124,7 @@ function useHashRoute(): [Route, (route: Route) => void] {
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
-  const route = useMemo(() => routeOf(hash), [hash]);
-  const go = useCallback((next: Route) => {
-    window.location.hash = hrefOf(next);
-  }, []);
-  return [route, go];
+  return useMemo(() => routeOf(hash), [hash]);
 }
 
 interface Filters {
@@ -145,7 +141,7 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
     className,
     classNames,
   } = props;
-  const [route] = useHashRoute();
+  const route = useHashRoute();
   const [filters, setFilters] = useState<Filters>({ search: "", label: [], sort: "change" });
   const [menu, setMenu] = useState(false);
   const { days, setDays } = useBudgetWindow();

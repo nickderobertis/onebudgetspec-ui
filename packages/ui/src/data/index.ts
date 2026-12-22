@@ -1,4 +1,4 @@
-export { createHttpSource, type HttpSourceOptions } from "./http";
+export { createHttpSource, type Fetch, type HttpSourceOptions } from "./http";
 export { compareBudgets, DEFAULT_SORT, sortBudgets } from "./order";
 export {
   BudgetDataProvider,
