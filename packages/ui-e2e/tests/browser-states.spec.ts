@@ -380,3 +380,85 @@ test("a group groupBy made of two repositories shows each distinct set of settin
   await page.locator(".obs-unit-facts").waitFor();
   await expect(page.locator(".obs-unit-facts")).not.toContainText("sets of settings");
 });
+
+test("over the export an older change lists its suspected commits, and an earlier result its position and own link, as the live source gives them", async ({
+  browser,
+}) => {
+  /** The explorer over the export, its last day up to `now`, and the live source's list of
+   * that day; each row of the explorer is found by a search for its id. */
+  const atDay = async (now: string) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.clock.install({ time: new Date(now) });
+    await page.goto(`${consumer.url}/gallery.html?view=explorer&source=static`);
+    await page.getByRole("combobox", { name: "Window" }).selectOption("1");
+    const since = new Date(Date.parse(now) - 24 * 3_600_000).toISOString();
+    const live = (await (
+      await fetch(`${consumer.url}/api/list?limit=200&since=${since}&until=${now}`)
+    ).json()) as { rows: BudgetRow[] };
+    const row = async (id: string) => {
+      await page.getByRole("searchbox", { name: "Search budgets" }).fill(id);
+      await page.getByRole("searchbox", { name: "Search budgets" }).press("Enter");
+      const shown = page.locator(
+        `li.obs-row[data-id='${id}'][data-unit='${SITE}'] .obs-row-desktop`,
+      );
+      await expect(shown).toHaveCount(1);
+      const answered = live.rows.find((each) => each.unit === SITE && each.id === id);
+      if (!answered) throw new Error(`the live source answers no ${id} up to ${now}`);
+      return { shown, answered };
+    };
+    return { row, close: () => context.close() };
+  };
+
+  // A day around tbt-ms's fix, not the change its budget shows over the whole history: its
+  // suspected commit, linked to the commit.
+  const fixDay = await atDay("2026-01-06T06:00:00Z");
+  const fix = await fixDay.row("tbt-ms");
+  expect(fix.answered.regression?.state).toBe("fixed");
+  const commit = fix.answered.suspects?.commits.at(-1);
+  expect(commit?.summary).toBe("commit 120");
+  const suspect = fix.shown.locator(".obs-row-suspect");
+  await expect(suspect.locator(".obs-suspects-unavailable")).toHaveCount(0);
+  await expect(
+    suspect.getByRole("link", { name: `Commit ${commit?.sha.slice(0, 7)}: commit 120` }),
+  ).toHaveAttribute("href", commit?.url ?? "");
+  await fixDay.close();
+
+  // A day ending before the site's latest results: each row shows an earlier result, placed
+  // against its baseline as the live source places it, with its result's own link (lcp-ms),
+  // one byte-identical to its budget's (dashboard-ms), or no link at all (ttfb-ms).
+  const earlier = await atDay("2026-01-09T04:30:30Z");
+  for (const [id, own] of [
+    ["lcp-ms", "trace"],
+    ["dashboard-ms", "dashboard"],
+    ["ttfb-ms", undefined],
+  ] as const) {
+    const { shown, answered } = await earlier.row(id);
+    expect(answered.measured_at?.startsWith("2026-01-09T04:")).toBe(true);
+    await expect(shown.locator(".obs-current-value .obs-time")).toHaveText(
+      `${answered.measured_at?.slice(0, 10)} ${answered.measured_at?.slice(11, 16)} UTC`,
+    );
+    await expect(shown.locator(".obs-row-strip [data-position]")).toHaveAttribute(
+      "data-position",
+      String(answered.position),
+    );
+    expect(answered.result_link?.label).toBe(own);
+    if (answered.result_link) {
+      await expect(shown.locator(".obs-own-link")).toHaveText(answered.result_link.label);
+      await expect(shown.locator(".obs-own-link")).toHaveAttribute(
+        "href",
+        answered.result_link.url,
+      );
+    } else {
+      await expect(shown.locator(".obs-own-link")).toHaveCount(0);
+    }
+  }
+  await earlier.close();
+  // dashboard-ms's own link is its result's, though byte-identical to its budget's.
+  const dashboard = (await (
+    await fetch(
+      `${consumer.url}/api/list?limit=200&since=2026-01-08T04:30:30Z&until=2026-01-09T04:30:30Z&search=dashboard-ms`,
+    )
+  ).json()) as { rows: BudgetRow[] };
+  expect(dashboard.rows[0]?.result_link).toEqual(dashboard.rows[0]?.link);
+});
