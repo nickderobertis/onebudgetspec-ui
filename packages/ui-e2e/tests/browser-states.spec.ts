@@ -3,9 +3,9 @@
 // commits, what a compact file left out, unmeasured budgets, a result later base results did not
 // confirm, a regression found under saved steps, and a group judged by several settings.
 //
-// onebudgetspec 0.3.3 never writes `unconfirmed` or `saved_steps` ("filled in by a later part"),
-// and the fixture holds no unit read from 20 commits alone nor a compact file that left anything
-// out; those journeys add the one field to a real exported document as the page reads it.
+// The fixture holds no result marked `unconfirmed` or `saved_steps`, no unit read from 20 commits
+// alone, nor a compact file that left anything out; those journeys add the one field to a real
+// exported document as the page reads it.
 import { expect, test } from "@playwright/test";
 import type {
   BudgetRow,

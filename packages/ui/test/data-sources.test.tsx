@@ -76,13 +76,12 @@ const ENDS = [
   "2026-01-05T00:00:00Z",
   EARLY,
 ];
-const days = (until: string) =>
-  [1, 7, 60].map((count) => ({
-    name: `${count} days to ${until}`,
-    since: before(until, count),
-    until,
-  }));
-/** Every window the command line is asked over. */
+const windowOf = (until: string, count: number) => ({
+  name: `${count} days to ${until}`,
+  since: before(until, count),
+  until,
+});
+const days = (until: string) => [1, 7, 60].map((count) => windowOf(until, count));
 const ALL_WINDOWS = ENDS.flatMap(days);
 /** The windows the rendering checks below use: 1, 7 and 60 days ending now and before. */
 const WINDOWS = [...days(UNTIL), ...days(PAST)];
@@ -211,11 +210,12 @@ describe("the static source answers every document as the released command line 
     });
   }
 
-  for (const window of [days(UNTIL)[2], days(PAST)[0], days(PAST)[2], days(EARLY)[0]] as {
-    name: string;
-    since: string;
-    until: string;
-  }[]) {
+  for (const window of [
+    windowOf(UNTIL, 60),
+    windowOf(PAST, 1),
+    windowOf(PAST, 60),
+    windowOf(EARLY, 1),
+  ]) {
     test(`history budget of every budget, no longer declared ones too, over ${window.name}`, async () => {
       const source = createStaticSource({ documents });
       const index = documents["index.json"] as HistoryIndex;
@@ -275,7 +275,7 @@ describe("the static source answers every document as the released command line 
     for (const q of [
       {},
       { search: "E", sort: "name" as const, limit: 3, cursor: "3" },
-      { state: ["worse", "better"] as BudgetRow["state"][] },
+      { state: ["worse", "better"] satisfies BudgetRow["state"][] },
       { sort: "name" as const },
     ]) {
       const args = [
@@ -466,7 +466,6 @@ describe("every document renders through both sources with the same rows in the 
       ]);
       expect(cli.rows.map((row) => `${row.unit} ${row.id}`)).toEqual(shown);
     });
-    // Each source draws each order in some window.
     for (const sort of ["change", "name"])
       expect(
         new Set(cases.filter(({ query }) => query.sort === sort).map(({ drawn }) => drawn.name))
@@ -486,7 +485,7 @@ describe("every document renders through both sources with the same rows in the 
         await settle(container, () => container.querySelectorAll("li.obs-tree-node").length > 0);
         levels.push(ids(container, "li.obs-tree-node", "data-path"));
       }
-      expect(levels[1]).toEqual(levels[0] as (string | null)[]);
+      expect(levels[1]).toEqual(levels[0]);
     }
   });
 
@@ -502,7 +501,7 @@ describe("every document renders through both sources with the same rows in the 
       orders.push(ids(container, "li.obs-change-row", "data-id"));
     }
     expect(orders[0]?.length).toBe(81);
-    expect(orders[1]).toEqual(orders[0] as (string | null)[]);
+    expect(orders[1]).toEqual(orders[0]);
   });
 
   test("the shifts of each window", async () => {
@@ -517,7 +516,7 @@ describe("every document renders through both sources with the same rows in the 
           ),
         );
       }
-      expect(orders[1]).toEqual(orders[0] as (string | null)[]);
+      expect(orders[1]).toEqual(orders[0]);
     }
   });
 

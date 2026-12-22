@@ -98,7 +98,6 @@ test("every page of the explorer over an export grouped by page", async () => {
   expect(text(container)).toContain("docs page");
   expect(text(container)).toContain("When budgets shifted");
   await until(() => text(container).includes("Not measured"), "listed the unmeasured");
-  // The menu opens and closes; the order and the window change.
   const menu = container.querySelector<HTMLButtonElement>(".obs-menu-button");
   await act(async () => menu?.click());
   expect(menu?.getAttribute("aria-expanded")).toBe("true");
@@ -118,7 +117,6 @@ test("every page of the explorer over an export grouped by page", async () => {
     }
   });
   expect(windowPicker?.value).toBe("60");
-  // A search and a label.
   const search = container.querySelector<HTMLInputElement>("input[type=search]");
   await act(async () => {
     if (!search) return;
@@ -168,7 +166,6 @@ test("every page of the explorer over an export grouped by page", async () => {
   await go(hrefOf({ page: "unit", unit: "site-wide" }));
   await until(() => text(container).includes("2 sets of settings"), "named both sets of settings");
 
-  // One budget: its story, its regressions, its steps and measurements.
   await go(
     hrefOf({
       page: "budget",
@@ -217,7 +214,6 @@ test("every page of the explorer over an export grouped by page", async () => {
     "refused a budget no export holds",
   );
 
-  // A change the export holds, and one it does not.
   await go(hrefOf({ page: "change", unit: SITE, ref: PULL.ref, head: PULL.head }));
   await until(
     () => container.querySelectorAll("li.obs-change-row").length > 0,
@@ -232,6 +228,8 @@ test("every page of the explorer over an export grouped by page", async () => {
 
 test("the explorer at phone width folds its budget's sections", async () => {
   const media = window.matchMedia;
+  // The stub overrides only what the page reads and listens to; the rest of the MediaQueryList
+  // is the real one's, so the cast claims no member the stub lacks.
   window.matchMedia = ((query: string) => ({
     ...media.call(window, query),
     matches: false,
@@ -250,8 +248,8 @@ test("the explorer at phone width folds its budget's sections", async () => {
       "showed the folds",
     );
     expect(
-      [...container.querySelectorAll("details.obs-fold")].every(
-        (fold) => !(fold as HTMLDetailsElement).open,
+      [...container.querySelectorAll<HTMLDetailsElement>("details.obs-fold")].every(
+        (fold) => !fold.open,
       ),
     ).toBe(true);
   } finally {
@@ -291,17 +289,15 @@ test("over a live server, the provider looks when a page opens, when a person re
     () => container.querySelector("#look")?.textContent !== "never",
     "showed the time of the look",
   );
-  // Back too soon: nothing.
+  // The page looks again on return only once more than ten minutes have passed.
   history.later(1);
   setSystemTime(new Date("2026-01-09T09:05:00Z"));
   await act(async () => window.dispatchEvent(new Event("focus")));
   expect(refreshes()).toBe(1);
-  // Back after more than ten minutes: a look, and the later result.
   setSystemTime(new Date("2026-01-09T09:20:00Z"));
   await act(async () => window.dispatchEvent(new Event("focus")));
   await until(() => at() === "2026-01-09T06:10:05Z", "showed the later result");
   expect(refreshes()).toBe(2);
-  // Asked: another later result.
   history.later(2);
   await act(async () => container.querySelector("button")?.click());
   await until(() => at() === "2026-01-09T07:10:05Z", "showed the result asked for");

@@ -98,7 +98,6 @@ test.describe("a consumer with its own tokens and no stylesheet, grouped by page
       "data-path",
       "guide",
     );
-    // One budget's history is drawn.
     await expect(page.locator(".obs-history-chart [data-part=point]").first()).toBeAttached();
   });
 
@@ -164,7 +163,6 @@ test.describe("a consumer with its own tokens and no stylesheet, grouped by page
     await expect(section.locator('li[data-id="ttfb-ms"]')).toContainText(
       /−36\.8 ms \(−25%\)Better · 8\.1σ/,
     );
-    // Another change is not one the export holds.
     await expect(page.getByRole("region", { name: "Another change" })).toContainText(
       "This change is not in this export",
     );

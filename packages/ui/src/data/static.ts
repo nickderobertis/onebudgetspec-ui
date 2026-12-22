@@ -669,11 +669,9 @@ function shownOf(
   const picked =
     inWindow.length <= TREND_POINTS
       ? inWindow
-      : Array.from(
-          { length: TREND_POINTS },
-          (_, at) =>
-            inWindow[Math.floor((at * (inWindow.length - 1)) / (TREND_POINTS - 1))] as BudgetPoint,
-        );
+      : Array.from({ length: TREND_POINTS }, (_, at) =>
+          Math.floor((at * (inWindow.length - 1)) / (TREND_POINTS - 1)),
+        ).flatMap((index) => inWindow[index] ?? []);
   const trend = picked.map((each) => ({
     at: each.measured_at,
     value: each.value,
