@@ -115,20 +115,28 @@ function cloneToMain(): Clone {
   writeFileSync(ghLog, "");
   const cargo = Bun.which("cargo");
   if (!cargo) throw new Error("cargo is not on PATH; run just bootstrap");
-  // Observes, then runs the real cargo: release-plz starts cargo through $CARGO.
+  // Observes, then runs the real cargo: release-plz starts cargo through $CARGO. Paths reach
+  // both scripts through the environment, never their shell source.
   writeFileSync(
     join(bin, "cargo-recorder"),
-    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> '${cargoLog}'\nexec '${cargo}' "$@"\n`,
+    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "$RELEASE_E2E_CARGO_LOG"\nexec "$RELEASE_E2E_CARGO" "$@"\n`,
     { mode: 0o755 },
   );
   // The forge's command line: no open pull request to update, and each call recorded.
-  writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> '${ghLog}'\n`, {
-    mode: 0o755,
-  });
+  writeFileSync(
+    join(bin, "gh"),
+    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "$RELEASE_E2E_GH_LOG"\n`,
+    {
+      mode: 0o755,
+    },
+  );
   const base = uncredentialed(dir);
   const env = {
     ...base,
     PATH: `${bin}:${base.PATH}`,
+    RELEASE_E2E_CARGO: cargo,
+    RELEASE_E2E_CARGO_LOG: cargoLog,
+    RELEASE_E2E_GH_LOG: ghLog,
     GIT_AUTHOR_NAME: "release-e2e",
     GIT_AUTHOR_EMAIL: "release-e2e@example.invalid",
     GIT_COMMITTER_NAME: "release-e2e",
@@ -225,6 +233,8 @@ test.skipIf(!LINUX)(
         body: undefined,
       },
     ]);
+    // The recorder saw release-plz's cargo, and no publish among it.
+    expect(released.cargo).toContainEqual(expect.stringMatching(/^metadata /));
     expect(released.cargo.filter((line) => line.startsWith("publish"))).toEqual([]);
     expect(git(clone, ["tag", "--list"], clone.bare)).toBe(git(clone, ["tag", "--list"]));
   },
