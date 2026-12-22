@@ -75,13 +75,21 @@ test.describe("a consumer with its own tokens and no stylesheet, grouped by page
     const commits = page.getByRole("list", { name: "Measurements" });
     await expect(commits.locator("li").first()).toBeVisible();
     const items = commits.locator("li.consumer-commit");
-    expect(await items.count()).toBeGreaterThan(20);
-    for (const item of await items.all()) {
-      const sha = (await item.getAttribute("data-sha")) ?? "";
-      await expect(item.locator("a[data-consumer-link].obs-commit-sha")).toHaveText(
-        sha.slice(0, 7),
-      );
-      await expect(item.locator(".consumer-commit-extra")).toHaveText(`Build ${sha.slice(0, 7)}`);
+    // Every row read in one pass: one round trip each would take most of the test's time.
+    const drawn = await items.evaluateAll((elements) =>
+      elements.map((item) => ({
+        sha: item.getAttribute("data-sha") ?? "",
+        link: item.querySelector("a[data-consumer-link].obs-commit-sha")?.textContent ?? null,
+        extra: item.querySelector(".consumer-commit-extra")?.textContent ?? null,
+      })),
+    );
+    expect(drawn.length).toBeGreaterThan(20);
+    for (const { sha, link, extra } of drawn) {
+      expect(sha).toMatch(/^[0-9a-f]{40}$/);
+      expect({ link, extra }).toEqual({
+        link: sha.slice(0, 7),
+        extra: `Build ${sha.slice(0, 7)}`,
+      });
     }
     // The tree is the docs page's own folders.
     const tree = page.getByRole("navigation", { name: "Folders of the docs page" });
