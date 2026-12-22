@@ -257,6 +257,8 @@ export function HistoryChart({
                   numTicks={4}
                   axisClassName="obs-axis obs-axis-y"
                   tickFormat={(value) => formatValue(Number(value))}
+                  // visx types a tick label's props as text props alone; a data attribute is
+                  // drawn on the <text> as any other attribute is.
                   tickLabelProps={(value) =>
                     ({
                       className: "obs-chart-label obs-tick-y",

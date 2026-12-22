@@ -70,6 +70,7 @@ export function createHttpSource(options: HttpSourceOptions): BudgetDataSource {
         { status: response.status },
       );
     }
+    // `check` held it to the route's document shape.
     return body as T;
   }
 

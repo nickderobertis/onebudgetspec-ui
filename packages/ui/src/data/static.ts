@@ -107,6 +107,7 @@ export function createStaticSource(
     if (!isRecord(shifts) || !Array.isArray(shifts.shifts)) {
       throw new BudgetSourceError("shifts.json is not a history-shifts document");
     }
+    // Its shape is checked above; the SDK's types name the rest of what onebudgetspec wrote.
     return shifts as unknown as HistoryShifts;
   };
 
@@ -203,6 +204,7 @@ export function createStaticSource(
           if (!options.groupBy) continue;
           const story = await read(`budgets/${entry.key}.json`).catch(() => undefined);
           if (isRecord(story) && isRecord(story.row)) {
+            // A history-budget's row, as onebudgetspec wrote it beside the index.
             const row = story.row as unknown as BudgetRow;
             if (regroup(row, options.groupBy).row.unit === q.unit) {
               removed = entry;
@@ -222,6 +224,7 @@ export function createStaticSource(
       if (!isRecord(document) || !isRecord(document.row) || !Array.isArray(document.points)) {
         throw new BudgetSourceError(`budgets/${key}.json is not a history-budget document`);
       }
+      // Its shape is checked above; the SDK's types name the rest of what onebudgetspec wrote.
       const story = document as unknown as HistoryBudget;
       const inside = (at: string) => within(at, window);
       const shifts = held ? await shiftsFile().catch(() => undefined) : undefined;
@@ -276,6 +279,7 @@ export function createStaticSource(
           `changes/${exported.key}.json is not a history-change document`,
         );
       }
+      // Its shape is checked above; the SDK's types name the rest of what onebudgetspec wrote.
       const change = document as unknown as HistoryChange;
       const rows = change.rows
         .map((row) => regroup(row, options.groupBy).row)
@@ -378,6 +382,7 @@ function arrange(index: HistoryIndex, groupBy: GroupBy | undefined): Loaded {
 }
 
 function sameAnalysis(left: Analysis, right: Analysis): boolean {
+  // Object.keys types its keys as strings; an Analysis has exactly its five settings.
   return (Object.keys(left) as (keyof Analysis)[]).every(
     (key) =>
       left[key].value === right[key].value &&

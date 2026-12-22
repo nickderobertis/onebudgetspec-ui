@@ -8,6 +8,8 @@ export type TextProps = Exclude<TickLabelProps<unknown>, (...args: never[]) => u
  * drawn chart can place any other time on the same axis. */
 export function timeTick(value: unknown, className: string): TextProps {
   const time = value instanceof Date ? value.getTime() : Number(value);
+  // visx types a tick label's props as text props alone; a data attribute is drawn on the
+  // <text> as any other attribute is.
   return { className, textAnchor: "middle", "data-time": time } as TextProps;
 }
 

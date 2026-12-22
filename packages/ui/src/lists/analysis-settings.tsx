@@ -38,7 +38,7 @@ export function viewerSet(setting: AnalysisSetting): boolean {
  * on the page only where the viewer's own flag, variable or user file set a value.
  */
 export function AnalysisSettings({ analysis, of, className }: AnalysisSettingsProps): ReactNode {
-  const sets = Array.isArray(analysis) ? (analysis as readonly Analysis[]) : [analysis as Analysis];
+  const sets: readonly Analysis[] = isMany(analysis) ? analysis : [analysis];
   const own = sets.some((set) => KEYS.some(({ key }) => viewerSet(set[key])));
   return (
     <span className={cx("obs-analysis", className)}>
@@ -76,4 +76,8 @@ export function AnalysisSettings({ analysis, of, className }: AnalysisSettingsPr
       ) : null}
     </span>
   );
+}
+
+function isMany(analysis: Analysis | readonly Analysis[]): analysis is readonly Analysis[] {
+  return Array.isArray(analysis);
 }

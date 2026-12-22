@@ -596,6 +596,7 @@ function UnitPage({
 /** Each distinct set of settings a unit is judged by: one for a repository, possibly several
  * for a unit a static source's `groupBy` made. */
 function useAnalyses(unit: string, fallback: Analysis | undefined): Analysis[] {
+  // A static source answers a unit's settings too; any other source is read as it is.
   const source = useBudgetSource() as BudgetDataSource & {
     analyses?: (unit: string) => Promise<Analysis[]>;
   };
@@ -883,6 +884,7 @@ function RegressionItem({
         <span className="obs-regression-commits">
           {" "}
           Ended:{" "}
+          {/* closed_by holds at least one commit here: the condition above checked its length. */}
           <CommitRef
             commit={
               regression.closed_by.commits[regression.closed_by.commits.length - 1] as NonNullable<

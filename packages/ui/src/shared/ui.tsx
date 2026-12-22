@@ -43,6 +43,7 @@ export function BudgetUiSettingsProvider({
 }
 
 function defined<T extends object>(value: T): Partial<T> {
+  // Object.fromEntries loses the keys' types; the entries are `value`'s own, filtered.
   return Object.fromEntries(
     Object.entries(value).filter(([, item]) => item !== undefined),
   ) as Partial<T>;

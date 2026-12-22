@@ -310,6 +310,7 @@ function useAsked<T>(
     // Without a provider nothing is asked, so a key always comes with a source.
     if (key === undefined || !held.source) return;
     let current = true;
+    // A key names its kind, so what the cache holds under it is this hook's answer.
     let promise = held.cache.get(key) as Promise<T> | undefined;
     if (!promise) {
       promise = askRef.current(held.source);
@@ -337,6 +338,9 @@ function useAsked<T>(
     loading: key !== undefined && !fresh,
   };
 }
+
+// In each hook below, `asked` is defined whenever a query is, and only then does useAsked
+// call its `ask`, so each cast names what is always there.
 
 /** One page of a list, over the provider's window. `undefined` asks nothing. */
 export function useBudgetList(query: ListQuery | undefined): Loaded<HistoryList> {
@@ -407,6 +411,7 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
       const question = askedRef.current;
       if (!question || !source) return;
       const pageKey = `${forKey} c${cursor ?? ""}`;
+      // A pages key holds a list's page alone.
       let promise = cache.get(pageKey) as Promise<HistoryList> | undefined;
       if (!promise) {
         promise = source.list(cursor === undefined ? question : { ...question, cursor });
@@ -469,6 +474,8 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
 export function isNotInExport(error: unknown): boolean {
   return (
     error instanceof Error &&
+    // A source from another copy of this package is not an instance of this one's class; its
+    // name and code say what it is.
     (error.name === "NotInExportError" || (error as { code?: string }).code === "not_in_export")
   );
 }
