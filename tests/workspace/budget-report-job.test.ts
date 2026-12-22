@@ -13,9 +13,18 @@ import { dirname, join } from "node:path";
 import { readWorkflow, root } from "./workflow-contract";
 
 const ACTION = "nickderobertis/onebudgetspec-github-action@";
-// The report's own telemetry reader, which the action runs after the checks.
+// The selection below mirrors this release's README ("What runs"): its default `budget-files`
+// glob, the directories it never reads, its own telemetry reader (run after the checks), and
+// the inputs that leave a budget unenforced. The first test fails when ci.yml moves to another
+// release or passes an input this selection does not read, until both are re-read together.
+const MIRRORED = `${ACTION}v0.3.0`;
+const READ_INPUTS = [
+  "token",
+  "enforcement-exclude-labels",
+  "saved-results-artifacts",
+  "omit-labels",
+];
 const OWN_TELEMETRY = ["onebudgetspec-github-action", "telemetry"];
-// Directories the action never reads production budgets from.
 const NOT_PRODUCTION = new Set(["fixture", "fixtures", "__fixtures__", "testdata", "conformance"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -42,7 +51,7 @@ function budgetsJob() {
   const steps = readWorkflow("ci.yml").jobs.budgets?.steps ?? [];
   const at = steps.findIndex((step) => step.uses?.startsWith(ACTION));
   if (at < 0) throw new Error(`ci.yml: the budgets job has no ${ACTION} step; restore it`);
-  return { before: steps.slice(0, at), inputs: steps[at]?.with ?? {} };
+  return { before: steps.slice(0, at), uses: steps[at]?.uses, inputs: steps[at]?.with ?? {} };
 }
 
 /** Each enforced budget the report would run here: `[budgets file, id]`. */
@@ -71,6 +80,14 @@ function enforced(inputs: Record<string, string>): [string, string][] {
       });
     });
 }
+
+test("the budgets job runs the report release and inputs this selection mirrors", () => {
+  const { uses, inputs } = budgetsJob();
+  expect({ uses, inputs: Object.keys(inputs).sort() }).toEqual({
+    uses: MIRRORED,
+    inputs: [...READ_INPUTS].sort(),
+  });
+});
 
 const work = mkdtempSync(join(tmpdir(), "budget-report-job-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
