@@ -415,45 +415,63 @@ const ids = (container: HTMLElement, selector: string, attribute: string) =>
 
 describe("every document renders through both sources with the same rows in the same order", () => {
   test("lists, in each window and order", async () => {
-    for (const window of WINDOWS) {
-      for (const sort of ["change", "name"] as const) {
-        const orders: (string | null)[][] = [];
-        for (const { source } of sources()) {
-          const container = render(
-            <BudgetDataProvider source={source} autoRefresh={false}>
-              <BudgetList
-                query={{ since: window.since, until: window.until, sort, limit: 200 }}
-                maxRendered={500}
-              />
-            </BudgetDataProvider>,
-          );
-          await settle(container, () => container.querySelectorAll("li.obs-row").length > 0);
-          orders.push(
-            ids(container, "li.obs-row", "data-id").map(
-              (id, at) => `${ids(container, "li.obs-row", "data-unit")[at]} ${id}`,
-            ),
-          );
-          // Unmounted once read: the preload's hook, which would unmount them all at the end,
-          // runs under the runner's own five-second limit.
-          cleanup();
-        }
-        expect(orders[0]?.length).toBe(84);
-        expect(orders[1]).toEqual(orders[0] as (string | null)[]);
-        const cli = history.json<HistoryList>([
-          "history",
-          "list",
-          "--since",
-          window.since,
-          "--until",
-          window.until,
-          "--sort",
-          sort,
-          "--limit",
-          "1000",
-        ]);
-        expect(orders[0]).toEqual(cli.rows.map((row) => `${row.unit} ${row.id}`));
-      }
-    }
+    // Drawing a list costs far more than asking for one, so each window and order is drawn
+    // once, through each source in turn, and the other source's answer is held to the rows
+    // drawn; every case is mounted at once, so their questions are asked together.
+    const [http, stat] = sources();
+    const cases = WINDOWS.flatMap((window, which) =>
+      (["change", "name"] as const).map((sort, how) => {
+        const [drawn, other] = (which + how) % 2 === 0 ? [http, stat] : [stat, http];
+        return {
+          query: { since: window.since, until: window.until, sort, limit: 200 },
+          drawn,
+          other,
+        };
+      }),
+    );
+    const asked = Promise.all(cases.map(({ query, other }) => other.source.list(query)));
+    const container = render(
+      cases.map(({ query, drawn }, at) => (
+        <div key={`${query.since} ${query.until} ${query.sort}`} data-case={at}>
+          <BudgetDataProvider source={drawn.source} autoRefresh={false}>
+            <BudgetList query={query} maxRendered={500} />
+          </BudgetDataProvider>
+        </div>
+      )),
+    );
+    const drawnRows = (at: number) => {
+      const rows = [...container.querySelectorAll(`[data-case="${at}"] li.obs-row`)];
+      return rows.map((row) => `${row.getAttribute("data-unit")} ${row.getAttribute("data-id")}`);
+    };
+    await settle(container, () => cases.every((_, at) => drawnRows(at).length > 0));
+    const drawn = cases.map((_, at) => drawnRows(at));
+    // Unmounted here: the preload's hook that would do it runs under a five-second limit.
+    cleanup();
+    const answers = await asked;
+    cases.forEach(({ query }, at) => {
+      const shown = drawn[at] ?? [];
+      expect(shown.length).toBe(84);
+      expect(answers[at]?.rows.map((row) => `${row.unit} ${row.id}`)).toEqual(shown);
+      const cli = history.json<HistoryList>([
+        "history",
+        "list",
+        "--since",
+        query.since,
+        "--until",
+        query.until,
+        "--sort",
+        query.sort,
+        "--limit",
+        "1000",
+      ]);
+      expect(cli.rows.map((row) => `${row.unit} ${row.id}`)).toEqual(shown);
+    });
+    // Each source draws each order in some window.
+    for (const sort of ["change", "name"])
+      expect(
+        new Set(cases.filter(({ query }) => query.sort === sort).map(({ drawn }) => drawn.name))
+          .size,
+      ).toBe(2);
   });
 
   test("each unit's tree", async () => {
@@ -511,24 +529,49 @@ describe("every document renders through both sources with the same rows in the 
     const budgets = [...index.rows, ...index.removed];
     expect(budgets.length).toBeGreaterThan(80);
     const [http, stat] = sources();
-    for (const budget of budgets) {
-      const query = {
-        unit: budget.unit,
-        file: budget.file,
-        id: budget.id,
-        since: sinceOf(60),
-        until: UNTIL,
-      };
-      const shown: (string | null)[][] = [];
-      for (const source of [http.source, stat.source]) {
-        const story = await source.budget(query);
-        const container = render(<CommitList budget={story} />);
-        shown.push(
-          [...container.querySelectorAll("li.obs-commit-item")].map((item) => item.textContent),
+    const stories = await Promise.all(
+      budgets.map((budget) => {
+        const query = {
+          unit: budget.unit,
+          file: budget.file,
+          id: budget.id,
+          since: sinceOf(60),
+          until: UNTIL,
+        };
+        return Promise.all([http.source.budget(query), stat.source.budget(query)]).then(
+          ([fromHttp, fromStatic]) => ({ budget, fromHttp, fromStatic }),
         );
-        cleanup();
-      }
-      expect(shown[1]).toEqual(shown[0] as (string | null)[]);
+      }),
+    );
+    // Every budget's measurements through both sources in one mount: hundreds of small mounts
+    // cost more than drawing them.
+    const container = render(
+      stories.map(({ budget, fromHttp, fromStatic }, at) => (
+        <div key={`${budget.unit} ${budget.file} ${budget.id}`}>
+          <div data-budget={at} data-from={0}>
+            <CommitList budget={fromHttp} />
+          </div>
+          <div data-budget={at} data-from={1}>
+            <CommitList budget={fromStatic} />
+          </div>
+        </div>
+      )),
+    );
+    // Read in one pass: a selector per budget over this many lists costs more than drawing them.
+    const shown = new Map<string, (string | null)[]>();
+    for (const list of container.querySelectorAll("[data-budget]")) {
+      const key = `${list.getAttribute("data-budget")} ${list.getAttribute("data-from")}`;
+      shown.set(
+        key,
+        [...list.querySelectorAll("li.obs-commit-item")].map((item) => item.textContent),
+      );
     }
+    // Unmounted here: the preload's hook that would do it runs under a five-second limit.
+    cleanup();
+    expect(shown.size).toBe(budgets.length * 2);
+    expect([...shown.values()].some((items) => items.length > 0)).toBe(true);
+    budgets.forEach((_, at) => {
+      expect(shown.get(`${at} 1`)).toEqual(shown.get(`${at} 0`) as (string | null)[]);
+    });
   });
 });
