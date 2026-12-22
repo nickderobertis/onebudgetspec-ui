@@ -21,8 +21,9 @@
 // Options: --tag vX.Y.Z (required); --root DIR, the checkout to release (default: this one);
 // --out DIR, where artifacts are staged (default: <root>/target/release-stage).
 //
-// v0.0.0 is the placeholder release-plz tags before anything has been released: every phase
-// of it prints one line and exits 0 without building or publishing anything.
+// v0.0.0 is the manifests' version before anything has been released, which release-plz never
+// tags (release-plz.toml): should a v0.0.0 Release be cut anyway, every phase of it prints one
+// line and exits 0 without building or publishing anything.
 //
 // ONEBUDGETSPEC_UI_REGISTRY_NPM, ONEBUDGETSPEC_UI_REGISTRY_PYPI and
 // ONEBUDGETSPEC_UI_REGISTRY_CRATES replace the origin each registry's release document is read

@@ -1,5 +1,6 @@
-// v0.0.0 is the tag release-plz cuts for the manifests' starting version before anything has
-// been released: every phase of every release job runs and publishes nothing.
+// v0.0.0 is the manifests' starting version, which release-plz never tags (release-plz.toml):
+// should a v0.0.0 Release be cut anyway, every phase of every release job runs and publishes
+// nothing.
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

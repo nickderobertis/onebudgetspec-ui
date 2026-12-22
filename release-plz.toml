@@ -1,0 +1,22 @@
+# release-plz's part of the release (.github/workflows/release-plz.yml): once the lockstep
+# release pull request has merged, `release-plz release` tags `v<version>` and cuts the GitHub
+# Release of that name, which fires release.yml. release.yml publishes every package, so
+# release-plz publishes nothing itself. scripts/release-select.mjs and
+# scripts/release-propose.sh choose the version and open the pull request, so release-plz
+# opens none. tests/release/release-plz.test.ts drives this file with the pinned release-plz.
+[workspace]
+# Versions come from the `v<version>` tags, never a registry, and `cargo publish` is skipped.
+git_only = true
+publish = false
+# Tag only the commit of a merged `release-plz-` pull request, not every push to main.
+release_always = false
+git_tag_name = "v{{ version }}"
+git_release_name = "v{{ version }}"
+# One package owns the lockstep tag; the test-only crates release nothing.
+release = false
+
+[[package]]
+name = "onebudgetspec-ui"
+release = true
+# The section scripts/release-select.mjs wrote is the GitHub Release's body.
+changelog_path = "CHANGELOG.md"
