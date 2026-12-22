@@ -27,7 +27,7 @@ import { ChangeBudgets } from "../src/lists/change";
 import { CommitList } from "../src/lists/commit-list";
 import { documentsOf, FixtureHistory, PULL, SHOP, SITE, UNTIL } from "./fixtures/history";
 import { type Served, serveHistory } from "./fixtures/server";
-import { render } from "./render";
+import { cleanup, render } from "./render";
 
 setDefaultTimeout(60_000);
 
@@ -433,6 +433,9 @@ describe("every document renders through both sources with the same rows in the 
               (id, at) => `${ids(container, "li.obs-row", "data-unit")[at]} ${id}`,
             ),
           );
+          // Unmounted once read: the preload's hook, which would unmount them all at the end,
+          // runs under the runner's own five-second limit.
+          cleanup();
         }
         expect(orders[0]?.length).toBe(84);
         expect(orders[1]).toEqual(orders[0] as (string | null)[]);
@@ -523,6 +526,7 @@ describe("every document renders through both sources with the same rows in the 
         shown.push(
           [...container.querySelectorAll("li.obs-commit-item")].map((item) => item.textContent),
         );
+        cleanup();
       }
       expect(shown[1]).toEqual(shown[0] as (string | null)[]);
     }
