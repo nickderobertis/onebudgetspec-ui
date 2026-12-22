@@ -1,8 +1,8 @@
 // The `ui-library-gzip-kb` budget's command: the gzipped kilobytes (1,000 bytes) a consumer's
 // bundle gains from importing everything @onebudgetspec/ui exports, measured fresh by
 // bundling the built package (`dist`) the way a consumer's bundler does: one minified
-// production bundle importing all six entry points and the stylesheet, React left out.
-// Its detail gives each entry point imported alone, and the chart packages alone.
+// production bundle importing every entry point and stylesheet package.json exports, React
+// left out. Its detail gives each entry point imported alone, and the chart packages alone.
 //
 // Usage: node budgets/bundle-size.mjs   (from packages/ui, after its build)
 import { execFileSync } from "node:child_process";
@@ -14,7 +14,35 @@ import { gzipSync } from "node:zlib";
 import { report } from "@onebudgetspec/sdk";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
-const ENTRIES = ["index", "data", "sort", "charts", "lists", "explorer"];
+
+/** Each script entry point and stylesheet the package exports, read from its `exports` so a new
+ * one is measured without editing this file: `[name, path under dist]` and paths under dist. */
+function exported() {
+  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const entries = [];
+  const styles = [];
+  for (const [subpath, target] of Object.entries(manifest.exports ?? {})) {
+    if (subpath === "./package.json") continue;
+    const path = typeof target === "string" ? target : target?.import;
+    if (typeof path !== "string" || !path.startsWith("./dist/"))
+      throw Error(
+        `package.json exports ${subpath} as neither a dist script nor a dist stylesheet; measure it here, then rerun`,
+      );
+    const file = path.slice("./dist/".length);
+    if (file.endsWith(".css")) styles.push(file);
+    else if (file.endsWith(".mjs"))
+      entries.push([subpath === "." ? "index" : subpath.slice(2), file]);
+    else
+      throw Error(
+        `package.json exports ${subpath} as ${path}, neither .mjs nor .css; measure it here, then rerun`,
+      );
+  }
+  if (entries.length === 0)
+    throw Error("package.json exports no entry point; check its exports, then rerun");
+  return { entries, styles };
+}
+
+const { entries: ENTRIES, styles: STYLES } = exported();
 const EXTERNAL = ["react", "react-dom", "react/jsx-runtime", "react-dom/client"];
 const CHARTS = ["@visx/scale", "@visx/shape", "@visx/axis", "@visx/group"];
 
@@ -63,11 +91,11 @@ try {
   // Every export used, so the bundler keeps all of it, as a consumer importing everything has.
   const all = bundled(
     "all",
-    `${ENTRIES.map((entry, at) => `import * as e${at} from ${url(`${entry}.mjs`)};`).join("\n")}\nimport ${url("styles.css")};\nglobalThis.keep = [${ENTRIES.map((_, at) => `e${at}`).join(", ")}];\n`,
+    `${ENTRIES.map(([, file], at) => `import * as e${at} from ${url(file)};`).join("\n")}\n${STYLES.map((file) => `import ${url(file)};`).join("\n")}\nglobalThis.keep = [${ENTRIES.map((_, at) => `e${at}`).join(", ")}];\n`,
   );
-  const alone = ENTRIES.map((entry) => [
+  const alone = ENTRIES.map(([entry, file]) => [
     entry,
-    bundled(entry, `import * as e from ${url(`${entry}.mjs`)};\nglobalThis.keep = e;\n`),
+    bundled(entry, `import * as e from ${url(file)};\nglobalThis.keep = e;\n`),
   ]);
   const charts = bundled(
     "visx",
