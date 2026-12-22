@@ -198,6 +198,12 @@ lint-llm-diff base="origin/main" *args:
     @[ -x {{quote(llmlint)}} ] || { echo "llmlint not installed at .tools/llmlint/bin/llmlint — run 'just setup-llmlint' (see references/llmlint.md)" >&2; exit 1; }
     @{{ if base =~ '^[A-Za-z0-9._/-]+$' { "" } else { error("--diff-base must be a plain git ref or SHA — letters, digits and . _ / - only; got: " + base) } }}base="$1"; shift; {{quote(llmlint)}} --diff --diff-base "$base" "$@"
 
+# What ci.yml's `budgets` job prepares before its report, which runs every enforced
+# budget a test job saved no result for: the JS workspace, and the build each such
+# budget's command measures.
+budget-report-prep: install-js
+    @out="$(bunx nx run ui:build 2>&1)" || { printf '%s\n' "$out" >&2; echo "budget-report-prep: the ui build failed (above); fix it, then rerun just budget-report-prep" >&2; exit 1; }
+
 # The onebudgetspec budgets `check` runs at its tier: every domain's budget
 # targets, then the root `budgets.yaml` (references/tools/onebudgetspec.md) —
 # strictly, so it leaves out the `release-tail` budgets the release's `publish`

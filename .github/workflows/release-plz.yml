@@ -109,7 +109,9 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
-        run: release-plz release --git-token "$GITHUB_TOKEN"
+        # --forge github: release-plz infers GitHub only from a github.com origin, and
+        # tests/release/release-plz.test.ts runs this exact command against a stand-in GitHub.
+        run: release-plz release --forge github --git-token "$GITHUB_TOKEN"
       - name: Install the workspace Nx reads its project graph from
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         run: just bootstrap

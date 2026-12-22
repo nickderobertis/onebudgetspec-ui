@@ -18,6 +18,8 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LEVELS = ['none', 'patch', 'minor', 'major'];
+// The version the manifests state before anything has been released.
+const UNRELEASED = '0.0.0';
 // Held to references/releasing.md's bump policy by the create-repo skill's tests/lockstep-release/.
 const RELEASE_TYPES = new Map([['feat', 'minor'], ['fix', 'patch'], ['perf', 'patch'], ['refactor', 'patch'], ['build', 'patch']]);
 const GROUPS = new Map([['feat', 'Added'], ['fix', 'Fixed'], ['perf', 'Performance'], ['refactor', 'Other'], ['build', 'Other']]);
@@ -64,8 +66,8 @@ function own(path) {
   return join(root, path);
 }
 
-function run(command, args, problem, next, env = {}) {
-  const done = spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
+function run(command, args, problem, next, env = {}, input = undefined) {
+  const done = spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env }, input });
   if (done.error || done.status !== 0) {
     process.stderr.write(`${done.stdout ?? ''}${done.stderr ?? ''}${done.error ? `${done.error.message}\n` : ''}`);
     fail(`${problem} (output above)`, next);
@@ -321,7 +323,7 @@ function moveManifests(published, version) {
   return created;
 }
 
-function writeChangelog(tag, version, commits) {
+function writeChangelog(since, version, commits) {
   const groups = {};
   for (const { type, scope, text, breaking } of commits) {
     const line = `- ${scope ? `*(${scope})* ` : ''}${breaking ? '[**breaking**] ' : ''}${text}`;
@@ -330,7 +332,7 @@ function writeChangelog(tag, version, commits) {
   const today = new Date().toISOString().slice(0, 10);
   let section = `## [${version}] - ${today}\n`;
   for (const group of Object.keys(groups).sort()) section += `\n### ${group}\n\n${groups[group].join('\n')}\n`;
-  if (!Object.keys(groups).length) section += `\nThe crates release-plz versioned since ${tag}.\n`;
+  if (!Object.keys(groups).length) section += `\nThe crates release-plz versioned since ${since}.\n`;
   const path = own('CHANGELOG.md');
   const current = existsSync(path) ? readFileSync(path, 'utf8') : '# Changelog\n';
   const at = current.search(/^## /m);
@@ -354,22 +356,35 @@ if (git(['status', '--porcelain', '--untracked-files=no'], 'git could not read t
 
 const before = lockstepVersion();
 const tag = `v${before}`;
+// The last release's tag, or null before the first release: the manifests start at 0.0.0, which
+// release-plz tags only once a release pull request merges, so until then every commit counts.
+let since = tag;
 if (spawnSync('git', ['rev-parse', '--quiet', '--verify', `refs/tags/${tag}`], { cwd: root }).status !== 0) {
   // The run that merges a release pull request cuts its tag through the forge's API
   // first, so origin has it and this clone, checked out before it existed, does not.
-  git(['fetch', '--quiet', '--no-tags', 'origin', `refs/tags/${tag}:refs/tags/${tag}`], `the last release's tag ${tag} is not in this clone, and origin did not serve it`, `fetch it (git fetch --tags), or cut the ${tag} release if it never was`);
+  const served = git(['ls-remote', '--tags', 'origin', `refs/tags/${tag}`], `git could not ask origin for the last release's tag ${tag}`, "check origin's URL and the checkout's credentials, then rerun");
+  if (served.trim()) {
+    git(['fetch', '--quiet', '--no-tags', 'origin', `refs/tags/${tag}:refs/tags/${tag}`], `origin serves the last release's tag ${tag}, but git could not fetch it`, 'fetch it (git fetch --tags), then rerun');
+  } else if (before === UNRELEASED) {
+    since = null;
+  } else {
+    fail(`the last release's tag ${tag} is not in this clone, and origin does not serve it`, `push the ${tag} tag back to the commit that released it, then rerun`);
+  }
 }
+// What a commit with no parent, or the first release's window, is compared against.
+const emptyTree = run('git', ['hash-object', '-t', 'tree', '--stdin'], 'git could not name the empty tree', 'rerun inside the checkout', {}, '').trim();
 
 const published = publishedProjects();
 const major = Number(VERSION_RE.exec(before)[1]);
 let level = 'none';
 const selected = [];
-if (affectsPublished(published, tag, 'HEAD')) {
-  const commits = git(['rev-list', '--reverse', '--no-merges', `${tag}..HEAD`], `git could not list the commits since ${tag}`, 'fetch the full history (git fetch --unshallow)').split('\n').filter(Boolean);
-  for (const commit of commits) {
+if (affectsPublished(published, since ?? emptyTree, 'HEAD')) {
+  const range = since ? `${since}..HEAD` : 'HEAD';
+  const commits = git(['rev-list', '--reverse', '--no-merges', '--parents', range], `git could not list the commits in ${range}`, 'fetch the full history (git fetch --unshallow)').split('\n').filter(Boolean);
+  for (const [commit, parent] of commits.map((line) => line.split(' '))) {
     const message = git(['log', '-1', '--format=%B', commit], `git could not read commit ${commit}`, 'repair the checkout (git fsck)');
     const commitLevel = levelOf(message, major);
-    if (commitLevel === 'none' || !affectsPublished(published, `${commit}^`, commit)) continue;
+    if (commitLevel === 'none' || !affectsPublished(published, parent ?? emptyTree, commit)) continue;
     level = stronger(level, commitLevel);
     const [, type, scope, bang, text] = /^([a-z]+)(?:\(([^)]*)\))?(!)?: (.*)/.exec(message.split('\n', 1)[0]);
     selected.push({ type, scope, text, breaking: Boolean(bang) || /^BREAKING[ -]CHANGE: /m.test(message) });
@@ -386,6 +401,6 @@ if (level === 'none') {
 }
 const next = bump(before, level);
 const created = moveManifests(published, next);
-const notes = writeChangelog(tag, next, selected);
+const notes = writeChangelog(since ?? 'the first commit', next, selected);
 record(next, notes, created);
 console.log(`release-select: every published manifest moved from ${before} to ${next} (${level}; release-plz alone: ${plzLevel})`);

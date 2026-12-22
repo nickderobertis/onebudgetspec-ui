@@ -189,9 +189,10 @@ jobs:
         with:
           cache-shared-key: test-linux
           cache-save-if: false
+      # release-plz for tests/release/release-plz.test.ts, which runs release-plz.yml's steps.
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest@${{ steps.pins.outputs.cargo-nextest }},cargo-llvm-cov@${{ steps.pins.outputs.cargo-llvm-cov }}
+          tool: cargo-nextest@${{ steps.pins.outputs.cargo-nextest }},cargo-llvm-cov@${{ steps.pins.outputs.cargo-llvm-cov }},release-plz@${{ steps.pins.outputs.release-plz }}
       - name: Decide cache trust and configure the sidecar
         id: nx-cache-trust
         shell: bash
@@ -423,6 +424,28 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Read the pinned tool versions
+        id: pins
+        shell: bash
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      - uses: extractions/setup-just@v2
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      # A fork's run writes nothing to any cache: this action saves its own binary otherwise.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+          no-cache: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      # The report runs every enforced budget no test job saved a result for, so what those
+      # commands read must exist here; tests/workspace/budget-report-job.test.ts proves it.
+      - name: Prepare what the budget commands read
+        shell: bash
+        run: just budget-report-prep
       - uses: nickderobertis/onebudgetspec-github-action@v0.3.0
         with:
           token: ${{ github.token }}

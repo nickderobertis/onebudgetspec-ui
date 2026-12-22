@@ -1,0 +1,136 @@
+// ci.yml's `budgets` job reports every enforced budget a test job saved no result for by running
+// its command in that job's own checkout — which is every package budget on a pull request that
+// does not reach the package. So each such command must measure in a fresh checkout prepared only
+// by the steps the job runs before the report. This copies the tracked tree to a directory with
+// no installed packages and no build, runs those steps there, then checks each enforced budget
+// the way the report does: a measurement error (exit 3) or an invalid file (exit 2) fails here,
+// as it fails the required check. Over or within its limit is the budget's verdict, not this
+// test's.
+import { afterAll, expect, test } from "bun:test";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { readWorkflow, root } from "./workflow-contract";
+
+const ACTION = "nickderobertis/onebudgetspec-github-action@";
+// The selection below mirrors this release's README ("What runs"): its default `budget-files`
+// glob, the directories it never reads, its own telemetry reader (run after the checks), and
+// the inputs that leave a budget unenforced. The first test fails when ci.yml moves to another
+// release or passes an input this selection does not read, until both are re-read together.
+const MIRRORED = `${ACTION}v0.3.0`;
+const READ_INPUTS = [
+  "token",
+  "enforcement-exclude-labels",
+  "saved-results-artifacts",
+  "omit-labels",
+];
+const OWN_TELEMETRY = ["onebudgetspec-github-action", "telemetry"];
+const NOT_PRODUCTION = new Set(["fixture", "fixtures", "__fixtures__", "testdata", "conformance"]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const labelList = (value: string | undefined) =>
+  (value ?? "").split(/[\s,]+/).filter((label) => label !== "");
+
+function run(command: string[], cwd: string, env: Record<string, string> = {}) {
+  const result = Bun.spawnSync(command, {
+    cwd,
+    env: { ...process.env, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return {
+    status: result.exitCode,
+    output: `${result.stdout.toString()}${result.stderr.toString()}`.trim(),
+  };
+}
+
+/** The budgets job's steps before the report action, and the action's own inputs. */
+function budgetsJob() {
+  const steps = readWorkflow("ci.yml").jobs.budgets?.steps ?? [];
+  const at = steps.findIndex((step) => step.uses?.startsWith(ACTION));
+  if (at < 0) throw new Error(`ci.yml: the budgets job has no ${ACTION} step; restore it`);
+  return { before: steps.slice(0, at), uses: steps[at]?.uses, inputs: steps[at]?.with ?? {} };
+}
+
+/** Each enforced budget the report would run here: `[budgets file, id]`. */
+function enforced(inputs: Record<string, string>): [string, string][] {
+  const skipped = new Set([
+    ...labelList(inputs["enforcement-exclude-labels"]),
+    ...labelList(inputs["omit-labels"]),
+  ]);
+  const listed = run(["git", "ls-files", "-z", "--", "*budgets.yaml"], root).output.split("\0");
+  return listed
+    .filter((file) => file.endsWith("budgets.yaml"))
+    .filter((file) => !file.split("/").some((part) => NOT_PRODUCTION.has(part)))
+    .flatMap((file) => {
+      const parsed: unknown = Bun.YAML.parse(readFileSync(join(root, file), "utf8"));
+      const budgets = isRecord(parsed) ? parsed.budgets : undefined;
+      if (!Array.isArray(budgets)) throw new Error(`${file}: budgets is not a list; restore it`);
+      return budgets.flatMap((budget: unknown): [string, string][] => {
+        if (!isRecord(budget) || typeof budget.id !== "string") {
+          throw new Error(`${file}: a budget has no id; restore it`);
+        }
+        const labels = Array.isArray(budget.labels) ? budget.labels : [];
+        const command = Array.isArray(budget.command) ? budget.command : [];
+        if (labels.some((label) => skipped.has(String(label)))) return [];
+        if (OWN_TELEMETRY.every((part, at) => command[at] === part)) return [];
+        return [[file, budget.id]];
+      });
+    });
+}
+
+test("the budgets job runs the report release and inputs this selection mirrors", () => {
+  const { uses, inputs } = budgetsJob();
+  expect({ uses, inputs: Object.keys(inputs).sort() }).toEqual({
+    uses: MIRRORED,
+    inputs: [...READ_INPUTS].sort(),
+  });
+});
+
+const work = mkdtempSync(join(tmpdir(), "budget-report-job-"));
+afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+// The job runs on ubuntu-latest only, so its steps are proven on Linux.
+test.skipIf(process.platform !== "linux")(
+  "every enforced budget measures in a checkout prepared only by the budgets job's steps",
+  () => {
+    const { before, inputs } = budgetsJob();
+    const budgets = enforced(inputs);
+    expect(budgets.length).toBeGreaterThan(0);
+
+    const tracked = run(["git", "ls-files", "-z", "-co", "--exclude-standard"], root);
+    for (const file of tracked.output.split("\0").filter((path) => path !== "")) {
+      cpSync(join(root, file), join(work, file), { recursive: true });
+    }
+    for (const command of [
+      ["git", "init", "-q"],
+      ["git", "add", "-A"],
+      ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c"],
+    ]) {
+      expect(run(command, work).status).toBe(0);
+    }
+
+    // `uses:` steps are what this runner already provides: the checkout, just and bun.
+    const output = join(work, ".github-output");
+    writeFileSync(output, "");
+    for (const step of before.filter((step) => step.run !== undefined)) {
+      const script = step.run ?? "";
+      expect(script).not.toContain("${{");
+      const prepared = run(["bash", "-e", "-o", "pipefail", "-c", script], work, {
+        GITHUB_OUTPUT: output,
+      });
+      expect({ step: script, ...prepared }).toMatchObject({ status: 0 });
+    }
+
+    for (const [file, id] of budgets) {
+      const checked = run(["bunx", "onebudgetspec", "check", file, "--id", id], work);
+      // 0 within, 1 over: either is a measurement. 2 and 3 are the report's errors.
+      const measured = checked.status === 0 || checked.status === 1;
+      expect({ budget: `${dirname(file)}:${id}`, measured, ...checked }).toMatchObject({
+        measured: true,
+      });
+    }
+  },
+);
