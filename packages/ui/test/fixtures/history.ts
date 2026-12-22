@@ -2,7 +2,7 @@
 // packages/ui-e2e asks it: a fresh copy of ./host in a temporary directory, the stand-in
 // provider beside it, a fresh host cache and no user file. Nothing is mocked: each answer is
 // the command line's own JSON.
-import { type ChildProcess, execFile, execFileSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -110,48 +110,45 @@ export class FixtureHistory {
     extra: Record<string, string> = {},
   ): Promise<{ code: number; stdout: string; stderr: string }> {
     return new Promise((resolve) => {
-      const child = execFile(
-        binary(),
-        [...args],
-        {
-          cwd: this.root,
-          env: this.environment(extra),
-          encoding: "utf8",
-          maxBuffer: 256 * 1024 * 1024,
-        },
-        (error, stdout, stderr) => {
-          const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
-          resolve({ code, stdout, stderr });
-        },
-      );
+      const child = spawn(binary(), [...args], {
+        cwd: this.root,
+        env: this.environment(extra),
+        // Its own process group on POSIX, so `settle` can stop the provider it started too.
+        detached: process.platform !== "win32",
+        windowsHide: true,
+      });
+      const out = { stdout: "", stderr: "" };
+      for (const stream of ["stdout", "stderr"] as const)
+        child[stream].setEncoding("utf8").on("data", (chunk: string) => (out[stream] += chunk));
       // It reads nothing, so nothing it or its provider starts can wait on its input.
-      child.stdin?.end();
+      child.stdin.end();
       this.running.add(child);
-      child.once("exit", () => this.running.delete(child));
-      child.once("error", () => this.running.delete(child));
+      // A command line that could not start ends with its error, one that ran with its status.
+      const ended = (status: number | null | Error) => {
+        this.running.delete(child);
+        const failed = status instanceof Error;
+        resolve({
+          code: failed ? 1 : (status ?? 1),
+          stdout: out.stdout,
+          stderr: failed ? `${out.stderr}${status.message}` : out.stderr,
+        });
+      };
+      child.once("error", ended);
+      child.once("close", ended);
     });
   }
 
   /** Wait until every command line `run` started has exited, stopping any still running
-   * after `grace` milliseconds, so the folder is never removed under a live process. */
+   * after `grace` milliseconds with everything it started, so the folder is never removed
+   * under a live process. A command line that outlives its stop rejects. */
   async settle(grace = 2_000): Promise<void> {
-    const live = [...this.running].filter(
-      (child) => child.exitCode === null && child.signalCode === null,
-    );
-    await Promise.all(
-      live.map(
-        (child) =>
-          new Promise<void>((resolve) => {
-            if (child.exitCode !== null || child.signalCode !== null) return resolve();
-            const stop = setTimeout(() => child.kill(), grace);
-            child.once("exit", () => {
-              clearTimeout(stop);
-              resolve();
-            });
-          }),
-      ),
+    const live = [...this.running].flatMap((child) =>
+      child.pid !== undefined && child.exitCode === null && child.signalCode === null
+        ? [{ child, pid: child.pid }]
+        : [],
     );
     this.running.clear();
+    await Promise.all(live.map(({ child, pid }) => settleOne(child, pid, grace)));
   }
 
   /** Write an export of everything, with the pull request, into `out`; answers `out`. */
@@ -185,8 +182,46 @@ export class FixtureHistory {
   }
 
   dispose(): void {
-    rmSync(this.root, { recursive: true, force: true });
+    // Windows releases a stopped process's hold on its working directory a moment after it
+    // ends, so a busy folder is tried again, a bounded number of times.
+    rmSync(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
+}
+
+/** Whether `child`, or on POSIX any process of its group, is still running. */
+function running(child: ChildProcess, pid: number): boolean {
+  if (child.exitCode === null && child.signalCode === null) return true;
+  try {
+    // Signal 0 only asks whether the group has a member left; Windows has no process groups,
+    // so there it names no process and throws.
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stop the command line `pid` and every process it started: its process tree on Windows,
+ * its group elsewhere. */
+function stopTree(pid: number): void {
+  if (process.platform === "win32") execFileSync("taskkill", ["/pid", `${pid}`, "/T", "/F"]);
+  else process.kill(-pid, "SIGKILL");
+}
+
+/** How long a stopped command line and what it started may take to be gone. */
+const STOPPED_WITHIN = 5_000;
+
+/** Resolve once `child` and, on POSIX, its whole group are gone; stop them after `grace`, and
+ * reject if they still run `STOPPED_WITHIN` after that. */
+async function settleOne(child: ChildProcess, pid: number, grace: number): Promise<void> {
+  const goneWithin = async (ms: number): Promise<boolean> => {
+    const until = Date.now() + ms;
+    while (running(child, pid) && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+    return !running(child, pid);
+  };
+  if (await goneWithin(grace)) return;
+  stopTree(pid);
+  if (!(await goneWithin(STOPPED_WITHIN))) throw new Error(`command line ${pid} outlived its stop`);
 }
 
 /** Every file of an export by its path inside it, parsed, as a static source's `documents`. */

@@ -67,17 +67,19 @@ test("settle waits for a command line still running, and the folder goes only af
   expect(existsSync(history.root)).toBe(false);
 });
 
-test("settle stops a command line still running after the grace period", async () => {
+test("settle stops a command line still running after the grace period, with what it started", async () => {
   history = held();
   const run = history.run(["history", "list", "--unit", SITE, "--json"]);
   const provider = await holding(history);
   await history.settle(100);
-  // Stopped, not answered: it failed, and the provider it asked is still holding.
+  // Stopped, not answered: it failed, and the provider it started, still holding, went with it.
   expect((await run).code).not.toBe(0);
-  expect(alive(provider)).toBe(true);
-  // The provider it left holding is released and gone before its folder is removed.
-  writeFileSync(join(history.host, RELEASE), "");
-  while (alive(provider)) await new Promise((resolve) => setTimeout(resolve, 25));
+  expect(existsSync(join(history.host, RELEASE))).toBe(false);
+  // Windows ends a stopped tree a moment after taskkill returns; a bounded wait, then a failure.
+  const deadline = Date.now() + 5_000;
+  while (alive(provider) && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  expect(alive(provider)).toBe(false);
   expect(existsSync(history.root)).toBe(true);
   history.dispose();
   expect(existsSync(history.root)).toBe(false);
