@@ -2,6 +2,7 @@
 // behind the real `gh` and read by the built binary, as a person at a desktop uses them. Every
 // expectation is the released `onebudgetspec`'s own answer over the same cache, or the API's.
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
+import { holdsChart, type Story } from "../support/chart";
 import { Explorer, keys, type List, open, type Row, scrolledRows, since } from "../support/journey";
 
 let explorer: Explorer;
@@ -427,4 +428,16 @@ test("an open regression older than the dates stays flagged until a fix lands an
   } finally {
     await fixing.close();
   }
+});
+
+test("one budget's page draws its values, its steps with their expected ranges, its limit as it changed and its suspected commit where its document puts them", async ({
+  page,
+}) => {
+  const file = "shared/budgets.yaml";
+  await open(page, explorer, `#/budget/${part(SITE)}/${part(file)}/build-seconds`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("build-seconds");
+  const story = await explorer.api<Story>(
+    `budget?unit=${part(SITE)}&file=${part(file)}&id=build-seconds&since=${since(explorer.corpus.until)}`,
+  );
+  await holdsChart(page, story);
 });
