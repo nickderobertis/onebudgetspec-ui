@@ -204,7 +204,8 @@ fn shop() -> Scenario {
     shop
 }
 
-/// Documentation, one of whose budgets never measures.
+/// Documentation, one of whose budgets never measures, and whose pages' many regressions run
+/// past the first screen.
 fn docs() -> Scenario {
     let mut docs = Scenario::new(73, KNOWN_COMMITS);
     docs.repository = "acme/docs".into();
@@ -247,6 +248,21 @@ fn docs() -> Scenario {
         ),
         budget("lcp-ms", "content/budgets.yaml", &["lab"], 150.0, 3.0, "ms"),
     ];
+    for page in 0..24_u32 {
+        let mut slow = budget(
+            &format!("page-{page:02}-ms"),
+            "content/pages/budgets.yaml",
+            &["field"],
+            200.0 + f64::from(page) * 10.0,
+            2.0,
+            "ms",
+        );
+        slow.events.push(Event::Shift {
+            at: 60 + 5 * page as usize,
+            by: 6.0 + f64::from(page) * 0.25,
+        });
+        docs.budgets.push(slow);
+    }
     docs
 }
 
@@ -307,22 +323,34 @@ fn scale() -> Vec<Repository> {
         stages: vec![200],
         change: Some(change),
     }];
-    for number in 1..20_usize {
-        let count = 5000 / 19 + usize::from(number <= 5000 % 19);
-        let shallow = |index: usize| format!("apps/app-{}/area-{}", index % 6, index / 6 % 4);
-        let scenario = many(
-            1000 + number as u64,
-            &format!("scale/repo-{number:02}"),
-            count,
-            &shallow,
-        );
-        repositories.push(Repository {
-            slug: scenario.repository.clone(),
-            history: generated(&scenario, None),
-            stages: vec![200],
-            change: None,
-        });
-    }
+    let others: Vec<Repository> = std::thread::scope(|scope| {
+        let generating: Vec<_> = (1..20_usize)
+            .map(|number| {
+                scope.spawn(move || {
+                    let count = 5000 / 19 + usize::from(number <= 5000 % 19);
+                    let shallow =
+                        |index: usize| format!("apps/app-{}/area-{}", index % 6, index / 6 % 4);
+                    let scenario = many(
+                        1000 + number as u64,
+                        &format!("scale/repo-{number:02}"),
+                        count,
+                        &shallow,
+                    );
+                    Repository {
+                        slug: scenario.repository.clone(),
+                        history: generated(&scenario, None),
+                        stages: vec![200],
+                        change: None,
+                    }
+                })
+            })
+            .collect();
+        generating
+            .into_iter()
+            .map(|handle| handle.join().expect("a repository generated"))
+            .collect()
+    });
+    repositories.extend(others);
     repositories
 }
 
@@ -605,6 +633,65 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
     Ok(())
 }
 
+/// What writing one repository gave: its listings at each stage, the end of the window its
+/// first stage's newest commit falls in, and its change, if any.
+struct Written {
+    stages: Vec<Value>,
+    until: DateTime<Utc>,
+    change: Option<Value>,
+}
+
+/// Write `repository`'s archives under `out`, and when `fill`, its part of the host cache.
+fn write_repository(
+    out: &Path,
+    repository: &Repository,
+    number: u64,
+    fill: bool,
+) -> Result<Written, Failure> {
+    let held = stages(repository, number)?;
+    for state in &held {
+        for (id, files) in &state.files {
+            let path = out.join("github/archives").join(format!("{id}.zip"));
+            if !path.exists() {
+                let borrowed: Vec<(&str, &[u8])> = files
+                    .iter()
+                    .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+                    .collect();
+                write(&path, &archive(&borrowed)?)?;
+            }
+        }
+    }
+    if fill {
+        let store = Store::new(
+            Filled {
+                held: held[0].clone(),
+            },
+            HostCache::new(out.join("cache")),
+        )
+        .with_notice(|_| {});
+        let unit = Unit::new(repository.slug.clone());
+        refresh(&store, std::slice::from_ref(&unit))?;
+        if let Some(change) = &repository.change {
+            change_result(&store, &unit, &change.run.run.head_sha)?;
+        }
+    }
+    Ok(Written {
+        stages: held
+            .iter()
+            .map(|state| json!({"listings": state.listings}))
+            .collect(),
+        until: held[0].newest + Duration::hours(1),
+        change: repository.change.as_ref().map(|change| {
+            json!({
+                "unit": repository.slug,
+                "ref": change.reference,
+                "head": change.run.run.head_sha,
+                "results": change.run.run.results.results.len(),
+            })
+        }),
+    })
+}
+
 fn main() -> Result<(), Failure> {
     let mut args = std::env::args().skip(1);
     let (Some(corpus), Some(out)) = (args.next(), args.next().map(PathBuf::from)) else {
@@ -629,50 +716,40 @@ fn main() -> Result<(), Failure> {
     let mut states: Vec<BTreeMap<String, Value>> = vec![BTreeMap::new(); stage_count];
     let mut until = DateTime::<Utc>::MIN_UTC;
     let mut changes = Vec::new();
-    for (index, repository) in repositories.iter().enumerate() {
-        let number = index as u64 + 1;
-        let held = stages(repository, number)?;
-        for (stage, state) in held.iter().enumerate() {
-            for (id, files) in &state.files {
-                let path = out.join("github/archives").join(format!("{id}.zip"));
-                if !path.exists() {
-                    let borrowed: Vec<(&str, &[u8])> = files
-                        .iter()
-                        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
-                        .collect();
-                    write(&path, &archive(&borrowed)?)?;
-                }
-            }
-            states[stage].insert(repository.slug.clone(), json!({"listings": state.listings}));
+    // Each repository written on its own thread: its archives, and its part of the cache.
+    let written: Vec<Result<Written, String>> = std::thread::scope(|scope| {
+        let writing: Vec<_> = repositories
+            .iter()
+            .enumerate()
+            .map(|(index, repository)| {
+                let out = &out;
+                scope.spawn(move || {
+                    write_repository(out, repository, index as u64 + 1, fill)
+                        .map_err(|error| format!("{}: {error}", repository.slug))
+                })
+            })
+            .collect();
+        writing
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err("a repository's writer stopped".into()))
+            })
+            .collect()
+    });
+    for (repository, written) in repositories.iter().zip(written) {
+        let written = written?;
+        let last = written.stages.len() - 1;
+        for (stage, state) in states.iter_mut().enumerate() {
+            // A repository with fewer stages answers its last at every later one.
+            state.insert(
+                repository.slug.clone(),
+                written.stages[stage.min(last)].clone(),
+            );
         }
-        // A repository with fewer stages answers its last at every later one.
-        for later in held.len()..stage_count {
-            let last = states[held.len() - 1][&repository.slug].clone();
-            states[later].insert(repository.slug.clone(), last);
-        }
-        until = until.max(held[0].newest + Duration::hours(1));
-        if fill {
-            let store = Store::new(
-                Filled {
-                    held: held[0].clone(),
-                },
-                HostCache::new(out.join("cache")),
-            )
-            .with_notice(|_| {});
-            let unit = Unit::new(repository.slug.clone());
-            refresh(&store, std::slice::from_ref(&unit))?;
-            if let Some(change) = &repository.change {
-                change_result(&store, &unit, &change.run.run.head_sha)?;
-            }
-        }
-        if let Some(change) = &repository.change {
-            changes.push(json!({
-                "unit": repository.slug,
-                "ref": change.reference,
-                "head": change.run.run.head_sha,
-                "results": change.run.run.results.results.len(),
-            }));
-        }
+        until = until.max(written.until);
+        changes.extend(written.change);
     }
     for (stage, repos) in states.iter().enumerate() {
         write(

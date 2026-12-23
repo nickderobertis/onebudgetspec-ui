@@ -252,6 +252,7 @@ function BudgetListRow({
       data-state={row.state}
       data-id={row.id}
       data-unit={row.unit}
+      data-file={row.file}
     >
       <div className="obs-row-desktop">
         <div className={part("obs-row-name", "name", classNames)}>
