@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Locator, type Page, type Request, test } from "@playwright/test";
+import { expect, type Page, type Request, test } from "@playwright/test";
 import { CORPORA, Explorer, facts } from "../support/journey";
 
 const MONO = "scale/monorepo";
@@ -56,31 +56,70 @@ interface Opened {
   asked: string[];
 }
 
+/** In the page: from now, check each frame whether `selector` is drawn, and note when. */
+function arm(selector: string): void {
+  const page = window as unknown as { openedAt?: number; readyAt?: number | undefined };
+  page.openedAt = performance.now();
+  page.readyAt = undefined;
+  const check = () => {
+    const element = document.querySelector(selector);
+    if (element && element.getBoundingClientRect().height > 0) page.readyAt = performance.now();
+    else requestAnimationFrame(check);
+  };
+  requestAnimationFrame(check);
+}
+
+/** Open a page with `go` and time it, in the page's own clock, until `selector` is drawn: the
+ * whole load for the first page, which arms as the document starts, and from the moment it is
+ * asked for each later one. Its API requests are read from the page's resource timings. */
 async function opened(
   name: string,
   explorer: Explorer,
   asked: Asked[],
+  page: Page,
   go: () => Promise<void>,
-  ready: Locator,
+  selector: string,
+  firstLoad = false,
 ): Promise<{ opened: Opened; first: Asked[] }> {
   const from = asked.length;
-  const started = performance.now();
+  if (firstLoad) {
+    await page.addInitScript(
+      `(${arm.toString()})(${JSON.stringify(selector)}); window.openedAt = 0;`,
+    );
+  } else {
+    await page.evaluate(() => performance.clearResourceTimings());
+    await page.evaluate(arm, selector);
+  }
   await go();
-  await expect(ready).toBeVisible({ timeout: 30_000 });
-  const at = performance.now();
-  const first = asked.slice(from).filter((each) => each.started <= at && route(each) !== "refresh");
-  await expect.poll(() => first.every((each) => each.ended !== undefined)).toBe(true);
-  const lastAnswer = Math.max(started, ...first.map((each) => each.ended ?? started));
+  await page.waitForFunction(() => (window as { readyAt?: number }).readyAt !== undefined, null, {
+    timeout: 30_000,
+  });
+  const first = asked.slice(from).filter((each) => route(each) !== "refresh");
+  const timed = await page.evaluate(() => {
+    const { openedAt = 0, readyAt = 0 } = window as { openedAt?: number; readyAt?: number };
+    const api = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).filter(
+      (entry) =>
+        entry.name.includes("/api/") &&
+        !entry.name.includes("/api/refresh") &&
+        entry.startTime >= openedAt &&
+        entry.startTime <= readyAt,
+    );
+    return {
+      ready: readyAt - openedAt,
+      server: api.reduce((sum, entry) => sum + (entry.responseStart - entry.requestStart), 0),
+      bytes: api.reduce((sum, entry) => sum + entry.encodedBodySize, 0),
+      lastAnswer: Math.max(openedAt, ...api.map((entry) => entry.responseEnd)),
+      readyAt,
+    };
+  });
   return {
     first,
     opened: {
       page: name,
-      ready_seconds: Math.round(at - started) / 1000,
-      server_ms: Math.round(
-        first.reduce((sum, each) => sum + ((each.ended ?? each.started) - each.started), 0),
-      ),
-      bytes: first.reduce((sum, each) => sum + (each.bytes ?? 0), 0),
-      draw_ms: Math.max(0, Math.round(at - lastAnswer)),
+      ready_seconds: Math.round(timed.ready) / 1000,
+      server_ms: Math.round(timed.server),
+      bytes: timed.bytes,
+      draw_ms: Math.max(0, Math.round(timed.readyAt - timed.lastAnswer)),
       rss_mib: Math.round(explorer.server.memory().now * 10) / 10,
       asked: first.map((each) => `${route(each)}${each.url.search}`),
     },
@@ -98,19 +137,23 @@ test("every page at ten times today's data first asks only for what it shows, lo
   try {
     const afterStart = explorer.server.memory().now;
     const asked = watch(page);
-    await page.clock.setFixedTime(new Date(corpus.until));
+    // The page's dates stand at the corpus's end. Playwright's clock would stop the page's
+    // resource timings, which the journey reads, so only `Date.now` is held.
+    await page.addInitScript(`Date.now = () => ${Date.parse(corpus.until)};`);
     const pages: Opened[] = [];
     const main = page.getByRole("main");
-    const firstRow = (name: string) =>
-      main.getByRole("list", { name, exact: true }).locator("li.obs-row").first();
+    // The first row of the list named `name`, drawn.
+    const firstRow = (name: string) => `ul[aria-label="${name}"] li.obs-row`;
 
     // All repositories: the open regressions alone, the rest once reached.
     let { opened: all, first } = await opened(
       "all repositories",
       explorer,
       asked,
+      page,
       () => page.goto(`${explorer.url}/#/`).then(() => undefined),
       firstRow("Open regressions"),
+      true,
     );
     pages.push(all);
     expect(first.map(route)).toEqual(["list"]);
@@ -135,6 +178,7 @@ test("every page at ten times today's data first asks only for what it shows, lo
       "one repository",
       explorer,
       asked,
+      page,
       () => page.goto(`${explorer.url}/#/unit/${part(MONO)}`).then(() => undefined),
       firstRow(`Top changes of ${MONO}`),
     ));
@@ -161,6 +205,7 @@ test("every page at ten times today's data first asks only for what it shows, lo
       "one folder",
       explorer,
       asked,
+      page,
       () => page.goto(`${explorer.url}/#/unit/${part(MONO)}/${part(folder)}`).then(() => undefined),
       firstRow(`Budgets in ${folder}`),
     ));
@@ -175,20 +220,22 @@ test("every page at ten times today's data first asks only for what it shows, lo
       .toEqual([null, "50"]);
 
     // A search narrows the list and the tree, each still a page and a level at a time.
+    await page.goto(`${explorer.url}/#/unit/${part(MONO)}`);
+    await expect(
+      main
+        .getByRole("list", { name: `Top changes of ${MONO}` })
+        .locator("li.obs-row")
+        .first(),
+    ).toBeVisible();
+    const box = page.getByRole("searchbox", { name: "Search budgets" });
+    await box.fill("budget-012");
     ({ opened: all, first } = await opened(
       "a search",
       explorer,
       asked,
-      async () => {
-        await page.goto(`${explorer.url}/#/unit/${part(MONO)}`);
-        const box = page.getByRole("searchbox", { name: "Search budgets" });
-        await box.fill("budget-012");
-        await box.press("Enter");
-      },
-      main
-        .getByRole("list", { name: `Top changes of ${MONO}`, exact: true })
-        .locator("li.obs-row[data-id^='budget-012']")
-        .first(),
+      page,
+      () => box.press("Enter"),
+      `ul[aria-label="Top changes of ${MONO}"] li.obs-sentinel + li.obs-row[data-id^="budget-012"]`,
     ));
     pages.push(all);
     const searched = asked.filter((each) => param(each, "search") === "budget-012");
@@ -214,25 +261,24 @@ test("every page at ten times today's data first asks only for what it shows, lo
       "one budget",
       explorer,
       asked,
+      page,
       () =>
         page
           .goto(`${explorer.url}/#/budget/${part(MONO)}/${part(file)}/budget-00000`)
           .then(() => undefined),
-      page.locator("[data-part=stretch]").first(),
+      "[data-part=stretch] [data-part=point]",
     ));
     pages.push(all);
     ({ opened: all, first } = await opened(
       "one change",
       explorer,
       asked,
+      page,
       () =>
         page
           .goto(`${explorer.url}/#/change/${part(MONO)}/${part(change.ref)}/${change.head}`)
           .then(() => undefined),
-      main
-        .getByRole("list", { name: `Budgets of ${change.ref}` })
-        .locator("li")
-        .first(),
+      `ul[aria-label="Budgets of ${change.ref}"] li`,
     ));
     pages.push(all);
     for (const each of first.filter((each) => route(each) === "change")) {
