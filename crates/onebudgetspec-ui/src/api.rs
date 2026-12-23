@@ -60,9 +60,10 @@ use serde::{Deserialize, Serialize};
 /// are saved, as onebudgetspec's configuration names one.
 pub type UnitSource = Unit;
 
-/// How many units one refresh looks at at once: one, so what the store counts during a look
-/// is that look's, and a refresh never holds more than one unit's history read.
-const LOOKS_AT_ONCE: usize = 1;
+/// How many questions and looks read histories at once: one, so what the store counts during a
+/// look is that look's, and the server never holds more than one question's histories, however
+/// many requests a page sends together. The first waiting is the first served.
+const READS_AT_ONCE: usize = 1;
 
 /// How long after a unit's last look a refresh of it sends nothing remote.
 pub const QUIET: Duration = Duration::from_secs(60);
@@ -301,7 +302,7 @@ impl BudgetApiBuilder {
                 setup,
                 units,
                 quiet: self.quiet,
-                turns: tokio::sync::Semaphore::new(LOOKS_AT_ONCE),
+                turns: Arc::new(tokio::sync::Semaphore::new(READS_AT_ONCE)),
                 looks: Mutex::new(HashMap::new()),
             }),
         })
@@ -405,8 +406,8 @@ struct Inner {
     setup: HistorySetup,
     units: Units,
     quiet: Duration,
-    /// Turns for looks: how many units one refresh looks at at once.
-    turns: tokio::sync::Semaphore,
+    /// Turns for reading histories, shared by questions and looks ([`READS_AT_ONCE`]).
+    turns: Arc<tokio::sync::Semaphore>,
     /// Each unit's look: held while one runs, so two never run at once.
     looks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Look>>>>,
 }
@@ -546,7 +547,7 @@ impl BudgetApi {
         for (index, unit) in chosen.into_iter().enumerate() {
             let api = self.clone();
             looking.spawn(async move {
-                // A few at a time, so a refresh of many units never holds them all at once.
+                // Turn by turn with questions, so a refresh never holds two histories at once.
                 let _turn = api.inner.turns.acquire().await;
                 (index, api.look(unit).await)
             });
@@ -622,8 +623,11 @@ impl BudgetApi {
         &self,
         question: impl FnOnce(&Reader<'_>) -> Result<T, QueryError> + Send + 'static,
     ) -> Result<T, ApiError> {
+        // Held by the blocking work itself, so a request given up on still waits for it.
+        let turn = Arc::clone(&self.inner.turns).acquire_owned().await;
         let inner = Arc::clone(&self.inner);
         tokio::task::spawn_blocking(move || {
+            let _turn = turn;
             let mut setup = inner.setup.clone();
             setup.repositories = (inner.units)();
             let reader = Reader::new(&inner.store, &inner.sources, &setup);

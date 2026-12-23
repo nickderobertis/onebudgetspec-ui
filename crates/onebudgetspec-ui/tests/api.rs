@@ -7,6 +7,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -14,7 +16,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use onebudgetspec_core::config::Sources;
-use onebudgetspec_core::history::cache::{HostCache, Program};
+use onebudgetspec_core::history::cache::{Cache, CacheError, ClaimState, HostCache, Mark, Program};
 use onebudgetspec_core::history::provider::ProgramProvider;
 use onebudgetspec_core::history::{ChangeQuery, ChangeRowsQuery, ListQuery, Unit};
 use onebudgetspec_ui::{BudgetApi, ErrorCode};
@@ -500,4 +502,92 @@ async fn the_builder_takes_units_settings_and_a_provider() {
     assert!(failed.message().contains("onevcs"), "{failed}");
     let failed = onevcs.refresh(&[]).await.unwrap_err();
     assert_eq!(failed.code(), ErrorCode::History, "{failed}");
+}
+
+/// The host cache, counting how many reads are under way at once and the most there were.
+#[derive(Clone)]
+struct Watched {
+    cache: Arc<HostCache>,
+    reading: Arc<AtomicUsize>,
+    most: Arc<AtomicUsize>,
+}
+
+impl Cache for Watched {
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
+        let now = self.reading.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(now, Ordering::SeqCst);
+        // Long enough that two questions asked together would overlap here.
+        std::thread::sleep(Duration::from_millis(20));
+        let read = self.cache.get(key);
+        self.reading.fetch_sub(1, Ordering::SeqCst);
+        read
+    }
+
+    fn put(&self, key: &str, value: &[u8]) -> Result<(), CacheError> {
+        self.cache.put(key, value)
+    }
+
+    fn claim(
+        &self,
+        key: &str,
+        seconds: u64,
+        claim: Option<&Mark>,
+    ) -> Result<ClaimState, CacheError> {
+        self.cache.claim(key, seconds, claim)
+    }
+
+    fn release(&self, key: &str, claim: &Mark) -> Result<(), CacheError> {
+        self.cache.release(key, claim)
+    }
+}
+
+/// Questions a page sends together, and a refresh beside them, read histories one at a time,
+/// so the server holds one question's histories however many arrive at once; each still gets
+/// its answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn questions_asked_together_read_one_at_a_time() {
+    let fixture = Fixture::new();
+    let watched = Watched {
+        cache: Arc::new(HostCache::new(fixture.root.path().join("cache"))),
+        reading: Arc::new(AtomicUsize::new(0)),
+        most: Arc::new(AtomicUsize::new(0)),
+    };
+    let api = BudgetApi::builder()
+        .config(fixture.sources(&[]))
+        .cache(watched.clone())
+        .quiet(Duration::ZERO)
+        .build()
+        .unwrap();
+    let router = api.router();
+    // Fill the cache first: only one-unit questions follow, each reading one unit's history.
+    get(&router, &format!("/units?until={UNTIL}")).await;
+    watched.most.store(0, Ordering::SeqCst);
+
+    let site = SITE.replace('/', "%2F");
+    let shop = SHOP.replace('/', "%2F");
+    let uris = [
+        format!("/tree?unit={site}&until={UNTIL}"),
+        format!("/tree?unit={shop}&until={UNTIL}"),
+        format!("/list?unit={site}&until={UNTIL}"),
+        format!("/list?unit={shop}&search=ms&until={UNTIL}"),
+        format!("/budget?unit={site}&file=pages%2Fhome%2Fbudgets.yaml&id=lcp-ms&until={UNTIL}"),
+        format!("/shifts?unit={shop}&until={UNTIL}"),
+    ];
+    let mut asked = tokio::task::JoinSet::new();
+    for uri in uris {
+        let router = router.clone();
+        asked.spawn(async move { get(&router, &uri).await });
+    }
+    let refresh = api.clone();
+    asked.spawn(async move {
+        refresh.refresh(&[SITE.to_owned()]).await.unwrap();
+        Value::Null
+    });
+    let mut answered = 0;
+    while let Some(answer) = asked.join_next().await {
+        answer.unwrap();
+        answered += 1;
+    }
+    assert_eq!(answered, 7);
+    assert_eq!(watched.most.load(Ordering::SeqCst), 1);
 }
