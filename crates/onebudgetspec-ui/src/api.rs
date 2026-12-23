@@ -60,8 +60,9 @@ use serde::{Deserialize, Serialize};
 /// are saved, as onebudgetspec's configuration names one.
 pub type UnitSource = Unit;
 
-/// How many units one refresh looks at at once: each look may read a unit's whole history.
-const LOOKS_AT_ONCE: usize = 4;
+/// How many units one refresh looks at at once: one, so what the store counts during a look
+/// is that look's, and a refresh never holds more than one unit's history read.
+const LOOKS_AT_ONCE: usize = 1;
 
 /// How long after a unit's last look a refresh of it sends nothing remote.
 pub const QUIET: Duration = Duration::from_secs(60);
@@ -414,7 +415,7 @@ struct Inner {
 #[derive(Default)]
 struct Look {
     at: Option<Instant>,
-    /// What its history held then.
+    /// What its history held then, for a unit saved in a folder.
     held: Option<HeldMark>,
 }
 
@@ -586,12 +587,11 @@ impl BudgetApi {
         }
         let inner = Arc::clone(&self.inner);
         let remembered = look.held.clone();
-        let (before, after) = tokio::task::spawn_blocking(move || inner.look(&unit, remembered))
+        let (moved, held) = tokio::task::spawn_blocking(move || inner.look(&unit, remembered))
             .await
             .map_err(|e| stopped(&e))??;
-        let moved = before != after;
         look.at = Some(Instant::now());
-        look.held = Some(after);
+        look.held = held;
         Ok((repository, moved))
     }
 
@@ -639,37 +639,41 @@ fn stopped(error: &tokio::task::JoinError) -> ApiError {
     ApiError::new(ErrorCode::History, format!("the question stopped: {error}"))
 }
 
-/// What a unit's history holds, to tell a look that found something from one that did not.
+/// What a folder's history holds, to tell a look that found something from one that did not.
 type HeldMark = (Option<String>, usize);
 
 impl Inner {
-    /// One look at `unit`: what its history held before it and holds after it.
-    /// `remembered` is what it held at the last look, when known;
-    /// otherwise what it holds is read first.
+    /// One look at `unit`: whether it found newer results, and for a unit saved in a folder,
+    /// what its history holds now. `remembered` is what a folder's history held at the last
+    /// look, when known; otherwise what it holds is read first.
+    ///
+    /// A unit saved by CI is asked of a host that answers a listing that found nothing new
+    /// uncharged, and charges for one that found something and for each download: a look the
+    /// host charged for found newer results, and one it did not found none, with nothing read.
+    /// Looks run one at a time, so what the store counts during one is that look's.
     fn look(
         &self,
         unit: &Unit,
         remembered: Option<HeldMark>,
-    ) -> Result<(HeldMark, HeldMark), ApiError> {
-        let before = match remembered {
-            Some(mark) => mark,
-            None => self.mark(unit)?,
+    ) -> Result<(bool, Option<HeldMark>), ApiError> {
+        let ci = matches!(unit.measurements, Measurements::Ci { .. });
+        let before = match (ci, remembered) {
+            (true, _) => None,
+            (false, Some(mark)) => Some(mark),
+            (false, None) => Some(self.mark(unit)?),
         };
         let refreshed = history::refresh(&self.store, std::slice::from_ref(unit))
             .map_err(|error| ApiError::new(ErrorCode::History, error.reason))?;
-        // The store's count of what this look charged; one overlapping it may add to it, which
-        // only makes the history be read below where it need not have been.
         let charged = refreshed.iter().fold(0_u32, |charged, looked| {
             charged.saturating_add(looked.cost.charged())
         });
-        // A host answers a listing that found nothing new uncharged, so a look at a unit saved
-        // by CI that the host charged nothing for left its history as it was: nothing is read.
-        let after = if matches!(unit.measurements, Measurements::Ci { .. }) && charged == 0 {
-            before.clone()
-        } else {
-            self.mark(unit)?
-        };
-        Ok((before, after))
+        match before {
+            None => Ok((charged > 0, None)),
+            Some(before) => {
+                let after = self.mark(unit)?;
+                Ok((before != after, Some(after)))
+            }
+        }
     }
 
     /// What `unit`'s history holds now: its newest run and how many runs.
