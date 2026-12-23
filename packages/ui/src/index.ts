@@ -21,3 +21,5 @@ export {
   type RenderLink,
 } from "./shared/ui";
 export { SortControl, type SortControlProps } from "./sort/index";
+
+// DO NOT MERGE: demonstration that a test job saves this package's budget.
