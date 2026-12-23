@@ -19,6 +19,7 @@ import {
   handDocuments,
   keyOf,
   openGallery,
+  reachEverything,
   SITE_PART,
   serveChanged,
 } from "../support/gallery";
@@ -114,6 +115,7 @@ test("every component that shows a value shows the date and time it was measured
   page,
 }) => {
   await openGallery(page, consumer, "view=explorer&source=static");
+  await reachEverything(page);
   // The open regressions, then every other change once reached; an unmeasured budget, listed
   // apart, has no value, and says so without a time.
   const notMeasured = page.getByRole("img", { name: "Not measured" });
@@ -121,7 +123,6 @@ test("every component that shows a value shows the date and time it was measured
     .getByRole("list", { name: "Not measured" })
     .getByRole("listitem")
     .filter({ has: notMeasured });
-  await unmeasured.first().scrollIntoViewIfNeeded();
   await expect(unmeasured).toHaveCount(1);
   await expect(unmeasured.getByText("No result").filter({ visible: true })).toHaveCount(1);
   await expect(unmeasured.getByText(TIME)).toHaveCount(0);
@@ -285,6 +286,7 @@ test("unmeasured budgets are counted and listed, each with its reason in a toolt
   page,
 }) => {
   await openGallery(page, consumer, "view=explorer&source=static");
+  await reachEverything(page);
   await expect(page.locator("[data-total=unmeasured] .obs-tile-count")).toHaveText("1");
   const section = page.getByRole("region", { name: /^Not measured/ });
   await expect(section.locator("li.obs-row")).toHaveCount(1);

@@ -3,7 +3,13 @@
 // order; one budget on a phone leading with what changed; nothing scrolling sideways; and every
 // explanation behind a hint that opens by hover, tap and focus and closes on Escape.
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { openGallery, palette, SITE_PART, scrollsSideways } from "../support/gallery";
+import {
+  openGallery,
+  palette,
+  reachEverything,
+  SITE_PART,
+  scrollsSideways,
+} from "../support/gallery";
 import { type Consumer, serveConsumer } from "../support/serve";
 
 let consumer: Consumer;
@@ -58,6 +64,7 @@ test.describe("at phone width, by touch", () => {
 
   test("a collapsed row says what changed and opens on a tap in order", async ({ page }) => {
     await openGallery(page, consumer, "view=explorer&source=static");
+    await reachEverything(page);
     const rows = page.locator("li.obs-row");
     await rows.first().waitFor();
     await expect(page.locator("li.obs-row .obs-row-desktop").first()).toBeHidden();

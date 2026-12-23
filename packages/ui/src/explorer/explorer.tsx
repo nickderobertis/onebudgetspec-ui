@@ -5,6 +5,7 @@ import { ShiftTimeline } from "../charts/shift-timeline";
 import {
   BudgetDataProvider,
   useBudgetList,
+  useBudgetPages,
   useBudgetRefresh,
   useBudgetShifts,
   useBudgetSource,
@@ -150,7 +151,9 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
     ...(filters.search ? { search: filters.search } : {}),
     ...(filters.label.length ? { label: filters.label } : {}),
   };
-  const overview = useBudgetList({ ...filter, limit: 1 });
+  // The first page of the open regressions names every unit and its totals too, so one question
+  // serves the navigation on every page and the overview's totals and list.
+  const overview = useBudgetPages(worseQueryOf(filter, filters.sort));
   const units = overview.data?.units ?? [];
   const labels = useMemo(() => new Map(units.map((unit) => [unit.unit, unit.label])), [units]);
   const labelsSeen = useKnownLabels();
@@ -439,10 +442,16 @@ function OverviewPage({
     ...(filters.search ? { search: filters.search } : {}),
     ...(filters.label.length ? { label: filters.label } : {}),
   };
-  const totals = useBudgetList({ ...filter, limit: 1 });
+  const worseQuery = worseQueryOf(filter, filters.sort);
+  // The navigation and the list below ask the same, so this reads their answer rather than
+  // asking again. What is below it waits until it is drawn, so only what the first screen shows
+  // is asked first, and newer results are looked for once the cached ones are shown.
+  const totals = useBudgetPages(worseQuery);
+  const drawn = totals.data !== undefined;
   useLookOnOpen(
     units.map((unit) => unit.unit),
     "overview",
+    drawn,
   );
   const unitLabels = Object.fromEntries(labels);
   const worse = totals.data?.totals.worse;
@@ -461,14 +470,14 @@ function OverviewPage({
         }
       >
         <BudgetList
-          query={{ ...filter, state: ["worse"], sort: filters.sort, limit: 25 }}
+          query={worseQuery}
           hrefFor={budgetHref}
           unitLabels={unitLabels}
           label="Open regressions"
           emptyText="No budget is worse."
         />
       </Section>
-      <WhenReached>
+      <WhenReached after={drawn}>
         <Section
           title="Top changes"
           count={totals.data ? `of ${counted(totals.data.totals.budgets, "budget")}` : undefined}
@@ -484,14 +493,19 @@ function OverviewPage({
           />
         </Section>
       </WhenReached>
-      <WhenReached>
+      <WhenReached after={drawn}>
         <Shifts unitLabels={unitLabels} classNames={classNames} />
       </WhenReached>
-      <WhenReached>
+      <WhenReached after={drawn}>
         <NotMeasured filter={filter} unitLabels={unitLabels} classNames={classNames} />
       </WhenReached>
     </>
   );
+}
+
+/** The first screen's question: every open regression passing `filter`, in `sort`'s order. */
+function worseQueryOf(filter: { search?: string; label?: string[] }, sort: BudgetSort) {
+  return { ...filter, state: ["worse" as const], sort, limit: 25 };
 }
 
 /** The states of a change other than an open regression. */
@@ -517,14 +531,21 @@ function Shifts({
   );
 }
 
-/** Its children once the reader nears them, so a page first asks only for what it shows. Where
- * nothing can tell, as in a document with no layout, they are drawn at once. */
-function WhenReached({ children }: { children: ReactNode }): ReactNode {
+/** Its children once the reader nears them, so a page first asks only for what it shows; `after`
+ * holds them back until what stands above them is drawn, so that it is where it will stay.
+ * Where nothing can tell, as in a document with no layout, they are drawn at once. */
+function WhenReached({
+  children,
+  after = true,
+}: {
+  children: ReactNode;
+  after?: boolean;
+}): ReactNode {
   const [reached, setReached] = useState(() => typeof IntersectionObserver === "undefined");
   const marker = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = marker.current;
-    if (reached || !element) return;
+    if (reached || !after || !element) return;
     // A marker with no height stands in a document with no layout, which cannot say.
     if (element.getBoundingClientRect().height === 0) {
       setReached(true);
@@ -541,7 +562,7 @@ function WhenReached({ children }: { children: ReactNode }): ReactNode {
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, [reached]);
+  }, [reached, after]);
   if (reached) return children;
   return <div ref={marker} className="obs-not-reached" aria-hidden="true" />;
 }
@@ -597,8 +618,10 @@ function UnitPage({
     ...(filters.search ? { search: filters.search } : {}),
     ...(filters.label.length ? { label: filters.label } : {}),
   };
-  useLookOnOpen([route.unit], `unit ${route.unit}`);
-  const whole = useBudgetList({ ...filter, unit: [route.unit], limit: 1 });
+  const topQuery = { ...filter, unit: [route.unit], sort: filters.sort, limit: 10 };
+  // The top changes' first page carries the unit's totals, so the list below answers both.
+  const whole = useBudgetPages(topQuery);
+  useLookOnOpen([route.unit], `unit ${route.unit}`, whole.data !== undefined);
   const unitLabels = Object.fromEntries(labels);
   const analyses = useAnalyses(route.unit, unit?.analysis);
   return (
@@ -634,7 +657,7 @@ function UnitPage({
         }
       >
         <BudgetList
-          query={{ ...filter, unit: [route.unit], sort: filters.sort, limit: 10 }}
+          query={topQuery}
           hrefFor={budgetHref}
           unitLabels={unitLabels}
           label={`Top changes of ${unit?.label ?? route.unit}`}
@@ -660,7 +683,7 @@ function UnitPage({
           />
         </Section>
       ) : null}
-      <WhenReached>
+      <WhenReached after={whole.data !== undefined}>
         <NotMeasured
           filter={filter}
           unit={route.unit}
@@ -717,8 +740,12 @@ function BudgetPage({
   labels: Map<string, string>;
   classNames: PartClassNames<ExplorerPart> | undefined;
 }): ReactNode {
-  useLookOnOpen([route.unit], `budget ${route.unit} ${route.file} ${route.id}`);
   const story = useBudgetStory({ unit: route.unit, file: route.file, id: route.id });
+  useLookOnOpen(
+    [route.unit],
+    `budget ${route.unit} ${route.file} ${route.id}`,
+    story.data !== undefined || story.error !== undefined,
+  );
   const settings = useUiSettings();
   const wide = useWide();
   if (story.error)

@@ -252,9 +252,10 @@ export function useBudgetRefresh(): {
 /**
  * Marks `units` as on screen while the calling view is mounted, and, when the provider looks on
  * its own, looks for their newer results once as the view opens. `key` names the page, so a
- * new page looks again.
+ * new page looks again. `shown`, when given, holds the look back until it is true: a page that
+ * passes whether its cached answer is drawn shows that first, then looks for newer.
  */
-export function useLookOnOpen(units: readonly string[], key: string): void {
+export function useLookOnOpen(units: readonly string[], key: string, shown = true): void {
   const { onScreen, autoRefresh, canRefresh, refresh } = useHeld();
   const joined = units.join("\n");
   useEffect(() => {
@@ -270,9 +271,9 @@ export function useLookOnOpen(units: readonly string[], key: string): void {
   }, [joined, onScreen]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` names the page, and a new page is what looks again
   useEffect(() => {
-    if (!autoRefresh || !canRefresh) return;
+    if (!autoRefresh || !canRefresh || !shown) return;
     refresh(joined ? { units: joined.split("\n") } : {}).catch(() => undefined);
-  }, [key, autoRefresh, canRefresh, refresh, joined]);
+  }, [key, autoRefresh, canRefresh, refresh, joined, shown]);
 }
 
 /** What a hook answers: the document once read, the error a read gave, and whether it reads. */
