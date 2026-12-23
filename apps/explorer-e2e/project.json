@@ -4,10 +4,10 @@
   "projectType": "application",
   "sourceRoot": "apps/explorer-e2e",
   "tags": ["scope:explorer", "type:e2e"],
-  "implicitDependencies": ["explorer"],
+  "implicitDependencies": ["explorer", "onebudgetspec-ui"],
   "targets": {
     "e2e": {
-      "command": "bunx playwright test --config playwright.config.ts",
+      "command": "cargo build --release --locked -p onebudgetspec-ui -p onebudgetspec-ui-corpus && bunx playwright test --config playwright.config.ts",
       "dependsOn": [
         {
           "projects": ["explorer"],
@@ -20,9 +20,16 @@
         "^testInputs",
         {
           "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/Cargo.lock",
+        "{workspaceRoot}/Cargo.toml",
+        "{workspaceRoot}/rust-toolchain.toml",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        {
+          "dependentTasksOutputFiles": "**/*"
         }
       ],
-      "outputs": [],
+      "outputs": ["{projectRoot}/telemetry"],
       "options": {
         "cwd": "apps/explorer-e2e"
       }
@@ -50,6 +57,11 @@
         "{workspaceRoot}/.github/ci-tool-versions",
         "{workspaceRoot}/rust-toolchain.toml"
       ]
+    },
+    "budgets": {
+      "command": "bunx onebudgetspec check apps/explorer-e2e/budgets.yaml --save-results target/budget-results/explorer-e2e.json",
+      "dependsOn": ["e2e"],
+      "outputs": ["{workspaceRoot}/target/budget-results/explorer-e2e.json"]
     }
   },
   "namedInputs": {

@@ -1,31 +1,36 @@
-import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
-// The explorer's production bundle, served the way a static host serves it. Each run picks
-// its own port so two checkouts on one host never answer each other's browser. The runner
-// chooses it and its workers, which load this file again, inherit it through the environment.
-process.env.EXPLORER_E2E_PORT ??= String(4600 + (process.pid % 300));
-const port = Number(process.env.EXPLORER_E2E_PORT);
-if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-  throw new Error(
-    `EXPLORER_E2E_PORT must be a port number from 1024 to 65535, got '${process.env.EXPLORER_E2E_PORT}'; unset it to let the run choose one`,
-  );
-}
-const explorer = fileURLToPath(new URL("../explorer", import.meta.url));
+// Every journey starts its own GitHub stand-in and its own `onebudgetspec-ui serve`, each on a
+// port the system chooses, so two checkouts on one host never answer each other's browser.
+// The scale journeys time pages and read a server's memory, so they run alone, after the rest.
+const linux = process.platform === "linux";
 
 export default defineConfig({
   testDir: "./tests",
+  globalSetup: "./support/global-setup.ts",
   forbidOnly: true,
   retries: 0,
+  fullyParallel: false,
   reporter: [["line"]],
-  use: { baseURL: `http://127.0.0.1:${port}`, trace: "retain-on-failure" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  timeout: 120_000,
+  use: { trace: "retain-on-failure", timezoneId: "UTC", locale: "en-US" },
   outputDir: "test-results",
-  webServer: {
-    command: `bunx vite preview --host 127.0.0.1 --port ${port} --strictPort`,
-    cwd: explorer,
-    url: `http://127.0.0.1:${port}`,
-    reuseExistingServer: false,
-    timeout: 60_000,
-  },
+  projects: linux
+    ? [
+        {
+          name: "desktop",
+          testIgnore: [/phone/, /scale/, /requests/],
+          use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+        },
+        { name: "phone", testMatch: /phone/, use: { ...devices["Pixel 7"] } },
+        {
+          name: "measured",
+          testMatch: [/scale/, /requests/],
+          dependencies: ["desktop", "phone"],
+          use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+        },
+      ]
+    : // The journeys double GitHub behind the real `gh` and read a server's memory from /proc,
+      // as the Linux CI job does; elsewhere the binary is held to serving its page and API.
+      [{ name: "portable", testMatch: /portable/, use: { ...devices["Desktop Chrome"] } }],
 });
