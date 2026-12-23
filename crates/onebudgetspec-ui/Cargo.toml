@@ -22,7 +22,7 @@ path = "src/main.rs"
 clap.workspace = true
 # The history questions and their documents, the settings and the cache: onebudgetspec's own.
 # The widest requirement its tests prove; onepipeline-ui links it beside its own pin.
-onebudgetspec-core = "0.3.4"
+onebudgetspec-core = "0.3.5"
 # The default provider, linked: version control and GitHub reached through onevcs alone.
 onebudgetspec-plugin-onevcs = "0.3.0"
 axum = { version = "0.8.4", default-features = false, features = ["http1", "json", "query", "tokio"] }
