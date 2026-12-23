@@ -196,14 +196,25 @@ test.describe("the whole experience from the published library, over the export"
   }) => {
     await open(page, "explorer.html");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("All pages");
-    // Lists open on the biggest change, and can be put in alphabetical order.
-    const top = mainList(page, "Top changes");
+    // The open regressions come first, the biggest change first, and can be put in
+    // alphabetical order.
+    const top = mainList(page, "Open regressions");
     await expect(top.locator("li.obs-row").first()).toBeVisible();
     const ranked = await rowIds(top);
-    expect(ranked.slice(0, 3)).toEqual(["requests", "tbt-ms", "cls"]);
+    const worse = await page.evaluate(async () => {
+      const { source } = (
+        window as unknown as {
+          consumer: { source: { list: (q: object) => Promise<{ rows: { id: string }[] }> } };
+        }
+      ).consumer;
+      return (await source.list({ state: ["worse"], limit: 1000 })).rows.map((row) => row.id);
+    });
+    expect(ranked).toEqual(worse.slice(0, ranked.length));
     await page.getByRole("button", { name: "A–Z" }).click();
     await expect(page.getByRole("button", { name: "A–Z" })).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(async () => (await rowIds(top))[0]).toBe("broken-ms");
+    await expect
+      .poll(async () => (await rowIds(top))[0])
+      .toBe([...worse].sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1))[0]);
     const named = await rowIds(top);
     expect(named).toEqual(
       [...named].sort((a, b) =>
@@ -272,7 +283,11 @@ test.describe("the whole experience from the published library, over the export"
         await page.getByRole("searchbox", { name: "Search budgets" }).fill("metric");
         await page.getByRole("searchbox", { name: "Search budgets" }).press("Enter");
       },
-      async () => page.getByRole("combobox", { name: "Label" }).selectOption("field"),
+      async () => {
+        // The labels are read once a person reaches for the filter.
+        await page.getByRole("combobox", { name: "Label" }).focus();
+        await page.getByRole("combobox", { name: "Label" }).selectOption("field");
+      },
     ]) {
       await narrow();
       const top = mainList(page, "Top changes of docs page");
@@ -342,6 +357,7 @@ test.describe("the whole experience over live data", () => {
       const box = page.getByRole("searchbox", { name: "Search budgets" });
       await box.fill(search);
       await box.press("Enter");
+      await page.getByRole("combobox", { name: "Label" }).focus();
       await page.getByRole("combobox", { name: "Label" }).selectOption(label);
       const filter = { ...(search ? { search } : {}), ...(label ? { label: [label] } : {}) };
       const args = [

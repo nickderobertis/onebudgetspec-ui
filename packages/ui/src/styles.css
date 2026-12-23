@@ -1002,3 +1002,8 @@
     max-width: 18ch;
   }
 }
+
+/* Where a section stands until the reader nears it: tall enough to be reached by scrolling. */
+.obs-not-reached {
+  min-height: 8rem;
+}

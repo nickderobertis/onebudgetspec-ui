@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { HistoryChart } from "../charts/history-chart";
 import { RangeStrip } from "../charts/range-strip";
 import { ShiftTimeline } from "../charts/shift-timeline";
@@ -18,7 +18,6 @@ import type {
   BudgetRow,
   BudgetSort,
   HistoryBudget,
-  HistoryList,
   ListedUnit,
   Regression,
 } from "../data/types";
@@ -154,7 +153,7 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
   const overview = useBudgetList({ ...filter, limit: 1 });
   const units = overview.data?.units ?? [];
   const labels = useMemo(() => new Map(units.map((unit) => [unit.unit, unit.label])), [units]);
-  const labelsSeen = useKnownLabels(overview.data);
+  const labelsSeen = useKnownLabels();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new route is what closes the phone menu
   useEffect(() => setMenu(false), [hrefOf(route)]);
   const routeUnit = route.page === "overview" ? undefined : route.unit;
@@ -193,7 +192,12 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
           aria-label={`${title} navigation`}
         >
           <p className="obs-explorer-name">{title}</p>
-          <Filtering filters={filters} setFilters={setFilters} labels={labelsSeen} />
+          <Filtering
+            filters={filters}
+            setFilters={setFilters}
+            labels={labelsSeen.labels}
+            wantLabels={labelsSeen.want}
+          />
           <a
             className={cx("obs-nav-item", route.page === "overview" && "obs-current")}
             href={hrefOf({ page: "overview" })}
@@ -274,12 +278,15 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** The labels of every row read so far, so the label filter offers them. */
-function useKnownLabels(list: HistoryList | undefined): string[] {
+/** The labels of every budget, read once a person reaches for the label filter: `want()` asks
+ * for them, so a page opened never pays for a read of every row it does not show. */
+function useKnownLabels(): { labels: string[]; want: () => void } {
   const [known, setKnown] = useState<string[]>([]);
+  const [wanted, setWanted] = useState(false);
   const source = useBudgetSource();
   const { since } = useBudgetWindow();
   useEffect(() => {
+    if (!wanted) return;
     let current = true;
     // One read of every row's labels, a page of the largest size, as the filter's choices.
     source
@@ -292,19 +299,21 @@ function useKnownLabels(list: HistoryList | undefined): string[] {
     return () => {
       current = false;
     };
-  }, [source, since]);
-  void list;
-  return known;
+  }, [source, since, wanted]);
+  const want = useCallback(() => setWanted(true), []);
+  return { labels: known, want };
 }
 
 function Filtering({
   filters,
   setFilters,
   labels,
+  wantLabels,
 }: {
   filters: Filters;
   setFilters: (next: Filters) => void;
   labels: string[];
+  wantLabels: () => void;
 }): ReactNode {
   const searchId = useId();
   const labelId = useId();
@@ -339,6 +348,8 @@ function Filtering({
         id={labelId}
         className="obs-select"
         value={filters.label[0] ?? ""}
+        onFocus={wantLabels}
+        onPointerDown={wantLabels}
         onChange={(event) =>
           setFilters({ ...filters, label: event.target.value ? [event.target.value] : [] })
         }
@@ -433,41 +444,106 @@ function OverviewPage({
     units.map((unit) => unit.unit),
     "overview",
   );
-  const shifts = useBudgetShifts({});
   const unitLabels = Object.fromEntries(labels);
+  const worse = totals.data?.totals.worse;
   return (
     <>
       {totals.data ? (
         <BudgetTotals totals={totals.data.totals} label="Totals of every budget" />
       ) : null}
       <Section
-        title="Top changes"
-        count={totals.data ? `of ${counted(totals.data.totals.budgets, "budget")}` : undefined}
-        hint={`Every budget, the biggest change against its own noise first, across every ${unitNoun}.`}
+        title="Open regressions"
+        count={worse === undefined ? undefined : worse.toLocaleString("en-US")}
+        hint={`Every open regression across every ${unitNoun}, however long ago it opened, the biggest against its own noise first.`}
         classNames={classNames}
         actions={
           <SortControl value={filters.sort} onChange={(sort) => setFilters({ ...filters, sort })} />
         }
       >
         <BudgetList
-          query={{ ...filter, sort: filters.sort, limit: 25 }}
+          query={{ ...filter, state: ["worse"], sort: filters.sort, limit: 25 }}
           hrefFor={budgetHref}
           unitLabels={unitLabels}
-          label="Top changes"
+          label="Open regressions"
+          emptyText="No budget is worse."
         />
       </Section>
-      {shifts.data ? (
+      <WhenReached>
         <Section
-          title="When budgets shifted"
-          hint="Each dot is one lasting shift, larger the further it moved against its noise."
+          title="Top changes"
+          count={totals.data ? `of ${counted(totals.data.totals.budgets, "budget")}` : undefined}
+          hint={`Every other change in the window, fixes and improvements among them, the biggest against its own noise first, across every ${unitNoun}.`}
           classNames={classNames}
         >
-          <ShiftTimeline shifts={shifts.data} labels={unitLabels} />
+          <BudgetList
+            query={{ ...filter, state: [...OTHER_CHANGES], sort: filters.sort, limit: 25 }}
+            hrefFor={budgetHref}
+            unitLabels={unitLabels}
+            label="Top changes"
+            emptyText="Nothing else changed in the window."
+          />
         </Section>
-      ) : null}
-      <NotMeasured filter={filter} unitLabels={unitLabels} classNames={classNames} />
+      </WhenReached>
+      <WhenReached>
+        <Shifts unitLabels={unitLabels} classNames={classNames} />
+      </WhenReached>
+      <WhenReached>
+        <NotMeasured filter={filter} unitLabels={unitLabels} classNames={classNames} />
+      </WhenReached>
     </>
   );
+}
+
+/** The states of a change other than an open regression. */
+const OTHER_CHANGES = ["fixed", "accepted", "better"] as const;
+
+function Shifts({
+  unitLabels,
+  classNames,
+}: {
+  unitLabels: Record<string, string>;
+  classNames: PartClassNames<ExplorerPart> | undefined;
+}): ReactNode {
+  const shifts = useBudgetShifts({});
+  if (!shifts.data) return null;
+  return (
+    <Section
+      title="When budgets shifted"
+      hint="Each dot is one lasting shift, larger the further it moved against its noise."
+      classNames={classNames}
+    >
+      <ShiftTimeline shifts={shifts.data} labels={unitLabels} />
+    </Section>
+  );
+}
+
+/** Its children once the reader nears them, so a page first asks only for what it shows. Where
+ * nothing can tell, as in a document with no layout, they are drawn at once. */
+function WhenReached({ children }: { children: ReactNode }): ReactNode {
+  const [reached, setReached] = useState(() => typeof IntersectionObserver === "undefined");
+  const marker = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = marker.current;
+    if (reached || !element) return;
+    // A marker with no height stands in a document with no layout, which cannot say.
+    if (element.getBoundingClientRect().height === 0) {
+      setReached(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setReached(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [reached]);
+  if (reached) return children;
+  return <div ref={marker} className="obs-not-reached" aria-hidden="true" />;
 }
 
 function NotMeasured({
@@ -584,12 +660,14 @@ function UnitPage({
           />
         </Section>
       ) : null}
-      <NotMeasured
-        filter={filter}
-        unit={route.unit}
-        unitLabels={unitLabels}
-        classNames={classNames}
-      />
+      <WhenReached>
+        <NotMeasured
+          filter={filter}
+          unit={route.unit}
+          unitLabels={unitLabels}
+          classNames={classNames}
+        />
+      </WhenReached>
     </>
   );
 }

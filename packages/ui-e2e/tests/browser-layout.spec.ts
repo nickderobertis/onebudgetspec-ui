@@ -237,7 +237,7 @@ test.describe("each hint", () => {
 
   test("opens by hover, tap and keyboard focus, and closes on Escape", async ({ page }) => {
     await openGallery(page, consumer, "view=explorer&source=static");
-    const button = page.getByRole("button", { name: "About Top changes" });
+    const button = page.getByRole("button", { name: "About Open regressions" });
     const tooltip = page.getByRole("tooltip");
     await button.waitFor();
 

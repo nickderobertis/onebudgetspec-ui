@@ -105,10 +105,15 @@ test("every page of the explorer over an export grouped by page", async () => {
     (button) => button.textContent === "A–Z",
   );
   await act(async () => byName?.click());
-  await until(
-    () => container.querySelector("li.obs-row")?.getAttribute("data-id") === "broken-ms",
-    "ordered by name",
-  );
+  // The open regressions come first, now in name order.
+  const worseIds = () =>
+    [...container.querySelectorAll("ul[aria-label='Open regressions'] li.obs-row")].map(
+      (row) => row.getAttribute("data-id") ?? "",
+    );
+  await until(() => {
+    const ids = worseIds();
+    return ids.length > 1 && ids.join() === [...ids].sort((a, b) => a.localeCompare(b)).join();
+  }, "ordered by name");
   const windowPicker = container.querySelector<HTMLSelectElement>(".obs-window select");
   await act(async () => {
     if (windowPicker) {

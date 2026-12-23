@@ -34,7 +34,11 @@ test("by touch, the menu reaches a page's nested folders, filters narrow both, a
     );
   await page.goto(`${consumer.url}/explorer.html`);
   await expect(
-    page.getByRole("main").getByRole("list", { name: "Top changes" }).locator("li.obs-row").first(),
+    page
+      .getByRole("main")
+      .getByRole("list", { name: "Open regressions" })
+      .locator("li.obs-row")
+      .first(),
   ).toBeVisible();
   await noSideways(page);
   // The menu is closed until tapped.
@@ -78,6 +82,8 @@ test("by touch, the menu reaches a page's nested folders, filters narrow both, a
   await expect(tree.locator("li.obs-tree-node")).toHaveCount(1);
   await expect(tree.locator("li.obs-tree-node .obs-tree-count")).toHaveText("1 budgets");
   await search.fill("");
+  // The labels are read once a person reaches for the filter.
+  await page.getByRole("combobox", { name: "Label" }).tap();
   await page.getByRole("combobox", { name: "Label" }).selectOption("size");
   await expect.poll(() => top.locator("li.obs-row").count()).toBeLessThan(allRows);
   const sized = await page.evaluate(async () => {
