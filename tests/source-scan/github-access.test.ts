@@ -6,7 +6,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { root } from "./workflow-contract";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
 
 const SOURCE = /(?:\.(?:rs|[cm]?[jt]sx?|sh|py|html)|(?:^|\/)justfile)$/;
 
@@ -28,7 +30,7 @@ const MAY: Record<string, string> = {
   "tests/release/release-plz.test.ts": "drives a release in a clone",
   "tests/release/support.ts": "copies the tracked tree for the release tests",
   "tests/workspace/budget-report-job.test.ts": "runs the budget report over a scratch checkout",
-  "tests/workspace/github-access.test.ts": "is this scan, which lists files and plants calls",
+  "tests/source-scan/github-access.test.ts": "is this scan, which lists files and plants calls",
 };
 
 /** A program named `git` or `gh` in a string, by itself or by path or leading a command line. */
