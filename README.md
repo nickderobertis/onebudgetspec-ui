@@ -104,10 +104,12 @@ it in your server's own. In the browser, read it with
 ## Build a static site from an export
 
 `onebudgetspec history export` writes the history as files, which the explorer reads with no server
-behind it. In a checkout of this repository, build the page, export beside it, and name the
-export's folder in the page:
+behind it. The command line reads GitHub through a provider program, installed once. In a checkout
+of this repository, build the page, export beside it, and name the export's folder in the page:
 
 ```sh
+pip install onebudgetspec-cli
+cargo install onebudgetspec-plugin-onevcs --locked # puts onebudgetspec-provider on PATH
 just bootstrap
 bunx nx run explorer:build
 cp -r apps/explorer/dist site
