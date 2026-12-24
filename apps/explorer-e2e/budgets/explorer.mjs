@@ -1,10 +1,12 @@
 // The explorer's budgets' command: one figure read from the telemetry its journeys record
 // (`explorer-e2e:e2e` writes telemetry/explorer-scale.json in its scale journey and
 // telemetry/explorer-requests.json in its request journey), reported with its breakdown as
-// the running budget's result.
+// the running budget's result. Where no journey ran, as in ci.yml's `budgets` job on a change that
+// does not reach the explorer, it runs them first (`just explorer-telemetry`).
 //
 // Usage: node budgets/explorer.mjs --telemetry <file> --metric <page-ready|server-memory|first-hour-requests|warm-hour-requests>
 //   (from apps/explorer-e2e, after `bunx nx run explorer-e2e:e2e`)
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { report } from "@onebudgetspec/sdk";
 
@@ -71,9 +73,12 @@ try {
   const read = METRICS[metric];
   if (!read) throw Error(`no metric ${metric}: give one of ${Object.keys(METRICS).join(", ")}`);
   if (!existsSync(file)) {
-    throw Error(
-      `${file} is not recorded; run \`bunx nx run explorer-e2e:e2e\`, whose journeys write it`,
-    );
+    const recorded = spawnSync("just", ["explorer-telemetry"], { encoding: "utf8" });
+    if (recorded.status !== 0 || !existsSync(file)) {
+      throw Error(
+        `${file} is not recorded, and \`just explorer-telemetry\` did not record it; run it and fix what it reports: ${recorded.error?.message ?? recorded.stderr}`,
+      );
+    }
   }
   const telemetry = JSON.parse(readFileSync(file, "utf8"));
   const { value, detail } = read(telemetry);
