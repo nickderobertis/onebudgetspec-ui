@@ -11,8 +11,17 @@ declare global {
 
 globalThis.nativeFetch = globalThis.fetch.bind(globalThis);
 
+const { AbortController, AbortSignal } = globalThis;
+
+/** Give this process a document and its globals. */
+export function registerDocument(): void {
+  GlobalRegistrator.register();
+  // `nativeFetch` takes no signal but the runtime's own, as a browser's takes the browser's.
+  Object.assign(globalThis, { AbortController, AbortSignal });
+}
+
 // react-dom/client and these tests read the DOM's globals, so they exist before either loads.
-GlobalRegistrator.register();
+registerDocument();
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // Registered here, before any test file loads, so it runs after the tests of every file: a hook

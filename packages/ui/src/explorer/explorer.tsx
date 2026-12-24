@@ -1,4 +1,13 @@
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { HistoryChart } from "../charts/history-chart";
 import { RangeStrip } from "../charts/range-strip";
 import { ShiftTimeline } from "../charts/shift-timeline";
@@ -393,7 +402,11 @@ function RefreshControl({ units }: { units: string[] }): ReactNode {
       <span className="obs-quiet obs-last-look" role="status">
         {lastLook ? `Last looked ${formatTime(lastLook.toISOString())}` : "Not looked yet"}
       </span>
-      {error ? <span className="obs-error">{error.message}</span> : null}
+      {error ? (
+        <span role="alert" className="obs-error">
+          {error.message}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -540,18 +553,10 @@ function Shifts({
   );
 }
 
-/** Its children once the reader nears them, so a page first asks only for what it shows; `after`
- * holds them back until what stands above them is drawn, so that it is where it will stay.
- * Where nothing can tell, as in a document with no layout, they are drawn at once. */
-function WhenReached({
-  children,
-  after = true,
-}: {
-  children: ReactNode;
-  after?: boolean;
-}): ReactNode {
+/** Whether the reader has neared `marker`'s element since `after` held: at once where nothing can
+ * tell, as in a document with no layout. */
+function useReached(marker: RefObject<HTMLElement | null>, after: boolean): boolean {
   const [reached, setReached] = useState(() => typeof IntersectionObserver === "undefined");
-  const marker = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = marker.current;
     if (reached || !after || !element) return;
@@ -571,8 +576,21 @@ function WhenReached({
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, [reached, after]);
-  if (reached) return children;
+  }, [marker, reached, after]);
+  return reached;
+}
+
+/** Its children once the reader nears them, so a page first asks only for what it shows; `after`
+ * holds them back until what stands above them is drawn, so that it is where it will stay. */
+function WhenReached({
+  children,
+  after = true,
+}: {
+  children: ReactNode;
+  after?: boolean;
+}): ReactNode {
+  const marker = useRef<HTMLDivElement>(null);
+  if (useReached(marker, after)) return children;
   return <div ref={marker} className="obs-not-reached" aria-hidden="true" />;
 }
 
