@@ -235,7 +235,8 @@ test("every page at ten times today's data first asks only for what it shows, lo
       asked,
       page,
       () => box.press("Enter"),
-      `ul[aria-label="Top changes of ${MONO}"] li.obs-sentinel + li.obs-row[data-id^="budget-012"]`,
+      // The list holding only what matches: the list before the search holds some of it too.
+      `ul[aria-label="Top changes of ${MONO}"]:not(:has(li.obs-row:not([data-id^="budget-012"]))) li.obs-row`,
     ));
     pages.push(all);
     const searched = asked.filter((each) => param(each, "search") === "budget-012");

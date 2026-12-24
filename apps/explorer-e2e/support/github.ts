@@ -5,8 +5,10 @@
 //
 // It answers what a corpus (corpus/) wrote for its current stage: each repository's Actions
 // artifact listings, a listing asked again with its `ETag` in `If-None-Match` answered 304
-// (which GitHub does not charge for), and each artifact's archive, through the redirect to
-// storage GitHub makes (the redirect's target is storage, not the API, and is not charged).
+// (which GitHub does not charge for), its base branch's commits, and each artifact's archive,
+// through the redirect to storage GitHub makes (the redirect's target is storage, not the API,
+// and is not charged). A list longer than `per_page` comes a page at a time, each page naming
+// the next in `Link`, as GitHub's do.
 // Every request is logged with whether GitHub would have charged it.
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -28,11 +30,11 @@ export interface GitHubRequest {
 
 interface Listed {
   etag: string;
-  body: unknown;
+  body: { total_count: number; artifacts: { id: number }[] };
 }
 
 interface Stage {
-  repos: Record<string, { listings: Record<string, Listed> }>;
+  repos: Record<string, { listings: Record<string, Listed>; commits: unknown[] }>;
 }
 
 /** A running stand-in over the corpus in `directory`. */
@@ -124,30 +126,52 @@ export class GitHubStandIn {
     if (!/^(token|Bearer) \S+/.test(authorization)) return fail(401, "Requires authentication");
     if (method !== "GET") return fail(404, "Not Found");
     const [route, query = ""] = path.split("?", 2) as [string, string?];
+    const parameters = new URLSearchParams(query);
+    // The page asked for of `items`, and the header naming the next where there is one.
+    const paged = <T>(items: T[]): { items: T[]; headers: Record<string, string> } => {
+      const size = Number(parameters.get("per_page") ?? 30);
+      const number = Number(parameters.get("page") ?? 1);
+      const headers: Record<string, string> = {};
+      if (number * size < items.length) {
+        const next = new URLSearchParams(parameters);
+        next.set("page", String(number + 1));
+        headers.link = `<https://api.github.com${route}?${next}>; rel="next"`;
+      }
+      return { items: items.slice((number - 1) * size, number * size), headers };
+    };
+    const branch = /^\/repos\/([^/]+\/[^/]+)\/commits$/.exec(route);
+    if (branch) {
+      const held = this.state().repos[branch[1] as string];
+      if (!held) return fail(404, "Not Found");
+      const { items, headers } = paged(held.commits);
+      return reply(200, JSON.stringify(items), {
+        "content-type": "application/json; charset=utf-8",
+        ...headers,
+      });
+    }
     const named = /^\/repos\/([^/]+\/[^/]+)\/actions\/artifacts(?:\/(\d+)\/zip)?$/.exec(route);
     const repository = named ? this.state().repos[named[1] as string] : undefined;
     if (!named || !repository) return fail(404, "Not Found");
     if (named[2]) {
       const known = Object.values(repository.listings).some((listed) =>
-        (listed.body as { artifacts: { id: number }[] }).artifacts.some(
-          (artifact) => String(artifact.id) === named[2],
-        ),
+        listed.body.artifacts.some((artifact) => String(artifact.id) === named[2]),
       );
       if (!known) return fail(404, "Not Found");
       return reply(302, "", { location: `/objects/${named[2]}` });
     }
-    const name = new URLSearchParams(query).get("name") ?? "";
-    const listed = repository.listings[name];
-    const body = listed?.body ?? { total_count: 0, artifacts: [] };
+    const listed = repository.listings[parameters.get("name") ?? ""];
+    const all = listed?.body ?? { total_count: 0, artifacts: [] };
     const etag = listed?.etag ?? 'W/"empty"';
     const asked = request.headers["if-none-match"];
     const strong = (tag: string) => tag.replace(/^W\//, "");
     if (typeof asked === "string" && strong(asked) === strong(etag)) {
       return reply(304, "", { etag });
     }
-    reply(200, JSON.stringify(listed ? body : { total_count: 0, artifacts: [] }), {
+    const { items, headers } = paged(all.artifacts);
+    reply(200, JSON.stringify({ total_count: all.total_count, artifacts: items }), {
       "content-type": "application/json; charset=utf-8",
       etag,
+      ...headers,
     });
   }
 }

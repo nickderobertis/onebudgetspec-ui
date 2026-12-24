@@ -1,7 +1,7 @@
 // Cached first, then newer: the explorer shows what a cache another program filled holds with
 // no remote request, then looks for newer results; a look that finds nothing is charged
-// nothing, one new base commit costs one listing and one download and shows without a reload,
-// an hour left open sends nothing, and with the network refused the cached pages still work.
+// nothing, one new base commit is fetched once and shows without a reload whether its push saved
+// the compact file or its results alone, a repository past the fold limit is unavailable, an hour left open sends nothing, and with the network refused the cached pages still work.
 // What GitHub would charge is counted where the stand-in behind the real `gh` receives it.
 import { expect, test } from "@playwright/test";
 import { Explorer, open } from "../support/journey";
@@ -9,7 +9,18 @@ import { Explorer, open } from "../support/journey";
 const SITE_PAGE = "#/unit/acme%2Fsite";
 const top = "Top changes of acme/site";
 
-test("a filled cache shows with no remote request, a look with nothing new is charged nothing, and one new base commit is one listing and one download, shown without a reload", async ({
+/** The path GitHub is asked for `unit`'s listing of `artifact`. */
+const listing = (unit: string, artifact: string) =>
+  `/repos/${unit}/actions/artifacts?name=${artifact}&per_page=100`;
+
+/** The requests GitHub charges among those received since `mark`. */
+const charged = (explorer: Explorer, mark: number) =>
+  explorer.github
+    .since(mark)
+    .filter((request) => request.charged)
+    .map(({ path, status }) => ({ path, status }));
+
+test("a filled cache shows with no remote request, a look with nothing new is charged nothing, and one new base commit is fetched once and shown without a reload", async ({
   page,
 }) => {
   const explorer = await Explorer.start("known", { env: { ONEBUDGETSPEC_UI_QUIET_SECONDS: "0" } });
@@ -33,18 +44,15 @@ test("a filled cache shows with no remote request, a look with nothing new is ch
     await expect(page.getByRole("navigation", { name: "Folders of acme/site" })).toBeVisible();
     expect(explorer.github.requests).toEqual([]);
 
-    // Its look: one listing of the repository on screen, unchanged, and charged nothing.
+    // Its look: the repository on screen's two listings, unchanged, and charged nothing.
     const looked = page.waitForResponse("**/api/refresh");
     release();
-    expect(await (await looked).json()).toEqual({ changed: [], requests: 1, charged: 0 });
+    expect(await (await looked).json()).toEqual({ changed: [], requests: 2, charged: 0 });
     expect(
       explorer.github.requests.map(({ path, status, charged }) => ({ path, status, charged })),
     ).toEqual([
-      {
-        path: "/repos/acme/site/actions/artifacts?name=budget-history&per_page=100",
-        status: 304,
-        charged: false,
-      },
+      { path: listing("acme/site", "budget-history"), status: 304, charged: false },
+      { path: listing("acme/site", "budget-results"), status: 304, charged: false },
     ]);
     await page.unroute("**/api/refresh");
 
@@ -54,9 +62,11 @@ test("a filled cache shows with no remote request, a look with nothing new is ch
     await page.reload();
     await again;
     expect(explorer.github.since(mark).filter((request) => request.charged)).toEqual([]);
-    expect(explorer.github.since(mark).length).toBe(1);
+    expect(explorer.github.since(mark).length).toBe(2);
 
-    // One new base commit: one listing and one download, and the page shows it in place.
+    // One new base commit, whose push saved its results alone: its listing, the commits it is
+    // folded over (every page of them once, as none was held) and its one download, and the page
+    // shows it in place.
     const lcp = list.locator("li.obs-row[data-id=lcp-ms][data-file='pages/home/budgets.yaml']");
     await expect(lcp.locator(".obs-row-desktop .obs-time")).toHaveText("2026-01-09 07:10 UTC");
     const shown = navigations;
@@ -64,14 +74,79 @@ test("a filled cache shows with no remote request, a look with nothing new is ch
     mark = explorer.github.requests.length;
     const found = page.waitForResponse("**/api/refresh");
     await page.getByRole("button", { name: "Look for newer results" }).click();
-    expect(await (await found).json()).toEqual({ changed: ["acme/site"], requests: 2, charged: 2 });
-    const charged = explorer.github.since(mark).filter((request) => request.charged);
-    expect(charged.map(({ path, status }) => ({ path, status }))).toEqual([
-      { path: "/repos/acme/site/actions/artifacts?name=budget-history&per_page=100", status: 200 },
-      { path: "/repos/acme/site/actions/artifacts/1002/zip", status: 302 },
+    expect((await (await found).json()).changed).toEqual(["acme/site"]);
+    const commits = "/repos/acme/site/commits?sha=main&per_page=100";
+    expect(charged(explorer, mark)).toEqual([
+      { path: listing("acme/site", "budget-results"), status: 200 },
+      { path: commits, status: 200 },
+      { path: `${commits}&page=2`, status: 200 },
+      { path: `${commits}&page=3`, status: 200 },
+      { path: "/repos/acme/site/actions/artifacts/10400/zip", status: 302 },
     ]);
     await expect(lcp.locator(".obs-row-desktop .obs-time")).toHaveText("2026-01-09 08:10 UTC");
     expect(navigations).toBe(shown);
+
+    // One whose push saved the compact file too: both listings, and that file alone.
+    mark = explorer.github.requests.length;
+    await page.goto(`${explorer.url}/#/unit/acme%2Fshop`);
+    await expect
+      .poll(() => charged(explorer, mark))
+      .toEqual([
+        { path: listing("acme/shop", "budget-history"), status: 200 },
+        { path: listing("acme/shop", "budget-results"), status: 200 },
+        { path: "/repos/acme/shop/actions/artifacts/20403/zip", status: 302 },
+      ]);
+  } finally {
+    await explorer.close();
+  }
+});
+
+test("a repository with more base pushes than the settings fold is unavailable, with why, and the others are shown as ever", async ({
+  page,
+}) => {
+  const strict = ["--set", "checkpoints.every=1", "--set", "checkpoints.fold_limit=1"];
+  const explorer = await Explorer.start("known", {
+    args: strict,
+    env: { ONEBUDGETSPEC_UI_QUIET_SECONDS: "0" },
+  });
+  try {
+    explorer.github.advance(2);
+    const looked = page.waitForResponse("**/api/refresh");
+    await open(page, explorer);
+    expect((await (await looked).json()).changed).toContain("acme/site");
+    const nav = page.getByRole("navigation", { name: /navigation$/ });
+    await expect(nav.getByRole("link", { name: /^acme\/site/ })).toContainText("Unavailable");
+    const regressions = page
+      .getByRole("main")
+      .getByRole("list", { name: "Open regressions", exact: true });
+    await expect(regressions.locator("li.obs-row[data-unit='acme/docs']").first()).toBeVisible();
+    await expect(regressions.locator("li.obs-row[data-unit='acme/site']")).toHaveCount(0);
+
+    const why = { name: "Why the history of acme/site is unavailable" };
+    await page.getByRole("main").getByRole("button", why).first().focus();
+    const reason =
+      /^5 base pushes were saved since its last full history, at [0-9a-f]{7} of .* UTC, more than the 1 read at most/;
+    await expect(page.getByRole("tooltip")).toHaveText(reason);
+
+    // Its own page and a budget of it say the same, and neither reads as empty.
+    await nav.getByRole("link", { name: /^acme\/site/ }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("acme/site");
+    await expect(page.locator(".obs-unit-facts")).toContainText("History unavailable");
+    await expect(page.getByRole("main")).not.toContainText(/No budget|0 budgets/);
+    await page.goto(
+      `${explorer.url}/#/budget/acme%2Fsite/${encodeURIComponent("pages/home/budgets.yaml")}/lcp-ms`,
+    );
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("lcp-ms");
+    await page.getByRole("main").getByRole("button", why).focus();
+    await expect(page.getByRole("tooltip")).toContainText("5 base commits");
+
+    // Folded by the default settings, its newest push is shown.
+    await explorer.restart({ args: [] });
+    await open(page, explorer, SITE_PAGE);
+    await expect(
+      page.getByRole("main").getByRole("list", { name: top }).locator("li.obs-row").first(),
+    ).toBeVisible();
+    await expect(page.locator(".obs-unavailable")).toHaveCount(0);
   } finally {
     await explorer.close();
   }

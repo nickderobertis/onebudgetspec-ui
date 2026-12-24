@@ -2,8 +2,9 @@
 //! (`onebudgetspec_core::testing`): `corpus <known|scale|requests> <out>`.
 //!
 //! - `<out>/github/stage-<n>.json`: what the GitHub stand-in answers at stage `n`, each
-//!   repository's Actions artifact listings (their body and `ETag`) by artifact name; a later
-//!   stage holds one or more newer base commits, saved as one more compact history file.
+//!   repository's Actions artifact listings (their body and `ETag`) by artifact name and its
+//!   base commits; a later stage holds one or more newer base commits, each having saved its
+//!   own results and, as the repository's [`Saves`] says, the compact history file too.
 //! - `<out>/github/archives/<id>.zip`: each artifact's archive, as Actions serves it.
 //! - `<out>/cache/`: for `known` and `scale`, the host cache filled from stage 0 by this
 //!   program, as another program sharing the host's cache would have filled it.
@@ -16,6 +17,7 @@
 //!   regressions, one opened before the last week, fixes, improvements, a gradual change, a
 //!   limit that changed, an unmeasured budget, labels and folders several deep. Stage 1 adds
 //!   one base commit; stage 2 four more, over which the oldest open regression is fixed.
+//!   `acme/site` saves those as results alone, which a reader folds; the others compact files.
 //! - `scale`: ten times today's data: 20 repositories holding 10,000 budgets, 5,000 of them
 //!   in one in folders 6 deep, 200 measured commits each, and one change with results for
 //!   3,000 budgets.
@@ -52,7 +54,18 @@ struct Repository {
     slug: String,
     history: Generated,
     stages: Vec<usize>,
+    saves: Saves,
     change: Option<Change>,
+}
+
+/// What a base push after stage 0 saves beside its own results, which every push saves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Saves {
+    /// The compact file too, as a repository whose `checkpoints.every` is 1 does.
+    Checkpoints,
+    /// Its results alone, as nine pushes in ten do at the default `checkpoints.every`: a
+    /// reader folds them onto the newest compact file.
+    Updates,
 }
 
 /// A pull request's saved result.
@@ -104,15 +117,16 @@ fn known() -> Vec<Repository> {
     let mut shop_settings = SavedAnalysis::default();
     shop_settings.confidence = Some(0.99);
     [
-        (site(), Some(site_settings)),
-        (shop(), Some(shop_settings)),
-        (docs(), None),
+        (site(), Some(site_settings), Saves::Updates),
+        (shop(), Some(shop_settings), Saves::Checkpoints),
+        (docs(), None, Saves::Checkpoints),
     ]
     .into_iter()
-    .map(|(scenario, settings)| Repository {
+    .map(|(scenario, settings, saves)| Repository {
         slug: scenario.repository.clone(),
         history: generated(&scenario, settings.as_ref()),
         stages: stages.clone(),
+        saves,
         change: None,
     })
     .collect()
@@ -321,6 +335,7 @@ fn scale() -> Vec<Repository> {
         slug: mono.repository.clone(),
         history,
         stages: vec![200],
+        saves: Saves::Checkpoints,
         change: Some(change),
     }];
     let others: Vec<Repository> = std::thread::scope(|scope| {
@@ -340,6 +355,7 @@ fn scale() -> Vec<Repository> {
                         slug: scenario.repository.clone(),
                         history: generated(&scenario, None),
                         stages: vec![200],
+                        saves: Saves::Checkpoints,
                         change: None,
                     }
                 })
@@ -373,6 +389,7 @@ fn requests() -> Vec<Repository> {
                 slug: scenario.repository.clone(),
                 history: generated(&scenario, None),
                 stages: vec![200, 201, 202],
+                saves: Saves::Checkpoints,
                 change: None,
             }
         })
@@ -482,10 +499,12 @@ fn listing(artifacts: &[Value]) -> Value {
 }
 
 #[derive(Clone)]
-/// What a stage holds of one repository: its listings by artifact name, and each archive's
+/// What a stage holds of one repository: its listings by artifact name, its commits, and each archive's
 /// files by artifact id.
 struct Held {
     listings: BTreeMap<String, Value>,
+    /// The base branch's commits, newest first.
+    commits: Vec<Value>,
     files: BTreeMap<u64, Vec<(String, Vec<u8>)>>,
     newest: DateTime<Utc>,
 }
@@ -504,40 +523,64 @@ fn stages(repository: &Repository, number: u64) -> Result<Vec<Held>, Failure> {
         .cloned()
         .collect();
     let mut results_artifacts = Vec::new();
-    if let Some(change) = &repository.change {
-        let id = number * 1000 + 500;
-        let bytes = serde_json::to_vec(&change.run)?;
-        let completed =
-            DateTime::parse_from_rfc3339(&change.run.run.completed_at)?.with_timezone(&Utc);
-        results_artifacts.push(artifact(
-            id,
-            number,
-            DEFAULT_RESULTS_ARTIFACT,
-            bytes.len(),
-            &change.branch,
-            &change.run.run.head_sha,
-            completed,
-        ));
-        files.insert(id, vec![(RUN_FILE.to_owned(), bytes)]);
-    }
+    let mut saved = 0;
+    let mut change = match &repository.change {
+        Some(change) => Some(change_artifact(change, number, &mut files)?),
+        None => None,
+    };
     for (stage, commits) in repository.stages.iter().enumerate() {
+        // Every base push saves its own results. Those a compact file covers are listed as
+        // GitHub lists them and never downloaded, so their archives are not written.
+        for (run, at) in repository
+            .history
+            .runs
+            .iter()
+            .zip(&repository.history.measured)
+        {
+            if !(saved..*commits).contains(at) {
+                continue;
+            }
+            let commit = &oldest_first[*at];
+            let id = number * 10_000 + *at as u64 * 2;
+            let bytes = serde_json::to_vec(run)?;
+            results_artifacts.insert(
+                0,
+                artifact(
+                    id,
+                    number,
+                    DEFAULT_RESULTS_ARTIFACT,
+                    bytes.len(),
+                    "main",
+                    &commit.sha,
+                    commit.committed_at + Duration::minutes(40),
+                ),
+            );
+            if stage > 0 && repository.saves == Saves::Updates {
+                files.insert(id, vec![(RUN_FILE.to_owned(), bytes)]);
+            }
+        }
+        saved = *commits;
+        if let Some(change) = change.take() {
+            results_artifacts.insert(0, change);
+        }
         let newest = &oldest_first[commits - 1];
-        let id = number * 1000 + stage as u64 + 1;
-        let bytes = pack(&repository.history, *commits)?;
-        let created = newest.committed_at + Duration::minutes(40);
-        history_artifacts.insert(
-            0,
-            artifact(
-                id,
-                number,
-                DEFAULT_HISTORY_ARTIFACT,
-                bytes.len(),
-                "main",
-                &newest.sha,
-                created,
-            ),
-        );
-        files.insert(id, vec![(PACK_FILE.to_owned(), bytes)]);
+        if stage == 0 || repository.saves == Saves::Checkpoints {
+            let id = number * 10_000 + *commits as u64 * 2 + 1;
+            let bytes = pack(&repository.history, *commits)?;
+            history_artifacts.insert(
+                0,
+                artifact(
+                    id,
+                    number,
+                    DEFAULT_HISTORY_ARTIFACT,
+                    bytes.len(),
+                    "main",
+                    &newest.sha,
+                    newest.committed_at + Duration::minutes(40),
+                ),
+            );
+            files.insert(id, vec![(PACK_FILE.to_owned(), bytes)]);
+        }
         let mut listings = BTreeMap::new();
         listings.insert(
             DEFAULT_HISTORY_ARTIFACT.to_owned(),
@@ -549,11 +592,48 @@ fn stages(repository: &Repository, number: u64) -> Result<Vec<Held>, Failure> {
         );
         held.push(Held {
             listings,
+            commits: oldest_first[..*commits].iter().rev().map(commit).collect(),
             files: files.clone(),
             newest: newest.committed_at,
         });
     }
     Ok(held)
+}
+
+/// `change`'s own results artifact, its archive put in `files`.
+fn change_artifact(
+    change: &Change,
+    number: u64,
+    files: &mut BTreeMap<u64, Vec<(String, Vec<u8>)>>,
+) -> Result<Value, Failure> {
+    let id = number * 10_000 + 9_000;
+    let bytes = serde_json::to_vec(&change.run)?;
+    let completed = DateTime::parse_from_rfc3339(&change.run.run.completed_at)?.with_timezone(&Utc);
+    let listed = artifact(
+        id,
+        number,
+        DEFAULT_RESULTS_ARTIFACT,
+        bytes.len(),
+        &change.branch,
+        &change.run.run.head_sha,
+        completed,
+    );
+    files.insert(id, vec![(RUN_FILE.to_owned(), bytes)]);
+    Ok(listed)
+}
+
+/// One base commit as GitHub's REST API lists it.
+fn commit(commit: &Commit) -> Value {
+    json!({
+        "sha": commit.sha,
+        "html_url": commit.url,
+        "parents": [],
+        "commit": {
+            "message": commit.summary,
+            "author": {"name": commit.author, "date": commit.committed_at},
+            "committer": {"name": commit.author, "date": commit.committed_at},
+        },
+    })
 }
 
 /// The provider a cache is filled from: a stage's listings and archives, as the stand-in
@@ -678,7 +758,7 @@ fn write_repository(
     Ok(Written {
         stages: held
             .iter()
-            .map(|state| json!({"listings": state.listings}))
+            .map(|state| json!({"listings": state.listings, "commits": state.commits}))
             .collect(),
         until: held[0].newest + Duration::hours(1),
         change: repository.change.as_ref().map(|change| {
