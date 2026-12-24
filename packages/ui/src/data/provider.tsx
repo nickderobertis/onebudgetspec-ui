@@ -536,7 +536,7 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
 /** Whether `error` is a source's answer that the history of the unit asked about is unavailable;
  * its message says why. */
 export function isHistoryUnavailable(error: unknown): boolean {
-  return error instanceof Error && (error as { code?: string }).code === "history_unavailable";
+  return error instanceof Error && "code" in error && error.code === "history_unavailable";
 }
 
 /** Whether `error` is a static source's answer that a change is not in its export. */
@@ -545,6 +545,6 @@ export function isNotInExport(error: unknown): boolean {
     error instanceof Error &&
     // A source from another copy of this package is not an instance of this one's class; its
     // name and code say what it is.
-    (error.name === "NotInExportError" || (error as { code?: string }).code === "not_in_export")
+    (error.name === "NotInExportError" || ("code" in error && error.code === "not_in_export"))
   );
 }

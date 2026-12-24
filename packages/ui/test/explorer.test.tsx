@@ -144,17 +144,27 @@ test("every page of the explorer over an export grouped by page", async () => {
     set?.call(search, "");
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const label = container.querySelectorAll<HTMLSelectElement>(".obs-filters select")[0];
-  await act(async () => {
-    if (!label) return;
-    label.value = "lab";
-    label.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  await act(async () => {
-    if (!label) return;
-    label.value = "";
-    label.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  // Opening the label filter reads the labels there are; choosing one narrows every list to it.
+  const label = container.querySelector<HTMLSelectElement>(".obs-filters select");
+  const choices = () => [...(label?.options ?? [])].map((option) => option.value);
+  const rows = () =>
+    [...container.querySelectorAll("ul[aria-label='Open regressions'] li.obs-row")].length;
+  await until(() => rows() > 1, "listed every open regression again");
+  const everyRow = rows();
+  expect(choices()).toEqual([""]);
+  await act(async () => label?.focus());
+  await until(() => choices().includes("lab"), "offered the labels");
+  const choose = (value: string) =>
+    act(async () => {
+      if (!label) return;
+      label.value = value;
+      label.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  await choose("lab");
+  expect(label?.value).toBe("lab");
+  await until(() => rows() < everyRow, "narrowed to the label");
+  await choose("");
+  await until(() => rows() === everyRow, "showed every label again");
 
   // One page's group, at a folder: its tree, its whole top changes and the folder's own list.
   await go(hrefOf({ page: "unit", unit: "page/docs", path: "guide/deep" }));
@@ -263,6 +273,74 @@ test("the explorer at phone width folds its budget's sections", async () => {
     ).toBe(true);
   } finally {
     window.matchMedia = media;
+  }
+});
+
+test("the overview asks for the sections below its first screen only once the reader nears them", async () => {
+  // A document here has no layout, so this gives every element a height and says itself which
+  // are near the screen; the browser suites hold the same over a real layout.
+  const watched = new Map<Element, () => void>();
+  class Observer {
+    readonly elements: Element[] = [];
+    constructor(readonly callback: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe(element: Element) {
+      this.elements.push(element);
+      this.callback([{ isIntersecting: false }]);
+      watched.set(element, () => this.callback([{ isIntersecting: true }]));
+    }
+    disconnect() {
+      for (const element of this.elements) watched.delete(element);
+    }
+  }
+  const { IntersectionObserver: was } = globalThis;
+  const measure = HTMLElement.prototype.getBoundingClientRect;
+  Object.assign(globalThis, { IntersectionObserver: Observer });
+  HTMLElement.prototype.getBoundingClientRect = () => new DOMRect(0, 5000, 100, 1);
+  try {
+    await go("#/");
+    const live = createStaticSource({ documents });
+    const asked: string[] = [];
+    const container = render(
+      <BudgetExplorer
+        source={{
+          list: (query, options) => {
+            asked.push(`list ${query.state?.join() ?? "any"}`);
+            return live.list(query, options);
+          },
+          tree: (query, options) => live.tree(query, options),
+          budget: (query, options) => live.budget(query, options),
+          change: (query, options) => live.change(query, options),
+          shifts: (query, options) => {
+            asked.push("shifts");
+            return live.shifts(query, options);
+          },
+        }}
+      />,
+    );
+    const waiting = () => [...container.querySelectorAll(".obs-not-reached")];
+    await until(
+      () => text(container).includes("Open regressions") && waiting().some((at) => watched.has(at)),
+      "showed the first screen",
+    );
+    expect(asked).not.toContain("shifts");
+    expect(asked).not.toContain("list fixed,accepted,better");
+    expect(text(container)).not.toContain("Top changes");
+    await act(async () => {
+      for (const at of waiting()) watched.get(at)?.();
+    });
+    await until(
+      () =>
+        text(container).includes("Top changes") &&
+        text(container).includes("When budgets shifted") &&
+        text(container).includes("Not measured"),
+      "drew the sections reached",
+    );
+    expect(asked).toContain("shifts");
+    expect(asked).toContain("list fixed,accepted,better");
+    expect(waiting()).toEqual([]);
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = measure;
+    Object.assign(globalThis, { IntersectionObserver: was });
   }
 });
 
