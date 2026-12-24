@@ -59,7 +59,7 @@ test.describe("a consumer with its own tokens and no stylesheet, grouped by page
   }) => {
     await open(page, "static.html");
     const list = page.getByRole("list", { name: "Every page's budgets" });
-    await expect(list.locator("li.obs-row").first()).toBeVisible();
+    await expect(list.getByRole("listitem").first()).toBeVisible();
     // Named as pages: every row says which page it is of.
     const where = await list.locator(".obs-row-desktop .obs-where").allTextContents();
     expect(where.length).toBeGreaterThan(70);
@@ -199,7 +199,7 @@ test.describe("the whole experience from the published library, over the export"
     // The open regressions come first, the biggest change first, and can be put in
     // alphabetical order.
     const top = mainList(page, "Open regressions");
-    await expect(top.locator("li.obs-row").first()).toBeVisible();
+    await expect(top.getByRole("listitem").first()).toBeVisible();
     const ranked = await rowIds(top);
     const worse = await page.evaluate(async () => {
       const { source } = (
@@ -241,7 +241,7 @@ test.describe("the whole experience from the published library, over the export"
     await expect(page).toHaveURL(/#\/unit\/page%2Fdocs\/guide%2Fdeep$/);
     // The folder's count is its rows.
     const deep = page.getByRole("main").getByRole("list", { name: "Budgets in guide/deep" });
-    await expect(deep.locator("li.obs-row").first()).toBeVisible();
+    await expect(deep.getByRole("listitem").first()).toBeVisible();
     const count = await tree
       .locator("li.obs-tree-node[data-path='guide/deep'] > .obs-tree-row .obs-tree-count")
       .first()

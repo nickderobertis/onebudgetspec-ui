@@ -92,7 +92,8 @@ export async function scrollsSideways(page: Page): Promise<boolean> {
 /** Scroll the explorer until every section it loads as the reader nears it has loaded, as a
  * reader scrolling to the end of the page does. */
 export async function reachEverything(page: Page): Promise<void> {
-  await page.locator("li.obs-row").first().waitFor();
+  await page.getByRole("listitem").first().waitFor();
+  // llmlint: ignore[e2e_uses_accessible_selectors] The marker of a section not loaded yet is hidden from assistive technology on purpose, so it has no role or name.
   const waiting = page.locator(".obs-not-reached");
   for (let left = await waiting.count(); left > 0; left = await waiting.count()) {
     await waiting.first().scrollIntoViewIfNeeded();

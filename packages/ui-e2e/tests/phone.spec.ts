@@ -37,7 +37,7 @@ test("by touch, the menu reaches a page's nested folders, filters narrow both, a
     page
       .getByRole("main")
       .getByRole("list", { name: "Open regressions" })
-      .locator("li.obs-row")
+      .getByRole("listitem")
       .first(),
   ).toBeVisible();
   await noSideways(page);
@@ -52,7 +52,7 @@ test("by touch, the menu reaches a page's nested folders, filters narrow both, a
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("docs page");
   // The whole page's top changes come first, before any folder is opened.
   const top = page.getByRole("main").getByRole("list", { name: "Top changes of docs page" });
-  await expect(top.locator("li.obs-row").first()).toBeVisible();
+  await expect(top.getByRole("listitem").first()).toBeVisible();
   await expect(page.getByRole("main").getByRole("list", { name: /^Budgets in / })).toHaveCount(0);
   await noSideways(page);
 
@@ -65,12 +65,12 @@ test("by touch, the menu reaches a page's nested folders, filters narrow both, a
   await noSideways(page);
   await tree.getByRole("link", { name: /deep/ }).tap();
   const deep = page.getByRole("main").getByRole("list", { name: "Budgets in guide/deep" });
-  await expect(deep.locator("li.obs-row").first()).toBeVisible();
+  await expect(deep.getByRole("listitem").first()).toBeVisible();
   await noSideways(page);
 
   // A search and a label narrow the list and the menu's folders.
   await page.goto(`${consumer.url}/explorer.html#/unit/page%2Fdocs`);
-  await expect(top.locator("li.obs-row").first()).toBeVisible();
+  await expect(top.getByRole("listitem").first()).toBeVisible();
   const allRows = await top.locator("li.obs-row").count();
   await page.getByRole("button", { name: "Menu" }).tap();
   const search = page.getByRole("searchbox", { name: "Search budgets" });

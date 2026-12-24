@@ -46,9 +46,14 @@ test("a list of 5,000 budgets reads one page first, more only as the reader scro
     expect(await list.locator("li.obs-row").count()).toBeLessThanOrEqual(100);
   }
   expect(seen).toBeGreaterThan(200);
-  asked = await calls(page);
+  // The last scroll's page may still be on its way; once every page asked for is drawn, each was
+  // asked for once.
+  await expect(async () => {
+    asked = await calls(page);
+    seen = Number(await list.getAttribute("data-rows"));
+    expect(asked.filter((call) => call.method === "list")).toHaveLength(seen / 50);
+  }).toPass({ timeout: 10_000 });
   const pages = asked.filter((call) => call.method === "list");
-  expect(pages.length).toBe(seen / 50);
   expect(pages.slice(1).map((call) => call.query.cursor)).toEqual(
     pages.slice(1).map((_, at) => String((at + 1) * 50)),
   );
