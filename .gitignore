@@ -16,3 +16,5 @@ apps/explorer-e2e/.corpora/
 apps/explorer-e2e/telemetry/
 # The explorer page a release build places in the crate for its build script to embed.
 crates/onebudgetspec-ui/page/
+# Raw coverage profiles an instrumented run leaves behind.
+*.profraw
