@@ -403,7 +403,7 @@ fn requests() -> Vec<Repository> {
 }
 
 /// A pull request's result: the newest base run on its own head, keeping `keep` budgets, the
-/// first of every hundred of them worse by twelve times its noise.
+/// first of every hundred of them measuring 15% more.
 fn pull_request(history: &Generated, keep: usize) -> Change {
     let mut run = history.runs.last().expect("a measured run").clone();
     let newest = history.base.commits.first().expect("a base commit").clone();
@@ -812,7 +812,7 @@ fn main() -> Result<(), Failure> {
     let mut states: Vec<BTreeMap<String, Value>> = vec![BTreeMap::new(); stage_count];
     let mut until = DateTime::<Utc>::MIN_UTC;
     let mut changes = Vec::new();
-    // Compressing 200 archives a repository is most of the work, and no two repositories share any.
+    // Compressing archives is most of the work, and no two repositories share any.
     let written: Vec<Result<Written, String>> = std::thread::scope(|scope| {
         let writing: Vec<_> = repositories
             .iter()
