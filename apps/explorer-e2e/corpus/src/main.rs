@@ -812,7 +812,7 @@ fn main() -> Result<(), Failure> {
     let mut states: Vec<BTreeMap<String, Value>> = vec![BTreeMap::new(); stage_count];
     let mut until = DateTime::<Utc>::MIN_UTC;
     let mut changes = Vec::new();
-    // Each repository written on its own thread: its archives, and its part of the cache.
+    // Compressing 200 archives a repository is most of the work, and no two repositories share any.
     let written: Vec<Result<Written, String>> = std::thread::scope(|scope| {
         let writing: Vec<_> = repositories
             .iter()

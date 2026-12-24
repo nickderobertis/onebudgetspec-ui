@@ -4,7 +4,7 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname, join, normalize } from "node:path";
+import { extname, join, sep } from "node:path";
 import { expect, test } from "@playwright/test";
 import { Explorer, type List, scratch, since } from "../support/journey";
 import { WORKSPACE } from "../support/server";
@@ -19,10 +19,11 @@ const KINDS: Record<string, string> = {
 /** Serve the files under `directory`, and nothing else. */
 async function host(directory: string): Promise<{ server: Server; url: string }> {
   const server = createServer((request, response) => {
-    const path = decodeURIComponent(new URL(request.url ?? "/", "http://site").pathname);
-    const file = join(directory, normalize(path === "/" ? "/index.html" : path));
     try {
-      if (request.method !== "GET") throw new Error("only files are served here");
+      const path = decodeURIComponent(new URL(request.url ?? "/", "http://site").pathname);
+      const file = join(directory, path === "/" ? "index.html" : path);
+      if (request.method !== "GET" || !file.startsWith(directory + sep))
+        throw new Error("only the site's files are served here");
       const body = readFileSync(file);
       response.writeHead(200, { "content-type": KINDS[extname(file)] ?? "text/plain" }).end(body);
     } catch {

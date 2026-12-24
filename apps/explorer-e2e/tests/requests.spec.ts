@@ -28,6 +28,10 @@ const sum = (parts: Spent[]): Spent => ({
   uncharged: parts.reduce((total, part) => total + part.uncharged, 0),
 });
 
+/** Whether `value` is what a look answers: the repositories whose history changed. */
+const isRefreshed = (value: unknown): value is { changed: unknown[] } =>
+  typeof value === "object" && value !== null && "changed" in value && Array.isArray(value.changed);
+
 /** One hour of use: the page opened, then looked at every ten minutes, the stand-in moving to
  * `newer` before the third look. */
 async function hour(page: Page, explorer: Explorer, newer: number) {
@@ -54,7 +58,8 @@ async function hour(page: Page, explorer: Explorer, newer: number) {
     // A person comes back to the tab.
     // llmlint: ignore[tests_mirror_real_usage] Headless Chromium keeps every page focused, so bringing another tab to the front raises no focus event here; this is the one the browser sends.
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const answer = (await (await looked).json()) as { changed: string[] };
+    const answer: unknown = await (await looked).json();
+    if (!isRefreshed(answer)) throw new Error(`the look answered ${JSON.stringify(answer)}`);
     await expect(page.getByRole("button", { name: "Look for newer results" })).toBeEnabled();
     const cost = spent(explorer.github.since(mark));
     (answer.changed.length > 0 ? found : empty).push(cost);

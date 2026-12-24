@@ -3,9 +3,7 @@
 // then `--set` over it, win for both; the command line given the same settings answers the same
 // documents.
 import { expect, type Page, test } from "@playwright/test";
-import { Explorer, type List, open, since } from "../support/journey";
-
-type Analysis = Record<string, { value: number; layer: string }>;
+import { Explorer, type List, open, present, since } from "../support/journey";
 
 /** Whether two documents say the same: equal but for the last bits of a figure, which two
  * builds may round otherwise. */
@@ -15,21 +13,16 @@ function same(left: unknown, right: unknown): boolean {
   if (Array.isArray(left) && Array.isArray(right))
     return left.length === right.length && left.every((each, at) => same(each, right[at]));
   if (left && right && typeof left === "object" && typeof right === "object") {
-    const a = Object.keys(left);
-    return (
-      a.length === Object.keys(right).length &&
-      a.every((key) =>
-        same((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]),
-      )
-    );
+    const a = Object.entries(left);
+    const b = new Map(Object.entries(right));
+    return a.length === b.size && a.every(([key, value]) => b.has(key) && same(value, b.get(key)));
   }
   return left === right;
 }
 
-const settled = <T extends object>(document: T) => {
-  const { observed_at: _, ...rest } = document as T & { observed_at?: string };
-  return rest;
-};
+/** `document` without when it was read, which two answers never share. */
+const settled = (document: object) =>
+  Object.fromEntries(Object.entries(document).filter(([name]) => name !== "observed_at"));
 
 /** The settings the unit page of `unit` shows, opened from its hint: each label's text. */
 async function shownSettings(page: Page, unit: string): Promise<string> {
@@ -93,7 +86,10 @@ test("each repository is judged by the settings it saved, a variable and then --
     // Each by its own saved settings, from its project file.
     const units = (await explorer.api<List>("units")).units;
     const analysis = (unit: string) =>
-      units.find((each) => each.unit === unit)?.analysis as Analysis;
+      present(
+        units.find((each) => each.unit === unit),
+        `unit ${unit}`,
+      ).analysis;
     expect(analysis("acme/site").min_noise_ratio).toMatchObject({ value: 3.5, layer: "project" });
     expect(analysis("acme/site").confidence).toMatchObject({ value: 0.997, layer: "default" });
     expect(analysis("acme/shop").min_noise_ratio).toMatchObject({ value: 3, layer: "default" });
@@ -109,7 +105,7 @@ test("each repository is judged by the settings it saved, a variable and then --
     const variable = { ONEBUDGETSPEC_ANALYSIS__MIN_NOISE_RATIO: "4" };
     await explorer.restart({ env: variable });
     for (const unit of (await explorer.api<List>("units")).units) {
-      expect((unit.analysis as Analysis).min_noise_ratio).toMatchObject({
+      expect(unit.analysis.min_noise_ratio).toMatchObject({
         value: 4,
         layer: "environment",
       });
@@ -125,7 +121,7 @@ test("each repository is judged by the settings it saved, a variable and then --
     const flag = ["--set", "analysis.min_noise_ratio=5"];
     await explorer.restart({ env: variable, args: flag });
     for (const unit of (await explorer.api<List>("units")).units) {
-      expect((unit.analysis as Analysis).min_noise_ratio).toMatchObject({
+      expect(unit.analysis.min_noise_ratio).toMatchObject({
         value: 5,
         layer: "flag",
       });
@@ -134,7 +130,7 @@ test("each repository is judged by the settings it saved, a variable and then --
     const shop = (await explorer.api<List>("units")).units.find(
       (unit) => unit.unit === "acme/shop",
     );
-    expect((shop?.analysis as Analysis | undefined)?.confidence).toMatchObject({
+    expect(shop?.analysis.confidence).toMatchObject({
       value: 0.99,
       layer: "project",
     });

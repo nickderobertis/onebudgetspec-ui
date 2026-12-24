@@ -57,14 +57,21 @@ interface Opened {
   asked: string[];
 }
 
+declare global {
+  interface Window {
+    /** When the page being timed was asked for, and when it was drawn, as `arm` notes them. */
+    openedAt?: number;
+    readyAt?: number | undefined;
+  }
+}
+
 /** In the page: from now, check each frame whether `selector` is drawn, and note when. */
 function arm(selector: string): void {
-  const page = window as unknown as { openedAt?: number; readyAt?: number | undefined };
-  page.openedAt = performance.now();
-  page.readyAt = undefined;
+  window.openedAt = performance.now();
+  window.readyAt = undefined;
   const check = () => {
     const element = document.querySelector(selector);
-    if (element && element.getBoundingClientRect().height > 0) page.readyAt = performance.now();
+    if (element && element.getBoundingClientRect().height > 0) window.readyAt = performance.now();
     else requestAnimationFrame(check);
   };
   requestAnimationFrame(check);
@@ -92,19 +99,22 @@ async function opened(
     await page.evaluate(arm, selector);
   }
   await go();
-  await page.waitForFunction(() => (window as { readyAt?: number }).readyAt !== undefined, null, {
+  await page.waitForFunction(() => window.readyAt !== undefined, null, {
     timeout: 30_000,
   });
   const first = asked.slice(from).filter((each) => route(each) !== "refresh");
   const timed = await page.evaluate(() => {
-    const { openedAt = 0, readyAt = 0 } = window as { openedAt?: number; readyAt?: number };
-    const api = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).filter(
-      (entry) =>
-        entry.name.includes("/api/") &&
-        !entry.name.includes("/api/refresh") &&
-        entry.startTime >= openedAt &&
-        entry.startTime <= readyAt,
-    );
+    const { openedAt = 0, readyAt = 0 } = window;
+    const api = performance
+      .getEntriesByType("resource")
+      .filter(
+        (entry): entry is PerformanceResourceTiming =>
+          entry instanceof PerformanceResourceTiming &&
+          entry.name.includes("/api/") &&
+          !entry.name.includes("/api/refresh") &&
+          entry.startTime >= openedAt &&
+          entry.startTime <= readyAt,
+      );
     return {
       ready: readyAt - openedAt,
       server: api.reduce((sum, entry) => sum + (entry.responseStart - entry.requestStart), 0),

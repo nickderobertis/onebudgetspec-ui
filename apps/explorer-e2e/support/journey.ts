@@ -208,10 +208,13 @@ export interface Row {
   regression?: { opened_at: string; state: string } | null;
 }
 
+/** A unit's settings in force, each with the layer it came from. */
+export type Analysis = Partial<Record<string, { value: number; layer: string }>>;
+
 /** A list document, as far as the journeys read it. */
 export interface List {
   window: { since: string; until: string };
-  units: { unit: string; label: string; totals: Record<string, number>; analysis: unknown }[];
+  units: { unit: string; label: string; totals: Record<string, number>; analysis: Analysis }[];
   totals: Record<string, number>;
   rows: Row[];
   next_cursor?: string;

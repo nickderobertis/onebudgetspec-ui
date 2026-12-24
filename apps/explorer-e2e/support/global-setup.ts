@@ -25,7 +25,7 @@ export default function globalSetup(): void {
     try {
       execFileSync(CORPUS_BINARY, [name, out], { stdio: ["ignore", "ignore", "pipe"] });
     } catch (error) {
-      const said = (error as { stderr?: Buffer }).stderr?.toString() ?? String(error);
+      const said = error instanceof Error && "stderr" in error ? error.stderr : error;
       throw new Error(`could not write the ${name} corpus: ${said}`);
     }
   }

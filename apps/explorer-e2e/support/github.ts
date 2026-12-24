@@ -83,6 +83,7 @@ export class GitHubStandIn {
       }
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    // Listening on a TCP port, so its address is never a pipe's name.
     const { port } = server.address() as AddressInfo;
     standIn = new GitHubStandIn(join(directory, "github"), server, `http://127.0.0.1:${port}`);
     return standIn;
@@ -148,7 +149,7 @@ export class GitHubStandIn {
     const authorization = request.headers.authorization ?? "";
     if (!/^(token|Bearer) \S+/.test(authorization)) return fail(401, "Requires authentication");
     if (method !== "GET") return fail(404, "Not Found");
-    const [route, query = ""] = path.split("?", 2) as [string, string?];
+    const [route = "", query = ""] = path.split("?", 2);
     const parameters = new URLSearchParams(query);
     const whole = (name: string, absent: number) => {
       const given = parameters.get(name);
@@ -169,7 +170,7 @@ export class GitHubStandIn {
     };
     const branch = /^\/repos\/([^/]+\/[^/]+)\/commits$/.exec(route);
     if (branch) {
-      const held = this.state().repos[branch[1] as string];
+      const held = this.state().repos[branch[1] ?? ""];
       if (!held) return fail(404, "Not Found");
       const { items, headers } = paged(held.commits);
       return reply(200, JSON.stringify(items), {
@@ -178,7 +179,7 @@ export class GitHubStandIn {
       });
     }
     const named = /^\/repos\/([^/]+\/[^/]+)\/actions\/artifacts(?:\/(\d+)\/zip)?$/.exec(route);
-    const repository = named ? this.state().repos[named[1] as string] : undefined;
+    const repository = named ? this.state().repos[named[1] ?? ""] : undefined;
     if (!named || !repository) return fail(404, "Not Found");
     if (named[2]) {
       const known = Object.values(repository.listings).some((listed) =>
