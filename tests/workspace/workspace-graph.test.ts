@@ -1,5 +1,6 @@
 // The four projects stand in one Nx graph, and a change inside one selects that project and
-// the projects depending on it — never the tests of a project that does not depend on it.
+// the projects depending on it — never the tests of a project that does not depend on it. The
+// workspace suite depends on every project: it scans every source (github-access.test.ts).
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
@@ -127,9 +128,9 @@ test.each([
     "packages/ui/src/root.tsx",
     ["explorer", "explorer-e2e", "release-e2e", "ui", "ui-e2e", "workspace"],
   ],
-  ["packages/ui-e2e/tests/consumer.spec.ts", ["ui-e2e"]],
-  ["apps/explorer/src/app.tsx", ["explorer", "explorer-e2e"]],
-  ["apps/explorer-e2e/tests/explorer.spec.ts", ["explorer-e2e"]],
+  ["packages/ui-e2e/tests/consumer.spec.ts", ["ui-e2e", "workspace"]],
+  ["apps/explorer/src/app.tsx", ["explorer", "explorer-e2e", "workspace"]],
+  ["apps/explorer-e2e/tests/explorer.spec.ts", ["explorer-e2e", "workspace"]],
 ])("a change to %s selects exactly %p", (file, expected) => {
   expect(affected(file)).toEqual(expected);
 });

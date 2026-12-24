@@ -8,7 +8,11 @@
     "onebudgetspec-ui-coverage",
     "onebudgetspec-ui-root",
     "onebudgetspec-ui",
-    "ui"
+    "ui",
+    "ui-e2e",
+    "explorer",
+    "explorer-e2e",
+    "release-e2e"
   ],
   "targets": {
     "test": {
