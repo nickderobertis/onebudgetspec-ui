@@ -239,18 +239,22 @@ test("every page at ten times today's data first asks only for what it shows, lo
       `ul[aria-label="Top changes of ${MONO}"]:not(:has(li.obs-row:not([data-id^="budget-012"]))) li.obs-row`,
     ));
     pages.push(all);
-    const searched = asked.filter((each) => param(each, "search") === "budget-012");
-    expect(
-      searched.filter((each) => route(each) === "tree").map((each) => param(each, "path")),
-    ).toEqual([null]);
-    for (const each of searched.filter((each) => route(each) === "list")) {
+    const searched = () => asked.filter((each) => param(each, "search") === "budget-012");
+    await expect
+      .poll(() =>
+        searched()
+          .filter((each) => route(each) === "tree")
+          .map((each) => param(each, "path")),
+      )
+      .toEqual([null]);
+    for (const each of searched().filter((each) => route(each) === "list")) {
       expect(Number(param(each, "limit"))).toBeLessThanOrEqual(50);
     }
     await tree.getByRole("button", { name: "Open services" }).click();
     await expect
       .poll(() =>
-        asked
-          .filter((each) => route(each) === "tree" && param(each, "search") === "budget-012")
+        searched()
+          .filter((each) => route(each) === "tree")
           .map((each) => param(each, "path")),
       )
       .toEqual([null, "services"]);
