@@ -2,7 +2,8 @@
 // addresses over an export grouped by page, and newer results over a live server running the
 // released command line, found by a page opening, a person returning and a person asking.
 import { afterAll, beforeAll, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { act, type ReactNode } from "react";
+import { createServer } from "node:http";
+import { act, type ReactNode, useState } from "react";
 import { createHttpSource, type Fetch } from "../src/data/http";
 import {
   BudgetDataProvider,
@@ -463,6 +464,76 @@ test("leaving a page before it is answered withdraws its questions, and returnin
     "showed the repository once returned to",
   );
   expect(container.querySelector("[role=alert]")).toBeNull();
+});
+
+/** A server that answers nothing, and what each request it holds was asked and whether its
+ * client has hung up. */
+async function holdingServer() {
+  const held: { path: string; hungUp: boolean }[] = [];
+  const server = createServer((request, response) => {
+    const entry = { path: new URL(request.url ?? "/", "http://held").pathname, hungUp: false };
+    held.push(entry);
+    response.on("close", () => {
+      entry.hungUp = true;
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("it listens on no port");
+  return {
+    held,
+    url: `http://127.0.0.1:${address.port}`,
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+/** A view of one budget, while it is shown. */
+function OneBudget(): ReactNode {
+  useBudgetStory({ unit: SITE, file: "pages/home/budgets.yaml", id: "lcp-ms" });
+  return null;
+}
+
+/** Two views of the same budget, and a button that closes one. */
+function TwoViews(): ReactNode {
+  const [views, setViews] = useState(["first", "second"]);
+  return (
+    <div>
+      <button type="button" onClick={() => setViews(views.slice(1))}>
+        Close one
+      </button>
+      {views.map((view) => (
+        <OneBudget key={view} />
+      ))}
+    </div>
+  );
+}
+
+test("a question two views share stays with the server until the last of them leaves, which hangs up", async () => {
+  const server = await holdingServer();
+  try {
+    const container = render(
+      <BudgetDataProvider
+        source={createHttpSource({ baseUrl: `${server.url}/api`, fetch: nativeFetch })}
+        autoRefresh={false}
+      >
+        <TwoViews />
+      </BudgetDataProvider>,
+    );
+    await until(() => server.held.length > 0, "asked the server");
+    const closeOne = () => act(async () => container.querySelector("button")?.click());
+    await closeOne();
+    // Long past the turn in which a question nobody wants is withdrawn.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(server.held).toEqual([{ path: "/api/budget", hungUp: false }]);
+    await closeOne();
+    await until(() => server.held[0]?.hungUp === true, "hung up once nobody waited");
+    expect(server.held).toHaveLength(1);
+  } finally {
+    server.close();
+  }
 });
 
 test("the explorer over live data looks when asked and says when a look failed", async () => {
