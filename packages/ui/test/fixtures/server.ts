@@ -225,6 +225,11 @@ async function handle(
   if (typeof args === "string")
     return send(response, 400, { error: { code: "invalid", message: args } });
   const result = await history.run([...args, "--json"]);
+  // One budget of a unit whose history is unavailable: its document, as the server answers it.
+  if (result.code === 2 && result.stdout) {
+    const { reason } = JSON.parse(result.stdout) as { reason: string };
+    return send(response, 503, { error: { code: "history_unavailable", message: reason } });
+  }
   if (result.code !== 0) {
     return send(response, result.code === 2 ? 404 : 502, {
       error: { code: result.code === 2 ? "refused" : "failed", message: result.stderr.trim() },

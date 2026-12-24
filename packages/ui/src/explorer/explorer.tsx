@@ -4,6 +4,7 @@ import { RangeStrip } from "../charts/range-strip";
 import { ShiftTimeline } from "../charts/shift-timeline";
 import {
   BudgetDataProvider,
+  isHistoryUnavailable,
   useBudgetList,
   useBudgetPages,
   useBudgetRefresh,
@@ -41,6 +42,7 @@ import {
   verdictText,
 } from "../lists/parts";
 import { StepList } from "../lists/step-list";
+import { UnavailableMark } from "../lists/unavailable";
 import { WindowPicker } from "../lists/window-picker";
 import { WorseBadge } from "../lists/worse-badge";
 import {
@@ -59,6 +61,7 @@ import {
   type RenderLink,
   useUiSettings,
 } from "../shared/ui";
+import { unavailableReason } from "../shared/unavailable";
 import { SortControl } from "../sort/sort-control";
 import { hrefOf, type Route, routeOf } from "./route";
 
@@ -226,7 +229,13 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
                 >
                   <span>{unit.label}</span>
                   <WorseBadge count={unit.totals.worse} />
-                  <span className="obs-count">{unit.totals.budgets.toLocaleString("en-US")}</span>
+                  {unavailableReason(unit) ? (
+                    <span className="obs-count" title={unavailableReason(unit)}>
+                      Unavailable
+                    </span>
+                  ) : (
+                    <span className="obs-count">{unit.totals.budgets.toLocaleString("en-US")}</span>
+                  )}
                 </a>
                 {routeUnit === unit.unit ? (
                   <BudgetTree
@@ -624,6 +633,18 @@ function UnitPage({
   useLookOnOpen([route.unit], `unit ${route.unit}`, whole.data !== undefined);
   const unitLabels = Object.fromEntries(labels);
   const analyses = useAnalyses(route.unit, unit?.analysis);
+  const listed = whole.data?.units[0] ?? unit;
+  const reason = listed && unavailableReason(listed);
+  if (reason) {
+    return (
+      <div className="obs-unit-facts">
+        <UnavailableMark reason={reason} of={listed.label} />
+        {listed.refreshed_at ? (
+          <span className="obs-quiet">refreshed {formatTime(listed.refreshed_at)}</span>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <>
       <div className="obs-unit-facts">
@@ -749,7 +770,9 @@ function BudgetPage({
   const settings = useUiSettings();
   const wide = useWide();
   if (story.error)
-    return (
+    return isHistoryUnavailable(story.error) ? (
+      <UnavailableMark reason={story.error.message} of={labels.get(route.unit) ?? route.unit} />
+    ) : (
       <p role="alert" className="obs-error">
         {story.error.message}
       </p>

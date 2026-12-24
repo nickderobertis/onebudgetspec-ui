@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { HistoryShifts } from "../data/types";
 import { formatDay, formatSigma, formatTime, shortSha, toneOf } from "../shared/format";
 import { cx, type PartClassNames, part } from "../shared/ui";
+import { unavailableReason } from "../shared/unavailable";
 import { timeOf, timeTick, useWidth } from "./measure";
 
 /** Props of {@link ShiftTimeline}. */
@@ -31,6 +32,12 @@ export function ShiftTimeline({
   const [ref, width] = useWidth<HTMLDivElement>(640);
   const units = shifts.units.map((unit) => unit.unit);
   for (const shift of shifts.shifts) if (!units.includes(shift.unit)) units.push(shift.unit);
+  const reasons = new Map(
+    shifts.units.flatMap((unit) => {
+      const reason = unavailableReason(unit);
+      return reason === undefined ? [] : [[unit.unit, reason] as const];
+    }),
+  );
   const height = units.length * ROW + 28;
   const x = scaleTime<number>({
     domain: [new Date(shifts.window.since), new Date(shifts.window.until)],
@@ -45,7 +52,7 @@ export function ShiftTimeline({
         height={height}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
-        aria-label={`${shifts.shifts.length} ${shifts.shifts.length === 1 ? "shift" : "shifts"} from ${formatTime(shifts.window.since)} to ${formatTime(shifts.window.until)}`}
+        aria-label={`${shifts.shifts.length} ${shifts.shifts.length === 1 ? "shift" : "shifts"} from ${formatTime(shifts.window.since)} to ${formatTime(shifts.window.until)}${reasons.size > 0 ? `; history unavailable for ${[...reasons.keys()].map((unit) => labels[unit] ?? unit).join(", ")}` : ""}`}
       >
         {units.map((unit, row) => (
           <Group
@@ -57,11 +64,18 @@ export function ShiftTimeline({
             <text className="obs-chart-label" x={0} y={4}>
               {labels[unit] ?? unit}
             </text>
-            <Line
-              from={{ x: LABEL_WIDTH, y: 0 }}
-              to={{ x: width - 12, y: 0 }}
-              className="obs-chart-grid"
-            />
+            {reasons.has(unit) ? (
+              <text className="obs-chart-label" x={LABEL_WIDTH} y={4} data-part="unavailable">
+                History unavailable
+                <title>{reasons.get(unit)}</title>
+              </text>
+            ) : (
+              <Line
+                from={{ x: LABEL_WIDTH, y: 0 }}
+                to={{ x: width - 12, y: 0 }}
+                className="obs-chart-grid"
+              />
+            )}
             {shifts.shifts
               .filter((shift) => shift.unit === unit)
               .map((shift) => (

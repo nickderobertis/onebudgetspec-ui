@@ -44,6 +44,9 @@ export type Analysis = HistoryTree["analysis"];
 export type AnalysisSetting = Analysis["confidence"];
 /** One unit a list answered for. */
 export type ListedUnit = HistoryList["units"][number];
+/** What a document says of a unit whose history cannot be given whole: one of the two is set, and
+ * the document then holds nothing of that unit. Neither is set where its history is available. */
+export type UnavailableCause = Pick<ListedUnit, "past_fold_limit" | "listing_incomplete">;
 /** One measurement of a budget. */
 export type BudgetPoint = HistoryBudget["points"][number];
 /** One baseline step of a budget's story. */

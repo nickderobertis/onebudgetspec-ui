@@ -1,3 +1,4 @@
+import { unavailableReason } from "../shared/unavailable";
 import { type Fetch, isRecord } from "./http";
 import { compareBudgets } from "./order";
 import {
@@ -28,6 +29,7 @@ import {
   type Suspects,
   type Totals,
   type TreeQuery,
+  type UnavailableCause,
   type Window,
 } from "./types";
 import { windowOf } from "./window";
@@ -225,6 +227,7 @@ export function createStaticSource(
         path,
         window,
         analysis: unit.analysis,
+        ...causeOf(unit),
         totals: totalsOf(rows),
         children: [...children.entries()]
           .sort(([left], [right]) => byText(left, right))
@@ -268,6 +271,9 @@ export function createStaticSource(
       }
       const key = held?.row.key ?? removed?.key;
       if (!key) {
+        const listed = loaded.units.find((unit) => unit.unit === q.unit);
+        const reason = listed && unavailableReason(listed);
+        if (reason) throw new BudgetSourceError(reason, { code: "history_unavailable" });
         throw new BudgetSourceError(`${q.unit} holds no budget ${q.id} in ${q.file}`, {
           status: 404,
           code: "not_found",
@@ -326,7 +332,7 @@ export function createStaticSource(
         .filter((shift) => !q.units?.length || q.units.includes(shift.unit));
       const units = loaded.units
         .filter((unit) => !q.units?.length || q.units.includes(unit.unit))
-        .map((unit) => ({ unit: unit.unit, analysis: unit.analysis }));
+        .map((unit) => ({ unit: unit.unit, analysis: unit.analysis, ...causeOf(unit) }));
       return { schema_version: 1, window, units, shifts };
     },
 
@@ -420,7 +426,8 @@ function arrange(index: HistoryIndex, groupBy: GroupBy | undefined): Loaded {
   const units = new Map<string, ListedUnit>();
   const analyses = new Map<string, Analysis[]>();
   for (const unit of index.units) {
-    if (!groupBy) {
+    // A repository whose history is unavailable has no row to regroup, so it stands as itself.
+    if (!groupBy || unavailableReason(unit) !== undefined) {
       units.set(unit.unit, unit);
       analyses.set(unit.unit, [unit.analysis]);
     }
@@ -448,6 +455,15 @@ function arrange(index: HistoryIndex, groupBy: GroupBy | undefined): Loaded {
   // a later one writes it on each, `null` for a budget commits do not cause.
   const carries = index.rows.some((row) => row.changes.some((change) => "suspects" in change));
   return { index, held, units: ordered, analyses, byOrigin, carries };
+}
+
+/** The mark `unit` carries where its history is unavailable, for another document of it. */
+function causeOf(unit: UnavailableCause): UnavailableCause {
+  const { past_fold_limit, listing_incomplete } = unit;
+  return {
+    ...(past_fold_limit ? { past_fold_limit } : {}),
+    ...(listing_incomplete ? { listing_incomplete } : {}),
+  };
 }
 
 function sameAnalysis(left: Analysis, right: Analysis): boolean {

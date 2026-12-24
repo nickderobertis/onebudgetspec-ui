@@ -20,4 +20,5 @@ export {
   type RenderCommitExtra,
   type RenderLink,
 } from "./shared/ui";
+export { unavailableReason } from "./shared/unavailable";
 export { SortControl, type SortControlProps } from "./sort/index";

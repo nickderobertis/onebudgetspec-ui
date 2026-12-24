@@ -12,6 +12,7 @@ import {
   type RenderLink,
   useUiSettings,
 } from "../shared/ui";
+import { unavailableReason } from "../shared/unavailable";
 import { Hint } from "./hint";
 import {
   changeText,
@@ -24,6 +25,7 @@ import {
   suspectsUnavailable,
   verdictText,
 } from "./parts";
+import { UnavailableMark } from "./unavailable";
 
 /** The parts of a {@link BudgetList} a consumer can class. */
 export type BudgetListPart =
@@ -93,6 +95,12 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     () => new Map((pages.data?.units ?? []).map((unit) => [unit.unit, unit.label])),
     [pages.data],
   );
+  const missing = (given ? [] : (pages.data?.units ?? [])).flatMap((unit) => {
+    const reason = unavailableReason(unit);
+    const of = props.unitLabels?.[unit.unit] ?? unit.label;
+    return reason === undefined ? [] : [{ unit: unit.unit, label: of, reason }];
+  });
+  const noneAvailable = missing.length > 0 && missing.length === pages.data?.units.length;
   const repeated = useMemo(() => {
     const units = new Map<string, Set<string>>();
     for (const row of rows) {
@@ -200,7 +208,12 @@ export function BudgetList(props: BudgetListProps): ReactNode {
           style={{ height: Math.max(1, (rows.length - end) * ROW_ESTIMATE) }}
         />
       </ul>
-      {!pages.loading && rows.length === 0 ? (
+      {missing.map(({ unit, label: of, reason }) => (
+        <p key={unit} className="obs-unavailable-unit">
+          {of} <UnavailableMark reason={reason} of={of} />
+        </p>
+      ))}
+      {!pages.loading && rows.length === 0 && !noneAvailable ? (
         <p className={part("obs-empty", "empty", classNames)}>{emptyText}</p>
       ) : null}
       {pages.loading ? <p className="obs-quiet obs-loading">Loading…</p> : null}

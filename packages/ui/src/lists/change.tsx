@@ -17,8 +17,10 @@ import {
   type RenderLink,
   useUiSettings,
 } from "../shared/ui";
+import { unavailableReason } from "../shared/unavailable";
 import { Hint } from "./hint";
 import { changeText, OwnLink, Reason, StepGlyph, SuspectRef, verdictText } from "./parts";
+import { UnavailableMark } from "./unavailable";
 
 /** What a change component shows: a change asked through the nearest provider, or its document. */
 export type ChangeInput =
@@ -57,6 +59,7 @@ export function ChangeSummary(props: ChangeSummaryProps): ReactNode {
   if (error) return <Failure error={error} />;
   if (!data) return <p className="obs-quiet">Loading…</p>;
   const totals = data.totals;
+  const reason = unavailableReason(data);
   const parts = (
     ["worse", "fixed", "accepted", "better", "normal", "learning", "unmeasured"] as const
   )
@@ -66,7 +69,13 @@ export function ChangeSummary(props: ChangeSummaryProps): ReactNode {
     <p className={cx("obs-change-summary", props.className)} data-state={data.state}>
       <span className="obs-change-ref">{data.ref}</span>
       {data.head ? <span className="obs-quiet obs-mono"> {shortSha(data.head)}</span> : null}
-      <span>: {STATE_SENTENCE[data.state]}</span>
+      {reason ? (
+        <span>
+          : not judged <UnavailableMark reason={reason} of={data.unit} />
+        </span>
+      ) : (
+        <span>: {STATE_SENTENCE[data.state]}</span>
+      )}
       {data.state === "measured" ? (
         <span>
           ; {parts.join(", ")} of {counted(totals.budgets, "budget")}
@@ -75,7 +84,7 @@ export function ChangeSummary(props: ChangeSummaryProps): ReactNode {
       {totals.over_limit > 0 ? (
         <span>, {totals.over_limit.toLocaleString("en-US")} over their limit</span>
       ) : null}
-      {data.reason ? <span className="obs-quiet"> ({data.reason})</span> : null}
+      {data.reason && !reason ? <span className="obs-quiet"> ({data.reason})</span> : null}
     </p>
   );
 }
@@ -96,6 +105,8 @@ export function ChangeBudgets(props: ChangeBudgetsProps): ReactNode {
   const { renderLink, renderCommitExtra } = useUiSettings(props);
   if (error) return <Failure error={error} />;
   if (!data) return <p className="obs-quiet">Loading…</p>;
+  // The summary says why; a list here would read as a change that measured nothing.
+  if (unavailableReason(data)) return null;
   return (
     <div className={cx("obs-change-budgets", props.className)}>
       <ul className="obs-list" aria-label={`Budgets of ${data.ref}`}>
