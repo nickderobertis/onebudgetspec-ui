@@ -7,6 +7,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { isRefreshed } from "../support/documents";
 import type { GitHubRequest } from "../support/github";
 import { CORPORA, Explorer } from "../support/journey";
 
@@ -27,10 +28,6 @@ const sum = (parts: Spent[]): Spent => ({
   charged: parts.reduce((total, part) => total + part.charged, 0),
   uncharged: parts.reduce((total, part) => total + part.uncharged, 0),
 });
-
-/** Whether `value` is what a look answers: the repositories whose history changed. */
-const isRefreshed = (value: unknown): value is { changed: unknown[] } =>
-  typeof value === "object" && value !== null && "changed" in value && Array.isArray(value.changed);
 
 /** One hour of use: the page opened, then looked at every ten minutes, the stand-in moving to
  * `newer` before the third look. */

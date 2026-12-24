@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { type Check, isList, isRecord, type List } from "./documents";
 import { GitHubStandIn } from "./github";
 import { type Served, serve, WORKSPACE } from "./server";
 
@@ -22,9 +23,6 @@ export interface Facts {
   until: string;
   changes: { unit: string; ref: string; head: string; results: number }[];
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isFacts = (value: unknown): value is Facts =>
   isRecord(value) &&
@@ -52,14 +50,14 @@ export function facts(name: string): Facts {
   return read;
 }
 
-/** `value` as the history document a journey asked for by its type: one of onebudgetspec's
- * version 1 documents, whose schema onebudgetspec's own tests hold. */
-function document<T>(value: unknown, asked: string): T {
-  if (!isRecord(value) || value.schema_version !== 1) {
-    throw new Error(`${asked} answered no version 1 document: ${JSON.stringify(value)}`);
+/** `value`, what `asked` answered, once `is` finds it a version 1 document of the kind asked for. */
+function document<T>(value: unknown, is: Check<T>, asked: string): T {
+  if (!isRecord(value) || value.schema_version !== 1 || !is(value)) {
+    throw new Error(
+      `${asked} answered no such version 1 document: ${JSON.stringify(value).slice(0, 2000)}`,
+    );
   }
-  // Its version names its shape, and a journey reads only fields that shape has.
-  return value as T;
+  return value;
 }
 
 /** `value`, which `what` says must be there. */
@@ -115,18 +113,23 @@ export class Explorer {
   }
 
   /** The API's answer to `path`, such as `list?state=worse`. */
-  async api<T>(path: string): Promise<T> {
+  async api<T>(path: string, is: Check<T>): Promise<T> {
     const response = await fetch(`${this.url}/api/${path}`);
     const body: unknown = await response.json();
     if (!response.ok)
       throw new Error(`${path} answered ${response.status}: ${JSON.stringify(body)}`);
-    return document<T>(body, path);
+    return document(body, is, path);
   }
 
   /** The released command line's JSON answer to `args`, over this explorer's cache. */
-  cli<T>(args: string[], env: Record<string, string> = {}): T {
+  cli<T>(args: string[], is: Check<T>, env: Record<string, string> = {}): T {
     const said = this.onebudgetspec([...args, "--json"], env);
-    return document<T>(JSON.parse(said), args.join(" "));
+    return document(JSON.parse(said), is, args.join(" "));
+  }
+
+  /** The list the released command line answers to `args`. */
+  listed(args: string[]): List {
+    return this.cli(args, isList);
   }
 
   /** What the released command line prints for `args`, over this explorer's cache. */
@@ -195,29 +198,6 @@ export function scratch(prefix: string): string {
   const directory = mkdtempSync(join(tmpdir(), `obs-explorer-${prefix}-`));
   mkdirSync(directory, { recursive: true });
   return directory;
-}
-
-/** A budget row as every list document holds it. */
-export interface Row {
-  unit: string;
-  id: string;
-  file: string;
-  state: string;
-  path: string[];
-  suspects?: { commits: { sha: string; url?: string | null }[] } | null;
-  regression?: { opened_at: string; state: string } | null;
-}
-
-/** A unit's settings in force, each with the layer it came from. */
-export type Analysis = Partial<Record<string, { value: number; layer: string }>>;
-
-/** A list document, as far as the journeys read it. */
-export interface List {
-  window: { since: string; until: string };
-  units: { unit: string; label: string; totals: Record<string, number>; analysis: Analysis }[];
-  totals: Record<string, number>;
-  rows: Row[];
-  next_cursor?: string;
 }
 
 /** The window's start the explorer asks from at first: the last 7 days up to `until`. */

@@ -2,22 +2,8 @@
 // it was drawn from: each point at its time and value, each baseline step at its mean inside
 // its expected range, the limit at each level it had, and each suspected commit at its time.
 import { expect, type Page } from "@playwright/test";
+import type { Story } from "./documents";
 import { present } from "./journey";
-
-/** One budget's story, as far as its chart draws it. */
-export interface Story {
-  points: {
-    measured_at: string;
-    value: number;
-    stretch: number;
-    limit?: number | null;
-    commit?: { sha: string } | null;
-  }[];
-  steps: { stretch: number; from: string; to: string; mean: number; low: number; high: number }[];
-  row: {
-    suspects?: { commits: { sha: string; committed_at: string; url?: string | null }[] } | null;
-  };
-}
 
 interface Tick {
   at: number;

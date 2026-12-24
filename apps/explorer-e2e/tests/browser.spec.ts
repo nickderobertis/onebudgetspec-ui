@@ -2,17 +2,9 @@
 // behind the real `gh` and read by the built binary, as a person at a desktop uses them. Every
 // expectation is the released `onebudgetspec`'s own answer over the same cache, or the API's.
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
-import { holdsChart, type Story } from "../support/chart";
-import {
-  Explorer,
-  keys,
-  type List,
-  open,
-  present,
-  type Row,
-  scrolledRows,
-  since,
-} from "../support/journey";
+import { holdsChart } from "../support/chart";
+import { isStory, type Row } from "../support/documents";
+import { Explorer, keys, open, present, scrolledRows, since } from "../support/journey";
 
 // llmlint: ignore-file[e2e_uses_accessible_selectors] A person acts here by role and name; what stays a selector reads one figure out of a row, tile or folder that holds several, both layouts of a row being in the page at once, by the part names and budget keys the library publishes for it.
 let explorer: Explorer;
@@ -45,7 +37,7 @@ const main = (page: Page) => page.getByRole("main");
 
 /** The command line's open regressions of the three repositories together, in its order. */
 function openRegressions(from: string): Row[] {
-  return explorer.cli<List>([
+  return explorer.listed([
     "history",
     "list",
     ...explorer.units(),
@@ -104,8 +96,9 @@ test("the first screen shows every open regression of all three, ranked as the c
   // One opened before the dates shown is among them.
   const old = await Promise.all(
     expected.map(async (row) => {
-      const story = await explorer.api<{ regressions: { opened_at: string; state: string }[] }>(
+      const story = await explorer.api(
         `budget?unit=${part(row.unit)}&file=${part(row.file)}&id=${part(row.id)}&since=${from}`,
+        isStory,
       );
       const opened = story.regressions.find((each) => each.state === "open")?.opened_at ?? "";
       return { row, opened };
@@ -115,7 +108,7 @@ test("the first screen shows every open regression of all three, ranked as the c
   expect(before.map(({ row }) => row.id)).toContain("tbt-ms");
 
   // Improvements stand apart, in another list, and are counted nowhere as worse.
-  const better = explorer.cli<List>([
+  const better = explorer.listed([
     "history",
     "list",
     ...explorer.units(),
@@ -223,7 +216,7 @@ test("from all repositories to one, narrowed by folder, search and label, sorted
   ] as const) {
     await searchFor(page, search);
     await chooseLabel(page, label);
-    const all = explorer.cli<List>([
+    const all = explorer.listed([
       "history",
       "list",
       "--unit",
@@ -267,7 +260,7 @@ test("from all repositories to one, narrowed by folder, search and label, sorted
     .click();
   const inPages = main(page).getByRole("list", { name: "Budgets in pages", exact: true });
   await expect(inPages.getByRole("listitem").first()).toBeVisible();
-  const ranked = explorer.cli<List>([
+  const ranked = explorer.listed([
     "history",
     "list",
     "--unit",
@@ -281,7 +274,7 @@ test("from all repositories to one, narrowed by folder, search and label, sorted
   ]).rows;
   expect(keys(await scrolledRows(page, "Budgets in pages"))).toEqual(keys(ranked));
   await page.getByRole("button", { name: "A–Z" }).first().click();
-  const named = explorer.cli<List>([
+  const named = explorer.listed([
     "history",
     "list",
     "--unit",
@@ -307,10 +300,10 @@ test("from all repositories to one, narrowed by folder, search and label, sorted
     .click();
   await expect(page).toHaveURL(/#\/budget\/acme%2Fsite\/pages%2Fhome%2Fbudgets\.yaml\/lcp-ms$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("lcp-ms");
-  const story = await explorer.api<{
-    steps: unknown[];
-    row: Row;
-  }>(`budget?unit=${part(SITE)}&file=${part("pages/home/budgets.yaml")}&id=lcp-ms&since=${from}`);
+  const story = await explorer.api(
+    `budget?unit=${part(SITE)}&file=${part("pages/home/budgets.yaml")}&id=lcp-ms&since=${from}`,
+    isStory,
+  );
   const steps = page.locator("details").filter({ hasText: "Baseline history" });
   await expect(steps.locator("summary .obs-count")).toHaveText(
     `${story.steps.length} ${story.steps.length === 1 ? "step" : "steps"}`,
@@ -341,7 +334,7 @@ test("other dates change the badges, totals, lists and charts together, and a fi
   for (const days of ["1", "30", "7"]) {
     await page.getByRole("combobox", { name: "Window" }).selectOption(days);
     const from = since(explorer.corpus.until, Number(days));
-    const listed = explorer.cli<List>([
+    const listed = explorer.listed([
       "history",
       "list",
       ...explorer.units(),
@@ -362,7 +355,7 @@ test("other dates change the badges, totals, lists and charts together, and a fi
       else await expect(badgeOf(unit.unit)).toHaveText(String(count));
     }
     // The list shows the window's rows: the first row's trend is drawn over the same dates.
-    const top = explorer.cli<List>([
+    const top = explorer.listed([
       "history",
       "list",
       ...explorer.units(),
@@ -387,7 +380,7 @@ test("other dates change the badges, totals, lists and charts together, and a fi
     .click();
   const tree = page.getByRole("navigation", { name: `Folders of ${SITE}` });
   const pagesNode = tree.locator('li.obs-tree-node[data-path="pages"] > .obs-tree-row');
-  const folderWorse = explorer.cli<List>([
+  const folderWorse = explorer.listed([
     "history",
     "list",
     "--unit",
@@ -420,8 +413,9 @@ test("an open regression older than the dates stays flagged until a fix lands an
       .getByRole("link", { name: /acme\/site/ })
       .locator(".obs-worse-badge .obs-count");
     await expect(page.locator(".obs-budget-facts")).toContainText("Worse");
-    const story = await fixing.api<{ regressions: { opened_at: string; state: string }[] }>(
+    const story = await fixing.api(
       `budget?unit=${part(SITE)}&file=${part("pages/home/hero/budgets.yaml")}&id=tbt-ms&since=${since(fixing.corpus.until, 1)}`,
+      isStory,
     );
     const opened = story.regressions.find((regression) => regression.state === "open");
     expect(Date.parse(opened?.opened_at ?? "")).toBeLessThan(
@@ -448,8 +442,9 @@ test("one budget's page draws its values, its steps with their expected ranges, 
   const file = "shared/budgets.yaml";
   await open(page, explorer, `#/budget/${part(SITE)}/${part(file)}/build-seconds`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("build-seconds");
-  const story = await explorer.api<Story>(
+  const story = await explorer.api(
     `budget?unit=${part(SITE)}&file=${part(file)}&id=build-seconds&since=${since(explorer.corpus.until)}`,
+    isStory,
   );
   await holdsChart(page, story);
 });

@@ -1,6 +1,7 @@
 // The built binary on every platform: its built-in page and its API on one address, over a
 // cache another program filled, so nothing remote is asked before the page's own refresh.
 import { expect, test } from "@playwright/test";
+import { isList } from "../support/documents";
 import { Explorer, open } from "../support/journey";
 
 let explorer: Explorer;
@@ -21,7 +22,7 @@ test("the binary serves the explorer page, which reads the API beside it", async
   await expect(
     region.getByRole("list", { name: "Open regressions" }).getByRole("listitem").first(),
   ).toBeVisible();
-  const units = await explorer.api<{ units: { unit: string }[]; rows: unknown[] }>("units");
+  const units = await explorer.api("units", isList);
   expect(units.units.map((unit) => unit.unit)).toEqual(explorer.corpus.repositories);
   expect(units.rows).toEqual([]);
   expect(errors).toEqual([]);

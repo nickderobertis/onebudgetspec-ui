@@ -3,7 +3,8 @@
 // then `--set` over it, win for both; the command line given the same settings answers the same
 // documents.
 import { expect, type Page, test } from "@playwright/test";
-import { Explorer, type List, open, present, since } from "../support/journey";
+import { isList, isRecord } from "../support/documents";
+import { Explorer, open, present, since } from "../support/journey";
 
 /** Whether two documents say the same: equal but for the last bits of a figure, which two
  * builds may round otherwise. */
@@ -68,9 +69,9 @@ async function sameDocuments(
     ],
   ] as const) {
     const route = `${question}&until=${until}`;
-    const answered = settled(await explorer.api<object>(route));
+    const answered = settled(await explorer.api(route, isRecord));
     const expected = settled(
-      explorer.cli<object>([...args, "--until", until, ...cli.args], cli.env),
+      explorer.cli([...args, "--until", until, ...cli.args], isRecord, cli.env),
     );
     expect(same(answered, expected), `${route}: ${JSON.stringify(answered).slice(0, 400)}`).toBe(
       true,
@@ -84,7 +85,7 @@ test("each repository is judged by the settings it saved, a variable and then --
   const explorer = await Explorer.start("known");
   try {
     // Each by its own saved settings, from its project file.
-    const units = (await explorer.api<List>("units")).units;
+    const units = (await explorer.api("units", isList)).units;
     const analysis = (unit: string) =>
       present(
         units.find((each) => each.unit === unit),
@@ -104,7 +105,7 @@ test("each repository is judged by the settings it saved, a variable and then --
     // A variable covers both.
     const variable = { ONEBUDGETSPEC_ANALYSIS__MIN_NOISE_RATIO: "4" };
     await explorer.restart({ env: variable });
-    for (const unit of (await explorer.api<List>("units")).units) {
+    for (const unit of (await explorer.api("units", isList)).units) {
       expect(unit.analysis.min_noise_ratio).toMatchObject({
         value: 4,
         layer: "environment",
@@ -120,14 +121,14 @@ test("each repository is judged by the settings it saved, a variable and then --
     // --set over the variable wins for both.
     const flag = ["--set", "analysis.min_noise_ratio=5"];
     await explorer.restart({ env: variable, args: flag });
-    for (const unit of (await explorer.api<List>("units")).units) {
+    for (const unit of (await explorer.api("units", isList)).units) {
       expect(unit.analysis.min_noise_ratio).toMatchObject({
         value: 5,
         layer: "flag",
       });
     }
     // What it did not set stays each repository's own.
-    const shop = (await explorer.api<List>("units")).units.find(
+    const shop = (await explorer.api("units", isList)).units.find(
       (unit) => unit.unit === "acme/shop",
     );
     expect(shop?.analysis.confidence).toMatchObject({

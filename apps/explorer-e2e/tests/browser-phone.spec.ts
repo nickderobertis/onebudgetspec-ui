@@ -2,16 +2,8 @@
 // histories: a collapsed row says what changed until it is tapped, and the menu, the folders,
 // the filters, a budget and its suspected commit are all a few taps away.
 import { expect, type Page, test } from "@playwright/test";
-import {
-  Explorer,
-  keys,
-  type List,
-  open,
-  present,
-  type Row,
-  scrolledRows,
-  since,
-} from "../support/journey";
+import { isStory } from "../support/documents";
+import { Explorer, keys, open, present, scrolledRows, since } from "../support/journey";
 
 // llmlint: ignore-file[e2e_uses_accessible_selectors] A person taps here by role and name; what stays a selector tells a row's collapsed line from its opened detail and from the desktop layout, all in the page at once, by the part names and budget keys the library publishes for it.
 let explorer: Explorer;
@@ -37,7 +29,7 @@ test("at phone width every open regression is listed collapsed to its name and i
   );
   await open(page, explorer);
   const from = since(explorer.corpus.until);
-  const expected = explorer.cli<List>([
+  const expected = explorer.listed([
     "history",
     "list",
     ...explorer.units(),
@@ -111,7 +103,7 @@ test("by touch, the menu reaches one repository's folders, the filters narrow th
   await label.tap();
   await expect(label.getByRole("option", { name: "lab", exact: true })).toHaveCount(1);
   await label.selectOption("lab");
-  const rows = explorer.cli<List>([
+  const rows = explorer.listed([
     "history",
     "list",
     "--unit",
@@ -156,8 +148,9 @@ test("by touch, the menu reaches one repository's folders, the filters narrow th
   const steps = page.locator("details").filter({ hasText: "Baseline history" });
   await steps.locator("summary").tap();
   await expect(steps.locator("li").first()).toBeVisible();
-  const story = await explorer.api<{ row: Row }>(
+  const story = await explorer.api(
     `budget?unit=${encodeURIComponent(SITE)}&file=${encodeURIComponent("pages/home/budgets.yaml")}&id=lcp-ms&since=${from}`,
+    isStory,
   );
   const commit = story.row.suspects?.commits[0];
   if (!commit?.url) throw new Error("lcp-ms has no suspected commit with a link");

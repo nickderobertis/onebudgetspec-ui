@@ -6,7 +6,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, sep } from "node:path";
 import { expect, test } from "@playwright/test";
-import { Explorer, type List, scratch, since } from "../support/journey";
+
+import { Explorer, scratch, since } from "../support/journey";
 import { WORKSPACE } from "../support/server";
 
 const KINDS: Record<string, string> = {
@@ -44,7 +45,7 @@ test("the page over an export answers with no server behind it, and says so when
   const { server, url } = await host(site);
   try {
     const from = since(explorer.corpus.until);
-    const worse = explorer.cli<List>([
+    const worse = explorer.listed([
       "history",
       "list",
       ...explorer.units(),
