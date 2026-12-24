@@ -25,16 +25,19 @@ Over a source with `refresh`, newer results are looked for when a page opens, wh
 returns more than ten minutes after the last look, and when they ask; never on a timer.
 `autoRefresh={false}` leaves only the person's request and your own `useBudgetRefresh().refresh`.
 
+A source of your own implements `BudgetDataSource`. Each question's last argument may carry a
+`signal`, aborted once nobody waits for the answer; honouring it answers the next page sooner.
+
 ## Entry points
 
-| Import              | Exports                                                                                                                                                          |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@onebudgetspec/ui` | everything below                                                                                                                                                 |
-| `/data`             | `createHttpSource`, `createStaticSource`, `BudgetDataProvider` and its hooks                                                                                     |
-| `/sort`             | `compareBudgets`, `sortBudgets`, `DEFAULT_SORT`, `SortControl`                                                                                                   |
-| `/charts`           | `RangeStrip`, `TrendSpark`, `HistoryChart`, `ShiftTimeline`                                                                                                      |
-| `/lists`            | `BudgetList`, `BudgetTree`, `BudgetTotals`, `CommitList`, `StepList`, `ChangeSummary`, `ChangeBudgets`, `WorseBadge`, `WindowPicker`, `AnalysisSettings`, `Hint` |
-| `/explorer`         | `BudgetExplorer`                                                                                                                                                 |
+| Import              | Exports                                                                                                                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@onebudgetspec/ui` | everything below                                                                                                                                                                    |
+| `/data`             | `createHttpSource`, `createStaticSource`, `BudgetDataProvider` and its hooks                                                                                                        |
+| `/sort`             | `compareBudgets`, `sortBudgets`, `DEFAULT_SORT`, `SortControl`                                                                                                                      |
+| `/charts`           | `RangeStrip`, `TrendSpark`, `HistoryChart`, `ShiftTimeline`                                                                                                                         |
+| `/lists`            | `BudgetList`, `BudgetTree`, `BudgetTotals`, `CommitList`, `StepList`, `ChangeSummary`, `ChangeBudgets`, `WorseBadge`, `WindowPicker`, `AnalysisSettings`, `UnavailableMark`, `Hint` |
+| `/explorer`         | `BudgetExplorer`                                                                                                                                                                    |
 
 `sortBudgets(rows)` gives `onebudgetspec history list`'s rank, the biggest change against its
 own noise first; `sortBudgets(rows, "name")` gives `--sort name`. `compareBudgets(sort)` orders
