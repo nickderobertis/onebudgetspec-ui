@@ -3,7 +3,7 @@
 // released command line, found by a page opening, a person returning and a person asking.
 import { afterAll, beforeAll, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { act, type ReactNode } from "react";
-import { createHttpSource } from "../src/data/http";
+import { createHttpSource, type Fetch } from "../src/data/http";
 import {
   BudgetDataProvider,
   useBudgetRefresh,
@@ -342,6 +342,45 @@ test("a static source has no refresh, and the provider asks it for none", async 
   await until(() => container.querySelector("#at")?.textContent !== "loading", "read the budget");
   await act(async () => container.querySelector("button")?.click());
   expect(container.querySelector("#look")?.textContent).toBe("never");
+});
+
+test("leaving a page before it is answered withdraws its questions, and returning asks them anew", async () => {
+  // Every question of the repository's page waits, as behind a slow server, until `slow` ends.
+  const waiting: { route: string; withdrawn: boolean }[] = [];
+  let slow = true;
+  const fetch: Fetch = async (input, init) => {
+    if (slow && !input.includes("/budget?")) {
+      const question = { route: new URL(input).pathname, withdrawn: false };
+      waiting.push(question);
+      await new Promise((_, reject) =>
+        init?.signal?.addEventListener("abort", () => {
+          question.withdrawn = true;
+          reject(new Error("withdrawn"));
+        }),
+      );
+    }
+    return nativeFetch(input, init);
+  };
+  await go(hrefOf({ page: "unit", unit: SITE }));
+  const source = createHttpSource({ baseUrl: `${served.url}/api`, fetch });
+  const container = render(<BudgetExplorer source={source} autoRefresh={false} />);
+  const ofThePage = () =>
+    waiting.filter(({ route }) => route === "/api/list" || route === "/api/tree");
+  await until(() => ofThePage().length >= 2, "asked for the repository's list and tree");
+  expect(waiting.filter((each) => each.withdrawn)).toEqual([]);
+  await go(hrefOf({ page: "budget", unit: SITE, file: "pages/home/budgets.yaml", id: "lcp-ms" }));
+  await until(
+    () => container.querySelector("[data-part=point]") !== null,
+    "showed the budget while the page left was unanswered",
+  );
+  expect(waiting.some(({ route, withdrawn }) => route === "/api/list" && withdrawn)).toBe(true);
+  slow = false;
+  await go(hrefOf({ page: "unit", unit: SITE }));
+  await until(
+    () => container.querySelector(`ul[aria-label="Top changes of ${SITE}"] li.obs-row`) !== null,
+    "showed the repository once returned to",
+  );
+  expect(container.querySelector("[role=alert]")).toBeNull();
 });
 
 test("the explorer over live data looks when asked and says when a look failed", async () => {

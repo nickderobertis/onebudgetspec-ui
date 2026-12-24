@@ -28,6 +28,7 @@ export {
 export {
   type Analysis,
   type AnalysisSetting,
+  type AskOptions,
   type BudgetDataSource,
   type BudgetPoint,
   type BudgetQuery,

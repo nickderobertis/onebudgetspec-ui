@@ -1,4 +1,5 @@
 import {
+  type AskOptions,
   type BudgetDataSource,
   type BudgetQuery,
   BudgetSourceError,
@@ -74,11 +75,20 @@ export function createHttpSource(options: HttpSourceOptions): BudgetDataSource {
     return body as T;
   }
 
-  const get = <T>(route: string, parameters: Parameters, check: (value: unknown) => boolean) =>
-    read<T>(`${route}${encode(parameters)}`, { method: "GET" }, check);
+  const get = <T>(
+    route: string,
+    parameters: Parameters,
+    { signal }: AskOptions,
+    check: (value: unknown) => boolean,
+  ) =>
+    read<T>(
+      `${route}${encode(parameters)}`,
+      { method: "GET", ...(signal ? { signal } : {}) },
+      check,
+    );
 
   return {
-    list: (q: ListQuery) =>
+    list: (q: ListQuery, options: AskOptions = {}) =>
       get<HistoryList>(
         "list",
         {
@@ -93,9 +103,10 @@ export function createHttpSource(options: HttpSourceOptions): BudgetDataSource {
           cursor: q.cursor,
           limit: q.limit,
         },
+        options,
         (value) => isRecord(value) && Array.isArray(value.rows) && isRecord(value.totals),
       ),
-    tree: (q: TreeQuery) =>
+    tree: (q: TreeQuery, options: AskOptions = {}) =>
       get<HistoryTree>(
         "tree",
         {
@@ -106,21 +117,24 @@ export function createHttpSource(options: HttpSourceOptions): BudgetDataSource {
           since: q.since,
           until: q.until,
         },
+        options,
         (value) => isRecord(value) && Array.isArray(value.children),
       ),
-    budget: (q: BudgetQuery) =>
+    budget: (q: BudgetQuery, options: AskOptions = {}) =>
       get<HistoryBudget>(
         "budget",
         { unit: q.unit, file: q.file, id: q.id, since: q.since, until: q.until },
+        options,
         (value) => isRecord(value) && isRecord(value.row) && Array.isArray(value.points),
       ),
-    shifts: (q: ShiftsQuery) =>
+    shifts: (q: ShiftsQuery, options: AskOptions = {}) =>
       get<HistoryShifts>(
         "shifts",
         { unit: q.units, since: q.since, until: q.until },
+        options,
         (value) => isRecord(value) && Array.isArray(value.shifts),
       ),
-    change: (q: ChangeQuery) =>
+    change: (q: ChangeQuery, options: AskOptions = {}) =>
       get<HistoryChange>(
         "change",
         {
@@ -134,6 +148,7 @@ export function createHttpSource(options: HttpSourceOptions): BudgetDataSource {
           cursor: q.cursor,
           limit: q.limit,
         },
+        options,
         (value) => isRecord(value) && Array.isArray(value.rows) && typeof value.state === "string",
       ),
     refresh: async (q: RefreshQuery) => {
