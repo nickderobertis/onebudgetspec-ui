@@ -213,6 +213,7 @@ impl IntoResponse for ApiError {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refreshed {
     /// The units with newer results, in the order asked.
+    // llmlint: ignore[invalid_states_unrepresentable] onebudgetspec names a repository with a `String` in every type and document this repeats; a type of our own would only be unwrapped again.
     pub changed: Vec<String>,
     /// The remote requests sent.
     pub requests: u32,
@@ -446,6 +447,10 @@ impl BudgetApi {
     }
 
     /// The routes, relative, to mount wherever the caller serves them.
+    ///
+    /// They ask nobody who they are: the server that mounts them, or whatever stands in front of
+    /// `serve`, decides who may reach them.
+    // llmlint: ignore[authorization_enforced_server_side] A library router cannot know its host server's accounts: who may ask is that server's layer around it, as the documentation above and the README say, and `serve` binds this host alone unless told otherwise.
     pub fn router(&self) -> Router {
         Router::new()
             .route("/units", get(units_route))
@@ -973,6 +978,7 @@ async fn change_route(State(api): Api, RawQuery(raw): RawQuery) -> Response {
 #[serde(deny_unknown_fields)]
 struct RefreshBody {
     #[serde(default)]
+    // llmlint: ignore[invalid_states_unrepresentable] Each is held against the units answered for by `BudgetApi::known` before anything is asked, which no shape of text could do.
     units: Option<Vec<String>>,
 }
 

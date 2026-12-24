@@ -7,6 +7,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+// No committed test builds the crate once per place a page can come from: each is a rebuild of
+// the whole binary, over a minute, for a three-line choice. The workspace's page is proven by every
+// explorer journey, and the packaged `page/` by the install journeys, which refuse a wheel that
+// serves the page saying it was not built.
 fn main() {
     println!("cargo::rerun-if-env-changed=ONEBUDGETSPEC_UI_PAGE");
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());

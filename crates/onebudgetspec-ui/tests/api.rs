@@ -60,6 +60,7 @@ impl Fixture {
         for name in ["cache", "home", "xdg"] {
             std::fs::create_dir_all(root.path().join(name)).unwrap();
         }
+        // llmlint: ignore[shared_internals_are_a_project_not_a_reach_in] A fixture, not implementation: this project's inputs name it, so a change to it selects these tests, and an edge on `ui` would run them on every component's change.
         let provider = workspace().join("packages/ui/test/fixtures/provider.mjs");
         let settings = format!(
             "provider: {}\ncache: {{from: host}}\nrepositories:\n  - repository: {SITE}\n  - repository: {SHOP}\n{extra}",
@@ -584,6 +585,57 @@ async fn a_refresh_reports_what_changed_and_keeps_quiet_after_a_look() {
     let (status, body) = ask(&router, "POST", "/refresh", "").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["changed"], json!([]), "{body}");
+}
+
+/// A repository measured on one quiet host: a refresh says it changed once `check --record` has
+/// added a run to its folder, and not when nothing was added.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_of_a_folders_repository_finds_each_recorded_run_once() {
+    let fixture = Fixture::new();
+    let folder = fixture.root.path().join("recorded");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        fixture.root.path().join("budgets.yaml"),
+        "schema_version: 1\nbudgets:\n  - {id: files, description: Files, measure: elapsed, \
+         command: [node, --version], unit: seconds, direction: max, threshold: 60}\n",
+    )
+    .unwrap();
+    let repositories = format!(
+        "repositories={}",
+        json!([{"repository": SITE, "measurements": {"from": "folder", "path": folder}}])
+    );
+    let commits: Vec<Value> = serde_json::from_slice(
+        &std::fs::read(fixture.root.path().join("host/site/commits.json")).unwrap(),
+    )
+    .unwrap();
+    let record = |at: usize| {
+        std::fs::write(
+            fixture.root.path().join("host/workspace.json"),
+            json!({"clean": true, "head_ref": "main", "head_sha": commits[at]["sha"], "repository": SITE})
+                .to_string(),
+        )
+        .unwrap();
+        fixture.cli(&["check", "budgets.yaml", "--record", "--set", &repositories]);
+    };
+    record(1);
+    let api = BudgetApi::builder()
+        .config(fixture.sources(&[&repositories]))
+        .quiet(Duration::ZERO)
+        .build()
+        .unwrap();
+    api.refresh(&[]).await.unwrap();
+    assert_eq!(
+        api.refresh(&[]).await.unwrap().changed,
+        Vec::<String>::new()
+    );
+    record(0);
+    assert_eq!(api.refresh(&[]).await.unwrap().changed, [SITE]);
+    assert_eq!(
+        api.refresh(&[]).await.unwrap().changed,
+        Vec::<String>::new()
+    );
+    let list = get(&api.router(), "/list").await;
+    assert_eq!(list["units"][0]["runs"], 2, "{}", list["units"][0]);
 }
 
 /// The README's cache program, written as it stands there: it offers no claims, every answer

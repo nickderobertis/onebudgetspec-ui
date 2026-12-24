@@ -43,6 +43,7 @@ enum Command {
 struct ServeArgs {
     /// The repositories to show, such as `owner/name`; the configured ones when none are
     /// given, else the working directory's own.
+    // llmlint: ignore[invalid_states_unrepresentable] onebudgetspec owns what names a repository (`Unit::problem`), which `serve` asks before it builds anything; parsing it here too would be a second rule to keep in step.
     #[arg(value_name = "REPOSITORY")]
     repositories: Vec<String>,
     /// Read this settings file in place of the user's and the project's.

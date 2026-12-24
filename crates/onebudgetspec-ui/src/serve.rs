@@ -19,6 +19,7 @@ pub const QUIET_ENV: &str = "ONEBUDGETSPEC_UI_QUIET_SECONDS";
 
 /// What `serve` was asked.
 pub(crate) struct Serving {
+    // llmlint: ignore[invalid_states_unrepresentable] As typed: `serve` turns each into onebudgetspec's `Unit` first, refusing those `Unit::problem` does.
     pub repositories: Vec<String>,
     pub config: Option<PathBuf>,
     pub sets: Vec<String>,

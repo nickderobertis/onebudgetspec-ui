@@ -6,11 +6,13 @@ use axum::response::{IntoResponse, Response};
 
 include!(concat!(env!("OUT_DIR"), "/page.rs"));
 
-/// What `/` answers when the binary was built before the page was.
+/// What `/` answers when the binary was built before the page was. No committed test serves it:
+/// that takes a second build of the binary, over a minute, for one constant; the install journeys
+/// hold every released binary to not serving it.
 const NOT_BUILT: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
 <title>onebudgetspec explorer</title></head><body><main><h1>The page was not built</h1>\
 <p>This onebudgetspec-ui was built without its page. The API answers under <a href=\"api/units\">\
-api/</a>. Build the page with <code>just build</code> and rebuild the binary to serve it.</p>\
+api/</a>. Build the page with <code>bunx nx run explorer:build</code> and rebuild the binary to serve it.</p>\
 </main></body></html>";
 
 /// The routes serving the page: every file it holds, `/` its `index.html`.

@@ -31,6 +31,7 @@ impl Fixture {
         for name in ["cache", "home", "xdg"] {
             std::fs::create_dir_all(root.path().join(name)).unwrap();
         }
+        // llmlint: ignore[shared_internals_are_a_project_not_a_reach_in] A fixture, not implementation: this project's inputs name it, so a change to it selects these journeys, and an edge on `ui` would run them on every component's change.
         let provider = workspace().join("packages/ui/test/fixtures/provider.mjs");
         std::fs::write(
             root.path().join("onebudgetspec.yaml"),
@@ -158,6 +159,9 @@ impl Served {
 impl Drop for Served {
     /// Stopped as a service manager stops it, so it ends as it would there.
     fn drop(&mut self) {
+        if !matches!(self.child.try_wait(), Ok(None)) {
+            return;
+        }
         #[cfg(unix)]
         let _ = Command::new("kill")
             .args(["-TERM", &self.child.id().to_string()])
@@ -198,6 +202,10 @@ fn serve_answers_the_page_and_the_api_on_one_address() {
         assert!(head.contains("content-type: text/javascript"), "{head}");
         assert!(head.contains("immutable"), "{head}");
     }
+    // HEAD answers as GET does, with no body.
+    let (status, head, body) = served.ask("HEAD", "/", "");
+    assert_eq!((status, body.len()), (200, 0));
+    assert!(head.contains("content-type: text/html"), "{head}");
     let (status, _, _) = served.ask("GET", "/no-such-file.js", "");
     assert_eq!(status, 404);
     let (status, _, _) = served.ask("POST", "/", "");
@@ -264,6 +272,32 @@ fn a_setting_given_with_set_wins_and_every_answer_states_it() {
         (&confidence["value"], &confidence["layer"]),
         (&json!(0.99), &json!("flag"))
     );
+}
+
+/// `--config` reads the file it names in place of the working directory's own settings.
+#[test]
+fn a_settings_file_given_with_config_is_read_in_place_of_the_directorys() {
+    let fixture = Fixture::new();
+    let own = std::fs::read_to_string(fixture.root.path().join("onebudgetspec.yaml")).unwrap();
+    let given = own.replace(&format!("  - repository: {SITE}\n"), "");
+    std::fs::write(
+        fixture.root.path().join("given.yaml"),
+        format!("{given}analysis: {{confidence: 0.98}}\n"),
+    )
+    .unwrap();
+    let served = fixture.serve(&["--config", "given.yaml", "--bind", "127.0.0.1:0"]);
+    let (_, units) = served.json("GET", "/api/units", "");
+    assert_eq!(units["units"].as_array().unwrap().len(), 1, "{units}");
+    assert_eq!(units["units"][0]["unit"], SHOP);
+
+    let output = fixture
+        .command()
+        .args(["serve", "--config", "absent.yaml"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("absent.yaml"), "{stderr}");
 }
 
 #[test]
