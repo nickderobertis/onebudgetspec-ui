@@ -18,6 +18,11 @@
 //! dates a route answers for the last 7 days. `unit`, `label` and `state` repeat; every other
 //! parameter is given once. A failure is `{"error": {"code", "message"}}` ([`ApiError`]).
 //!
+//! A unit whose history cannot be given whole (more base pushes follow its newest checkpoint
+//! than `checkpoints.fold_limit`, or their listing stopped short) says so by its
+//! `past_fold_limit` or `listing_incomplete` in every document and holds no rows; `/budget`,
+//! which has no row to give, refuses with [`ErrorCode::HistoryUnavailable`] and the reason.
+//!
 //! # Cached first, then newer
 //!
 //! A GET answers from the cache and sends nothing remote, except the first question about a
@@ -94,6 +99,8 @@ pub enum ErrorCode {
     Settings,
     /// The cache or the provider failed; what was held before is kept (502).
     History,
+    /// The unit's history cannot be given whole, for the reason the message says (503).
+    HistoryUnavailable,
 }
 
 impl ErrorCode {
@@ -108,6 +115,7 @@ impl ErrorCode {
             Self::NoRoute => "no_route",
             Self::Settings => "settings",
             Self::History => "history",
+            Self::HistoryUnavailable => "history_unavailable",
         }
     }
 
@@ -117,6 +125,7 @@ impl ErrorCode {
             Self::UnknownUnit | Self::NotFound | Self::NoRoute => StatusCode::NOT_FOUND,
             Self::Settings => StatusCode::INTERNAL_SERVER_ERROR,
             Self::History => StatusCode::BAD_GATEWAY,
+            Self::HistoryUnavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 }
@@ -159,6 +168,9 @@ impl From<QueryError> for ApiError {
         match error {
             QueryError::Settings(error) => Self::new(ErrorCode::Settings, error.to_string()),
             QueryError::History(error) => Self::new(ErrorCode::History, error.to_string()),
+            QueryError::Unavailable(unavailable) => {
+                Self::new(ErrorCode::HistoryUnavailable, unavailable.reason)
+            }
             // `Invalid`, and a kind of refusal this version does not know: the question's.
             other => {
                 let reason = other.to_string();
@@ -286,6 +298,7 @@ impl BudgetApiBuilder {
             None => default_cache(&setup, &sources)?,
         };
         let store = Store::new(Shared(provider), Shared(cache))
+            .with_fold_limit(setup.checkpoints.fold_limit())
             .with_notice(|line| eprintln!("onebudgetspec-ui: {line}"));
         let units = if let Some(units) = self.units {
             units
@@ -496,7 +509,8 @@ impl BudgetApi {
     /// `GET /budget`.
     ///
     /// # Errors
-    /// As [`BudgetApi::list`], and when the history holds no such budget.
+    /// As [`BudgetApi::list`], when the history holds no such budget, and when the unit's
+    /// history is unavailable.
     pub async fn budget(&self, query: BudgetQuery) -> Result<HistoryBudget, ApiError> {
         self.known(std::slice::from_ref(&query.unit))?;
         window(query.since, query.until)?;
@@ -1014,6 +1028,7 @@ mod tests {
             (ErrorCode::NoRoute, "no_route", 404),
             (ErrorCode::Settings, "settings", 500),
             (ErrorCode::History, "history", 502),
+            (ErrorCode::HistoryUnavailable, "history_unavailable", 503),
         ];
         for (code, name, status) in codes {
             assert_eq!((code.name(), code.status().as_u16()), (name, status));

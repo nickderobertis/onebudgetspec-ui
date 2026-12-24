@@ -5,6 +5,7 @@
 //! the same cache. Nothing is mocked: the provider is the stand-in program the command line's
 //! own journeys use, and the cache is the host cache in a temporary directory.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -17,8 +18,13 @@ use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use onebudgetspec_core::config::Sources;
 use onebudgetspec_core::history::cache::{Cache, CacheError, ClaimState, HostCache, Mark, Program};
-use onebudgetspec_core::history::provider::ProgramProvider;
-use onebudgetspec_core::history::{ChangeQuery, ChangeRowsQuery, ListQuery, Unit};
+use onebudgetspec_core::history::provider::{
+    CommitListing, CommitsQuery, Downloaded, EntriesQuery, Listing, ProgramProvider, Provider,
+    ProviderError, Workspace,
+};
+use onebudgetspec_core::history::{
+    ChangeQuery, ChangeRowsQuery, DEFAULT_RESULTS_ARTIFACT, ListQuery, Unit,
+};
 use onebudgetspec_ui::{BudgetApi, ErrorCode};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -97,8 +103,41 @@ impl Fixture {
         .unwrap();
     }
 
+    /// List two base pushes after the site's newest compact file, each saved as its results
+    /// alone, as pushes between two checkpoints are.
+    fn push_twice_without_a_checkpoint(&self) {
+        let site = self.root.path().join("host/site");
+        let read = |path: PathBuf| -> Vec<Value> {
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+        };
+        let commits = self.root.path().join("host/later-2/commits.json");
+        let listed = site.join("artifacts/budget-results.json");
+        let mut results = read(listed.clone());
+        for commit in read(commits.clone())[..2].iter().rev() {
+            let sha = commit["sha"].as_str().unwrap();
+            results.insert(
+                0,
+                json!({
+                    "key": format!("results-{sha}"),
+                    "ref": "main",
+                    "head_sha": sha,
+                    "created_at": commit["committed_at"],
+                }),
+            );
+        }
+        std::fs::copy(commits, site.join("commits.json")).unwrap();
+        std::fs::write(listed, json!(results).to_string()).unwrap();
+    }
+
     /// The released command line's JSON answer to `args`, over this fixture's cache.
     fn cli(&self, args: &[&str]) -> Value {
+        let (code, answer, stderr) = self.cli_ending(args);
+        assert_eq!(code, 0, "onebudgetspec {args:?}: {stderr}");
+        answer
+    }
+
+    /// The command line's exit status, JSON answer and standard error for `args`.
+    fn cli_ending(&self, args: &[&str]) -> (i32, Value, String) {
         let mut command = Command::new(onebudgetspec());
         command
             .args(args)
@@ -109,12 +148,10 @@ impl Fixture {
             command.env(name, value);
         }
         let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "onebudgetspec {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        serde_json::from_slice(&output.stdout).unwrap()
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        let answer = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|error| panic!("onebudgetspec {args:?}: {error}: {stderr}"));
+        (output.status.code().unwrap(), answer, stderr)
     }
 }
 
@@ -385,6 +422,132 @@ async fn refused_questions_give_the_documented_error() {
             "{method} {uri}: {document}"
         );
     }
+}
+
+/// A unit with more base pushes after its newest checkpoint than the settings fold is
+/// unavailable, by the reason the command line gives, in every document and refused by
+/// `/budget`; the other unit is answered as ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_history_past_the_fold_limit_is_unavailable_as_the_command_line_says() {
+    let fixture = Fixture::with_settings("checkpoints: {every: 1, fold_limit: 1}\n");
+    fixture.push_twice_without_a_checkpoint();
+    let api = fixture.api();
+    let router = api.router();
+    api.refresh(&[]).await.unwrap();
+    let site = SITE.replace('/', "%2F");
+
+    let list = get(&router, &format!("/list?until={UNTIL}")).await;
+    let past = &list["units"][0]["past_fold_limit"];
+    assert_eq!(
+        (&past["after_checkpoint"], &past["fold_limit"]),
+        (&json!(2), &json!(1)),
+        "{}",
+        list["units"][0]
+    );
+    assert_eq!(list["units"][0]["totals"]["budgets"], 0);
+    assert!(list["units"][1].get("past_fold_limit").is_none());
+    let answered: BTreeSet<&str> = list["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["unit"].as_str())
+        .collect();
+    assert_eq!(answered, BTreeSet::from([SHOP]));
+    for (route, args) in [
+        ("list?".to_owned(), "history list".to_owned()),
+        (
+            format!("tree?unit={site}&"),
+            format!("history tree --unit {SITE}"),
+        ),
+        ("shifts?".to_owned(), "history shifts".to_owned()),
+    ] {
+        let args = format!("{args} --until {UNTIL}");
+        let args: Vec<&str> = args.split(' ').collect();
+        let answer = settled(get(&router, &format!("/{route}until={UNTIL}")).await);
+        assert_same(&answer, &settled(fixture.cli(&args)), &route);
+        assert!(answer.to_string().contains("past_fold_limit"), "{answer}");
+    }
+
+    let asked = format!("/budget?unit={site}&file=pages%2Fhome%2Fbudgets.yaml&id=lcp-ms");
+    let (status, refused) = ask(&router, "GET", &asked, "").await;
+    let (code, said, _) = fixture.cli_ending(&[
+        "history",
+        "budget",
+        "--unit",
+        SITE,
+        "--file",
+        "pages/home/budgets.yaml",
+        "lcp-ms",
+    ]);
+    assert_eq!((status.as_u16(), code), (503, 2), "{refused}");
+    assert_eq!(refused["error"]["code"], "history_unavailable");
+    assert_eq!(refused["error"]["message"], said["reason"]);
+}
+
+/// The fixture's provider, its listing of the results artifact stopped short of one base push.
+struct CutShort(ProgramProvider);
+
+impl Provider for CutShort {
+    fn workspace(&self, directory: &Path) -> Result<Workspace, ProviderError> {
+        self.0.workspace(directory)
+    }
+
+    fn entries(&self, query: &EntriesQuery) -> Result<Listing, ProviderError> {
+        let whole = self.0.entries(query)?;
+        if query.artifact != DEFAULT_RESULTS_ARTIFACT {
+            return Ok(whole);
+        }
+        let reached = whole.entries.into_iter().skip(1).collect();
+        Ok(Listing::new(reached, false, None, whole.cost))
+    }
+
+    fn entry(&self, unit: &str, key: &str, output: &Path) -> Result<Downloaded, ProviderError> {
+        self.0.entry(unit, key, output)
+    }
+
+    fn commits(&self, query: &CommitsQuery) -> Result<CommitListing, ProviderError> {
+        self.0.commits(query)
+    }
+}
+
+/// A unit whose listing of base pushes stopped short is unavailable for that reason, in the
+/// list and in a change judged against it, and never answered from the part listed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_history_whose_listing_stopped_short_is_unavailable() {
+    let fixture = Fixture::new();
+    fixture.push_twice_without_a_checkpoint();
+    let command = vec![
+        "node".into(),
+        workspace()
+            .join("packages/ui/test/fixtures/provider.mjs")
+            .display()
+            .to_string(),
+        fixture.root.path().join("host").display().to_string(),
+    ];
+    let api = BudgetApi::builder()
+        .config(fixture.sources(&[]))
+        .provider(CutShort(ProgramProvider::new(
+            Program::new(command).unwrap(),
+        )))
+        .build()
+        .unwrap();
+    let router = api.router();
+    let site = SITE.replace('/', "%2F");
+    let list = get(&router, &format!("/list?unit={site}&until={UNTIL}")).await;
+    assert!(
+        list["units"][0]["listing_incomplete"].is_object(),
+        "{}",
+        list["units"][0]
+    );
+    assert_eq!(list["rows"], json!([]));
+    let change = get(
+        &router,
+        &format!("/change?unit={site}&ref=pull%2F12&head={PULL_HEAD}"),
+    )
+    .await;
+    assert_eq!(change["state"], "unavailable", "{change}");
+    assert!(change["listing_incomplete"].is_object(), "{change}");
+    assert_eq!(change["rows"], json!([]));
 }
 
 /// A refresh sends nothing remote within the quiet time of the last, and says which units a
