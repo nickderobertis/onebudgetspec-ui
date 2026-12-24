@@ -567,8 +567,8 @@ impl BudgetApi {
             let api = self.clone();
             looking.spawn(async move {
                 // Turn by turn with questions, so a refresh never holds two histories at once.
-                let _turn = api.inner.turns.acquire().await;
-                (index, api.look(unit).await)
+                let turn = Arc::clone(&api.inner.turns).acquire_owned().await.ok();
+                (index, api.look(unit, turn).await)
             });
         }
         let mut done = Vec::new();
@@ -590,8 +590,12 @@ impl BudgetApi {
     }
 
     /// Look for `unit`'s newer results unless it was looked at within the quiet time:
-    /// its repository, and whether its history changed.
-    async fn look(&self, unit: Unit) -> Result<(String, bool), ApiError> {
+    /// its repository, and whether its history changed. `turn` is given back once the look ends.
+    async fn look(
+        &self,
+        unit: Unit,
+        turn: Option<tokio::sync::OwnedSemaphorePermit>,
+    ) -> Result<(String, bool), ApiError> {
         let gate = {
             let mut looks = self
                 .inner
@@ -607,9 +611,13 @@ impl BudgetApi {
         }
         let inner = Arc::clone(&self.inner);
         let remembered = look.held.clone();
-        let (moved, held) = tokio::task::spawn_blocking(move || inner.look(&unit, remembered))
-            .await
-            .map_err(|e| stopped(&e))??;
+        let (moved, held) = tokio::task::spawn_blocking(move || {
+            // Held by the blocking work itself, so a refresh given up on still waits for it.
+            let _turn = turn;
+            inner.look(&unit, remembered)
+        })
+        .await
+        .map_err(|e| stopped(&e))??;
         look.at = Some(Instant::now());
         look.held = held;
         Ok((repository, moved))

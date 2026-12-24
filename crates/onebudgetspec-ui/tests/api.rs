@@ -843,3 +843,80 @@ async fn questions_asked_together_read_one_at_a_time() {
     assert_eq!(answered, 7);
     assert_eq!(watched.most.load(Ordering::SeqCst), 1);
 }
+
+/// The host cache watched, filled, and an API over it that looks whenever it is asked to.
+async fn watched_api(fixture: &Fixture) -> (Watched, BudgetApi) {
+    let watched = Watched {
+        cache: Arc::new(HostCache::new(fixture.root.path().join("cache"))),
+        reading: Arc::new(AtomicUsize::new(0)),
+        most: Arc::new(AtomicUsize::new(0)),
+    };
+    let api = BudgetApi::builder()
+        .config(fixture.sources(&[]))
+        .cache(watched.clone())
+        .quiet(Duration::ZERO)
+        .build()
+        .unwrap();
+    api.units(None, None).await.unwrap();
+    watched.most.store(0, Ordering::SeqCst);
+    (watched, api)
+}
+
+/// Give up on `asked` while it reads the cache, as a client that hangs up does.
+async fn give_up_while_reading(watched: &Watched, asked: tokio::task::JoinHandle<()>) {
+    while watched.reading.load(Ordering::SeqCst) == 0 {
+        assert!(!asked.is_finished(), "it ended before it was given up on");
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    asked.abort();
+    assert!(asked.await.unwrap_err().is_cancelled());
+}
+
+/// A question or a refresh whose client hung up still reads to its end, and the next question
+/// waits for it, so the server never holds two histories.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_client_gave_up_on_still_keeps_its_turn_until_it_ends() {
+    let fixture = Fixture::new();
+    let (watched, api) = watched_api(&fixture).await;
+    let router = api.router();
+    let shop = format!("/tree?unit={}&until={UNTIL}", SHOP.replace('/', "%2F"));
+    for _ in 0..5 {
+        let left = router.clone();
+        let uri = format!("/tree?unit={}&until={UNTIL}", SITE.replace('/', "%2F"));
+        let question = tokio::spawn(async move {
+            get(&left, &uri).await;
+        });
+        give_up_while_reading(&watched, question).await;
+        get(&router, &shop).await;
+
+        let left = api.clone();
+        let refresh = tokio::spawn(async move {
+            left.refresh(&[SITE.to_owned()]).await.unwrap();
+        });
+        give_up_while_reading(&watched, refresh).await;
+        get(&router, &shop).await;
+    }
+    assert_eq!(watched.most.load(Ordering::SeqCst), 1);
+}
+
+/// Two refreshes of one repository at once: one looks, the other finds it just looked at, and
+/// together they send what one refresh alone does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refreshes_that_overlap_look_once() {
+    let alone = Fixture::new();
+    let alone = alone.api().refresh(&[SITE.to_owned()]).await.unwrap();
+    assert_eq!(alone.changed, vec![SITE.to_owned()]);
+
+    let fixture = Fixture::new();
+    let api = fixture.api();
+    let units = [SITE.to_owned()];
+    let (first, second) = tokio::join!(api.refresh(&units), api.refresh(&units));
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert_eq!(
+        [first.changed, second.changed].concat(),
+        vec![SITE.to_owned()]
+    );
+    // Each says what was sent while it waited, so neither says more than the one look sent.
+    assert_eq!(first.requests.max(second.requests), alone.requests);
+    assert_eq!(first.charged.max(second.charged), alone.charged);
+}
