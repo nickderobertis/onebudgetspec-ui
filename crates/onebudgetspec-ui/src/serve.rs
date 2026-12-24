@@ -100,6 +100,7 @@ async fn answer(api: BudgetApi, bind: SocketAddr) -> Result<(), String> {
         }
     );
     let _ = stdout.flush();
+    // llmlint: ignore[authorization_enforced_server_side] A one-person local server with no accounts: it binds this host alone unless `--bind` says otherwise, and the README says to put authentication in front before others can reach it.
     let app = Router::new()
         .nest("/api", api.router())
         .merge(crate::page::router());
