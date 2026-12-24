@@ -133,7 +133,8 @@
         "dependentTasksOutputFiles": "**/*"
       },
       "{workspaceRoot}/packages/ui/test/fixtures/host/**/*",
-      "{workspaceRoot}/packages/ui/test/fixtures/provider.mjs"
+      "{workspaceRoot}/packages/ui/test/fixtures/provider.mjs",
+      "{workspaceRoot}/README.md"
     ]
   }
 }

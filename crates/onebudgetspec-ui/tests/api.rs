@@ -586,6 +586,43 @@ async fn a_refresh_reports_what_changed_and_keeps_quiet_after_a_look() {
     assert_eq!(body["changed"], json!([]), "{body}");
 }
 
+/// The README's cache program, written as it stands there: it offers no claims, every answer
+/// is the one the host cache gives, and what one program stored the next reads with no request.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_readme_cache_program_serves_every_answer_without_claims() {
+    let readme = std::fs::read_to_string(workspace().join("README.md")).unwrap();
+    let (_, after) = readme.split_once("<!-- cache-program").unwrap();
+    let (_, program) = after.split_once("```js\n").unwrap();
+    let (program, _) = program.split_once("\n```").unwrap();
+    let fixture = Fixture::new();
+    let script = fixture.root.path().join("budget-cache.mjs");
+    std::fs::write(&script, program).unwrap();
+    let shared = fixture.root.path().join("shared");
+    let cache = format!("cache={}", json!({"command": ["node", script, shared]}));
+    let build = || {
+        BudgetApi::builder()
+            .config(fixture.sources(&[&cache]))
+            .build()
+            .unwrap()
+    };
+    let list = format!("/list?until={UNTIL}");
+    let first = build();
+    assert!(first.refresh(&[]).await.unwrap().requests > 0);
+    let answer = settled(get(&first.router(), &list).await);
+    assert!(!answer["rows"].as_array().unwrap().is_empty(), "{answer}");
+    // The two caches looked at different moments, so each unit's `refreshed_at` differs.
+    let expected = settled(get(&fixture.api().router(), &list).await);
+    for part in ["totals", "rows"] {
+        assert_same(&answer[part], &expected[part], part);
+    }
+
+    let asked = || std::fs::read_to_string(fixture.root.path().join("host/requests.jsonl"));
+    let before = asked().unwrap();
+    let second = settled(get(&build().router(), &list).await);
+    assert_same(&second, &answer, &list);
+    assert_eq!(asked().unwrap(), before, "the second program asked again");
+}
+
 /// Units given to the builder are the ones answered for; settings come from the sources.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_builder_takes_units_settings_and_a_provider() {
