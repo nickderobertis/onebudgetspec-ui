@@ -48,9 +48,13 @@ use sha2::{Digest, Sha256};
 
 type Failure = Box<dyn Error>;
 
+/// The file marking a corpus not yet whole, removed once it is.
+const PARTIAL: &str = ".partial";
+
 /// One repository of a corpus: its history, how many base commits each stage holds, and the
 /// change it saved, if any.
 struct Repository {
+    // llmlint: ignore[invalid_states_unrepresentable] The name onebudgetspec's generator gives its scenario, a `String` there, written by this program alone.
     slug: String,
     history: Generated,
     stages: Vec<usize>,
@@ -70,7 +74,9 @@ enum Saves {
 
 /// A pull request's saved result.
 struct Change {
+    // llmlint: ignore[invalid_states_unrepresentable] As onebudgetspec's own `Change` holds it, a `String`, from this program's own constants.
     reference: String,
+    // llmlint: ignore[invalid_states_unrepresentable] A constant of this program's, written into one listing's JSON.
     branch: String,
     run: MeasuredRun,
 }
@@ -457,7 +463,6 @@ fn archive(files: &[(&str, &[u8])]) -> Result<Vec<u8>, Failure> {
 }
 
 /// One artifact as GitHub's REST API lists it.
-#[allow(clippy::too_many_arguments)]
 fn artifact(
     id: u64,
     repository_id: u64,
@@ -785,9 +790,20 @@ fn main() -> Result<(), Failure> {
         "requests" => (requests(), false),
         other => return Err(format!("no corpus {other:?}: give known, scale or requests").into()),
     };
+    // Only a corpus, whole or cut short, is replaced: any other directory was named by mistake.
     if out.exists() {
+        let held = fs::read_dir(&out)?.next().is_some();
+        if held && !out.join("facts.json").is_file() && !out.join(PARTIAL).is_file() {
+            return Err(format!(
+                "{} holds something other than a corpus: name a new directory, or remove it",
+                out.display()
+            )
+            .into());
+        }
         fs::remove_dir_all(&out)?;
     }
+    fs::create_dir_all(&out)?;
+    fs::write(out.join(PARTIAL), "")?;
     let stage_count = repositories
         .iter()
         .map(|repository| repository.stages.len())
@@ -848,5 +864,6 @@ fn main() -> Result<(), Failure> {
         &out.join("facts.json"),
         serde_json::to_string_pretty(&facts)?.as_bytes(),
     )?;
+    fs::remove_file(out.join(PARTIAL))?;
     Ok(())
 }
