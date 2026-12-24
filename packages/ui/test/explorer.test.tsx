@@ -242,6 +242,32 @@ test("every page of the explorer over an export grouped by page", async () => {
   );
 });
 
+test("the label filter offers the labels of every budget, however many pages they take to read", async () => {
+  await go("#/");
+  const whole = createStaticSource({ documents });
+  const all = await whole.list({ since: "2026-01-02T09:00:00Z", limit: 1000, sort: "name" });
+  const labels = [...new Set(all.rows.flatMap((row) => row.labels))].sort();
+  const firstPage = new Set(all.rows[0]?.labels);
+  expect(labels.some((label) => !firstPage.has(label))).toBe(true);
+  // This history is shorter than one page of the largest size, so its source gives one row.
+  const container = render(
+    <BudgetExplorer
+      source={{
+        list: (query, options) =>
+          whole.list(query.limit === 1000 ? { ...query, limit: 1 } : query, options),
+        tree: (query, options) => whole.tree(query, options),
+        budget: (query, options) => whole.budget(query, options),
+        shifts: (query, options) => whole.shifts(query, options),
+        change: (query, options) => whole.change(query, options),
+      }}
+    />,
+  );
+  const filter = container.querySelector<HTMLSelectElement>(".obs-filters select");
+  await act(async () => filter?.focus());
+  await until(() => filter?.options.length === labels.length + 1, "offered every label");
+  expect([...(filter?.options ?? [])].map((option) => option.value)).toEqual(["", ...labels]);
+});
+
 test("the explorer at phone width folds its budget's sections", async () => {
   const media = window.matchMedia;
   // The stub overrides only what the page reads and listens to; the rest of the MediaQueryList

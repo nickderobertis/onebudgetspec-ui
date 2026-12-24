@@ -308,18 +308,25 @@ function useKnownLabels(): { labels: string[]; want: () => void } {
   const { since } = useBudgetWindow();
   useEffect(() => {
     if (!wanted) return;
-    let current = true;
-    // One read of every row's labels, a page of the largest size, as the filter's choices.
-    source
-      .list({ since, limit: 1000, sort: "name" })
-      .then((all) => {
-        if (!current) return;
-        setKnown([...new Set(all.rows.flatMap((row) => row.labels))].sort());
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
+    const reading = new AbortController();
+    // Every row's labels, in pages of the largest size, offered as each page is read.
+    const read = async () => {
+      const found = new Set<string>();
+      let cursor: string | null | undefined;
+      do {
+        const page = await source.list(
+          { since, limit: 1000, sort: "name", ...(cursor ? { cursor } : {}) },
+          { signal: reading.signal },
+        );
+        if (reading.signal.aborted) return;
+        for (const label of page.rows.flatMap((row) => row.labels)) found.add(label);
+        setKnown([...found].sort());
+        cursor = page.next_cursor;
+      } while (cursor);
     };
+    // A page refused leaves the labels read before it to choose from.
+    read().catch(() => undefined);
+    return () => reading.abort();
   }, [source, since, wanted]);
   const want = useCallback(() => setWanted(true), []);
   return { labels: known, want };
