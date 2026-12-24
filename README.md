@@ -157,6 +157,11 @@ import { join } from "node:path";
 
 const directory = process.argv[2];
 const { op, key, value } = JSON.parse(readFileSync(0, "utf8"));
+const known = ["get", "put", "claim", "release"].includes(op) && typeof key === "string";
+if (!directory || !known || (op === "put" && typeof value !== "string")) {
+  process.stderr.write("budget-cache: give a DIRECTORY, and one cache request on standard input\n");
+  process.exit(1);
+}
 mkdirSync(directory, { recursive: true });
 const file = join(directory, createHash("sha256").update(key).digest("hex"));
 
