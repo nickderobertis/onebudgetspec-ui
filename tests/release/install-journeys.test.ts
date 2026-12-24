@@ -85,7 +85,7 @@ test("the installed binary serves the built-in explorer page and the API on one 
     // The API answers beside it, refusing a repository it does not serve without asking anyone.
     const refused = await fetch(`${address}/api/list?unit=someone%2Felse`);
     expect(refused.status).toBe(404);
-    expect(((await refused.json()) as { error: { code: string } }).error.code).toBe("unknown_unit");
+    expect(await refused.json()).toMatchObject({ error: { code: "unknown_unit" } });
   } finally {
     served.kill("SIGTERM");
     await served.exited;

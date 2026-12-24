@@ -9,6 +9,19 @@ import { createStaticSource } from "../../ui/src/data/static";
 import { documentsOf } from "../../ui/test/fixtures/history";
 import { type Consumer, NOW, PULL, SITE, serveConsumer } from "../support/serve";
 
+declare global {
+  interface Window {
+    /** What the consumer app's `explorer.html` publishes: its source, and each question asked of it. */
+    consumer: {
+      source: {
+        list: (q: object) => Promise<{ rows: { id: string; path: string[]; file: string }[] }>;
+        change: (q: object) => Promise<unknown>;
+      };
+      calls: { method: string; query: { path?: string } }[];
+    };
+  }
+}
+
 /** The start of the window every page asks for at first: seven days before its clock. */
 const SINCE = new Date(NOW.getTime() - 7 * 24 * 3_600_000).toISOString().replace(".000Z", "Z");
 /** The export the consumer serves, read in this process by the same static source. */
@@ -119,11 +132,7 @@ test.describe("a consumer with its own tokens and no stylesheet, grouped by page
     // The document the consumer was given is the command line's, regrouped by page.
     const given = await page.evaluate(
       async ({ unit, ref, head }) => {
-        const { source } = (
-          window as unknown as {
-            consumer: { source: { change: (q: unknown) => Promise<unknown> } };
-          }
-        ).consumer;
+        const { source } = window.consumer;
         return source.change({ unit, ref, head, limit: 200 });
       },
       { unit: SITE, ...PULL },
@@ -182,11 +191,7 @@ async function treeCalls(
   page: Page,
 ): Promise<{ path?: string; search?: string; label?: string[] }[]> {
   return page.evaluate(() =>
-    (
-      window as unknown as { consumer: { calls: { method: string; query: { path?: string } }[] } }
-    ).consumer.calls
-      .filter((call) => call.method === "tree")
-      .map((call) => call.query),
+    window.consumer.calls.filter((call) => call.method === "tree").map((call) => call.query),
   );
 }
 
@@ -202,11 +207,7 @@ test.describe("the whole experience from the published library, over the export"
     await expect(top.getByRole("listitem").first()).toBeVisible();
     const ranked = await rowIds(top);
     const worse = await page.evaluate(async () => {
-      const { source } = (
-        window as unknown as {
-          consumer: { source: { list: (q: object) => Promise<{ rows: { id: string }[] }> } };
-        }
-      ).consumer;
+      const { source } = window.consumer;
       return (await source.list({ state: ["worse"], limit: 1000 })).rows.map((row) => row.id);
     });
     expect(ranked).toEqual(worse.slice(0, ranked.length));
@@ -303,17 +304,7 @@ test.describe("the whole experience from the published library, over the export"
         label: await page.getByRole("combobox", { name: "Label" }).inputValue(),
       };
       const expected = await page.evaluate(async (f) => {
-        const { source } = (
-          window as unknown as {
-            consumer: {
-              source: {
-                list: (
-                  q: unknown,
-                ) => Promise<{ rows: { id: string; path: string[]; file: string }[] }>;
-              };
-            };
-          }
-        ).consumer;
+        const { source } = window.consumer;
         return source.list({
           unit: ["page/docs"],
           limit: 1000,
