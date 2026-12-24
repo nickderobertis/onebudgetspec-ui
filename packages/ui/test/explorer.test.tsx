@@ -252,6 +252,10 @@ test("the explorer at phone width folds its budget's sections", async () => {
       () => container.querySelectorAll("details.obs-fold").length === 4,
       "showed the folds",
     );
+    // Its file is at the top of the page it is grouped into, so the trail names no folder.
+    expect(container.querySelector(".obs-breadcrumb")?.textContent).toBe(
+      "home page / budgets.yaml",
+    );
     expect(
       [...container.querySelectorAll<HTMLDetailsElement>("details.obs-fold")].every(
         (fold) => !fold.open,

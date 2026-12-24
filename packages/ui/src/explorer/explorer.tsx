@@ -793,8 +793,9 @@ function BudgetPage({
   return (
     <article className="obs-budget-page" data-state={row.state}>
       <p className="obs-quiet obs-breadcrumb">
-        <a href={hrefOf({ page: "unit", unit: route.unit })}>{unitLabel}</a> / {row.path.join("/")}{" "}
-        / {row.file.split("/").pop()}
+        <a href={hrefOf({ page: "unit", unit: route.unit })}>{unitLabel}</a>
+        {/* A budgets file at the top of its unit is in no folder. */}
+        {row.path.length > 0 ? ` / ${row.path.join("/")}` : ""} / {row.file.split("/").pop()}
       </p>
       {row.removed ? (
         <p className="obs-removed">
