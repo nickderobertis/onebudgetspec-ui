@@ -2,7 +2,7 @@
 // behind the real `gh` and read by the built binary, as a person at a desktop uses them. Every
 // expectation is the released `onebudgetspec`'s own answer over the same cache, or the API's.
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
-import { holdsChart } from "../support/chart";
+import { holdsChart, holdsWindow } from "../support/chart";
 import { isStory, type Row } from "../support/documents";
 import { Explorer, keys, open, present, scrolledRows, since } from "../support/journey";
 
@@ -320,7 +320,7 @@ test("from all repositories to one, narrowed by folder, search and label, sorted
   ).toBe(suspect.url);
 });
 
-test("other dates change the badges, totals, lists and charts together, and a fixed regression leaves the badge", async ({
+test("other dates change the badges, totals, lists and charts together, and a folder's number equals its list filtered to Worse", async ({
   page,
 }) => {
   await open(page, explorer);
@@ -354,7 +354,7 @@ test("other dates change the badges, totals, lists and charts together, and a fi
       if (count === 0) await expect(badgeOf(unit.unit)).toHaveCount(0);
       else await expect(badgeOf(unit.unit)).toHaveText(String(count));
     }
-    // The list shows the window's rows: the first row's trend is drawn over the same dates.
+    // The list shows the window's rows, in its order.
     const top = explorer.listed([
       "history",
       "list",
@@ -395,6 +395,21 @@ test("other dates change the badges, totals, lists and charts together, and a fi
     "1000",
   ]).rows.length;
   await expect(pagesNode.locator(".obs-worse-badge .obs-count")).toHaveText(String(folderWorse));
+
+  // A budget's chart is drawn over the dates picked: more of them hold more measurements.
+  const file = "shared/budgets.yaml";
+  await open(page, explorer, `#/budget/${part(SITE)}/${part(file)}/build-seconds`);
+  const measured: number[] = [];
+  for (const days of ["1", "7", "30"]) {
+    await page.getByRole("combobox", { name: "Window" }).selectOption(days);
+    const story = await explorer.api(
+      `budget?unit=${part(SITE)}&file=${part(file)}&id=build-seconds&since=${since(explorer.corpus.until, Number(days))}`,
+      isStory,
+    );
+    await expect(() => holdsWindow(page, story)).toPass({ timeout: 10_000 });
+    measured.push(story.points.length);
+  }
+  expect(measured).toEqual([...new Set(measured)].sort((a, b) => a - b));
 });
 
 test("an open regression older than the dates stays flagged until a fix lands and is measured, then reads fixed", async ({

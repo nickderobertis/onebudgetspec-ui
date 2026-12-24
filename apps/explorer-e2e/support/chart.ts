@@ -99,8 +99,9 @@ function axis(ticks: Tick[]): { of: (at: number) => number; to: (value: number) 
   };
 }
 
-/** Hold the chart's first part to `story`: every point, step, band, limit level and suspect. */
-export async function holdsChart(page: Page, story: Story): Promise<void> {
+/** Hold the chart's one part to `story`, whatever window it is of: every point, every step and
+ * its expected range. */
+export async function holdsWindow(page: Page, story: Story) {
   const parts = await drawn(page);
   expect(parts.length).toBe(1);
   const part = present(parts[0], "chart part");
@@ -123,7 +124,7 @@ export async function holdsChart(page: Page, story: Story): Promise<void> {
       ({ step }) =>
         step.stretch === part.stretch && Date.parse(step.to) >= from && Date.parse(step.from) <= to,
     );
-  expect(steps.length).toBeGreaterThan(1);
+  expect(steps.length).toBeGreaterThan(0);
   expect(part.steps.map((step) => step.step).sort()).toEqual(
     steps.map(({ index }) => index).sort(),
   );
@@ -137,6 +138,14 @@ export async function holdsChart(page: Page, story: Story): Promise<void> {
       near(step.low) + (step.high - step.low < pixel ? pixel : 0),
     );
   }
+  return { part, points, steps, x, y, near };
+}
+
+/** Hold the chart to `story` as {@link holdsWindow} does, over a window that holds more than one
+ * step, a limit that changed and a suspect: each limit level and the suspect too. */
+export async function holdsChart(page: Page, story: Story): Promise<void> {
+  const { part, points, steps, x, y, near } = await holdsWindow(page, story);
+  expect(steps.length).toBeGreaterThan(1);
   // The limit: one line, at each level a point's limit had, changing where it changed.
   const levels = [
     ...new Set(points.flatMap((point) => (typeof point.limit === "number" ? [point.limit] : []))),
