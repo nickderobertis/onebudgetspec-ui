@@ -89,8 +89,8 @@ test("the four projects are in the graph at their roots", () => {
   });
 });
 
-test("the edges run explorer-e2e -> explorer -> ui, the CLI journeys -> the crate, and the release journeys -> what they stage and read", () => {
-  expect(edges("explorer-e2e")).toEqual(["explorer"]);
+test("the edges run explorer-e2e -> explorer -> ui and the crate, the CLI journeys -> the crate, and the release journeys -> what they stage and read", () => {
+  expect(edges("explorer-e2e")).toEqual(["explorer", "onebudgetspec-ui"]);
   expect(edges("explorer")).toEqual(["ui"]);
   expect(edges("ui")).toEqual([]);
   expect(edges("onebudgetspec-ui")).toEqual([]);
@@ -103,6 +103,7 @@ test.each([
   [
     "crates/onebudgetspec-ui/src/lib.rs",
     [
+      "explorer-e2e",
       "onebudgetspec-ui",
       "onebudgetspec-ui-coverage",
       "onebudgetspec-ui-e2e",
