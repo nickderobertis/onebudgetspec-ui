@@ -19,7 +19,7 @@ test("the binary serves the explorer page, which reads the API beside it", async
     region.getByRole("navigation").getByRole("link", { name: /acme\/site/ }),
   ).toBeVisible();
   await expect(
-    region.getByRole("list", { name: "Open regressions" }).locator("li.obs-row").first(),
+    region.getByRole("list", { name: "Open regressions" }).getByRole("listitem").first(),
   ).toBeVisible();
   const units = await explorer.api<{ units: { unit: string }[]; rows: unknown[] }>("units");
   expect(units.units.map((unit) => unit.unit)).toEqual(explorer.corpus.repositories);

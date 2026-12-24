@@ -99,11 +99,13 @@ export async function serve(options: ServeOptions): Promise<Served> {
       reject(new Error(`onebudgetspec-ui serve exited ${code} before serving: ${stderr}`)),
     );
   });
-  const pid = child.pid ?? 0;
+  const { pid } = child;
+  if (pid === undefined) throw new Error("onebudgetspec-ui serve answered without a process id");
   const field = (name: string) => {
     const status = readFileSync(`/proc/${pid}/status`, "utf8");
     const found = new RegExp(`^${name}:\\s+(\\d+) kB`, "m").exec(status);
-    return Number(found?.[1] ?? 0) / 1024;
+    if (!found?.[1]) throw new Error(`/proc/${pid}/status names no ${name}, so memory is unknown`);
+    return Number(found[1]) / 1024;
   };
   return {
     url,

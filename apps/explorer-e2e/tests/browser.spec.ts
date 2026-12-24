@@ -3,8 +3,18 @@
 // expectation is the released `onebudgetspec`'s own answer over the same cache, or the API's.
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 import { holdsChart, type Story } from "../support/chart";
-import { Explorer, keys, type List, open, type Row, scrolledRows, since } from "../support/journey";
+import {
+  Explorer,
+  keys,
+  type List,
+  open,
+  present,
+  type Row,
+  scrolledRows,
+  since,
+} from "../support/journey";
 
+// llmlint: ignore-file[e2e_uses_accessible_selectors] A person acts here by role and name; what stays a selector reads one figure out of a row, tile or folder that holds several, both layouts of a row being in the page at once, by the part names and budget keys the library publishes for it.
 let explorer: Explorer;
 test.beforeAll(async () => {
   explorer = await Explorer.start("known", { env: { ONEBUDGETSPEC_UI_QUIET_SECONDS: "0" } });
@@ -57,7 +67,7 @@ test("the first screen shows every open regression of all three, ranked as the c
   const from = since(explorer.corpus.until);
   const expected = openRegressions(from);
   const list = main(page).getByRole("list", { name: "Open regressions", exact: true });
-  await expect(list.locator("li.obs-row").first()).toBeVisible();
+  await expect(list.getByRole("listitem").first()).toBeVisible();
 
   // Before any click: the count of Worse is the command line's count of open regressions.
   expect(new Set(expected.map((row) => row.unit))).toEqual(new Set(explorer.corpus.repositories));
@@ -124,10 +134,10 @@ test("the first screen shows every open regression of all three, ranked as the c
   // From the first screen, the largest regression's suspected commit opens on its host in a
   // click: its link is on the row.
   await page.evaluate(() => window.scrollTo(0, 0));
-  const top = expected[0] as Row;
+  const top = present(expected[0], "open regression");
   const commit = top.suspects?.commits[0];
   if (!commit?.url) throw new Error(`${top.id} has no suspected commit with a link`);
-  const first = list.locator("li.obs-row").first();
+  const first = list.getByRole("listitem").first();
   await expect(first).toHaveAttribute("data-id", top.id);
   const url = await follow(
     page,
@@ -184,7 +194,9 @@ async function chooseLabel(page: Page, label: string): Promise<void> {
   const select = page.getByRole("combobox", { name: "Label" });
   // The labels are read once a person reaches for the filter.
   await select.click();
-  await expect(select.locator(`option[value="${label}"]`)).toHaveCount(1);
+  await expect(
+    select.getByRole("option", { name: label || "All labels", exact: true }),
+  ).toHaveCount(1);
   await select.selectOption(label);
 }
 
@@ -254,7 +266,7 @@ test("from all repositories to one, narrowed by folder, search and label, sorted
     .getByRole("link")
     .click();
   const inPages = main(page).getByRole("list", { name: "Budgets in pages", exact: true });
-  await expect(inPages.locator("li.obs-row").first()).toBeVisible();
+  await expect(inPages.getByRole("listitem").first()).toBeVisible();
   const ranked = explorer.cli<List>([
     "history",
     "list",
@@ -360,13 +372,13 @@ test("other dates change the badges, totals, lists and charts together, and a fi
       from,
       "--limit",
       "1",
-    ]).rows[0] as Row;
+    ]).rows[0];
     await expect(
       main(page)
         .getByRole("list", { name: "Open regressions", exact: true })
-        .locator("li.obs-row")
+        .getByRole("listitem")
         .first(),
-    ).toHaveAttribute("data-id", top.id);
+    ).toHaveAttribute("data-id", present(top, "open regression").id);
   }
 
   // A folder's number equals its list filtered to Worse.

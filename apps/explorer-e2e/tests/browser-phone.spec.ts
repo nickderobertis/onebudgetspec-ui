@@ -2,8 +2,18 @@
 // histories: a collapsed row says what changed until it is tapped, and the menu, the folders,
 // the filters, a budget and its suspected commit are all a few taps away.
 import { expect, type Page, test } from "@playwright/test";
-import { Explorer, keys, type List, open, type Row, scrolledRows, since } from "../support/journey";
+import {
+  Explorer,
+  keys,
+  type List,
+  open,
+  present,
+  type Row,
+  scrolledRows,
+  since,
+} from "../support/journey";
 
+// llmlint: ignore-file[e2e_uses_accessible_selectors] A person taps here by role and name; what stays a selector tells a row's collapsed line from its opened detail and from the desktop layout, all in the page at once, by the part names and budget keys the library publishes for it.
 let explorer: Explorer;
 test.beforeAll(async () => {
   explorer = await Explorer.start("known");
@@ -39,7 +49,7 @@ test("at phone width every open regression is listed collapsed to its name and i
     "1000",
   ]).rows;
   const list = page.getByRole("main").getByRole("list", { name: "Open regressions", exact: true });
-  const first = list.locator("li.obs-row").first();
+  const first = list.getByRole("listitem").first();
   await expect(first).toBeVisible();
   await noSideways(page);
   // Collapsed: the name, then how much it changed, absolute and relative, its verdict and σ.
@@ -55,7 +65,7 @@ test("at phone width every open regression is listed collapsed to its name and i
 
   // A tap opens one: its values, its trend, where it is and its suspected commit.
   await page.evaluate(() => window.scrollTo(0, 0));
-  const top = expected[0] as Row;
+  const top = present(expected[0], "open regression");
   const toggle = first.getByRole("button");
   await toggle.tap();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -99,7 +109,7 @@ test("by touch, the menu reaches one repository's folders, the filters narrow th
   await box.press("Enter");
   const label = page.getByRole("combobox", { name: "Label" });
   await label.tap();
-  await expect(label.locator('option[value="lab"]')).toHaveCount(1);
+  await expect(label.getByRole("option", { name: "lab", exact: true })).toHaveCount(1);
   await label.selectOption("lab");
   const rows = explorer.cli<List>([
     "history",

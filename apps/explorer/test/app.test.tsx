@@ -11,6 +11,7 @@ afterEach(() => {
 /** Every URL the page asks for, each answered `status` with `body`. */
 function recordFetches(status: number, body: unknown): string[] {
   const asked: string[] = [];
+  // Bun's `fetch` also carries `preconnect`, which nothing here calls, so the cast leaves it out.
   globalThis.fetch = (async (input: string | URL | Request) => {
     asked.push(String(input));
     return new Response(JSON.stringify(body), { status });

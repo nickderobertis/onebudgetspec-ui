@@ -2,6 +2,7 @@
 // it was drawn from: each point at its time and value, each baseline step at its mean inside
 // its expected range, the limit at each level it had, and each suspected commit at its time.
 import { expect, type Page } from "@playwright/test";
+import { present } from "./journey";
 
 /** One budget's story, as far as its chart draws it. */
 export interface Story {
@@ -23,11 +24,18 @@ interface Tick {
   value: number;
 }
 
+// llmlint: ignore-block[e2e_uses_accessible_selectors] What this reads is where each mark was drawn, which no role or text says: the library publishes each mark's part, time and step as data attributes for exactly this.
 /** Every part of the chart on `page`, in screen coordinates. */
 export async function drawn(page: Page) {
   await expect(page.locator("[data-part=stretch]").first()).toBeVisible();
   return page.evaluate(() => {
+    const within = (part: Element, selector: string): Element => {
+      const found = part.querySelector(selector);
+      if (!found) throw new Error(`a chart part holds no ${selector}`);
+      return found;
+    };
     const on = (element: Element, x: number, y: number) => {
+      // Every element read here is a mark inside the chart's own <svg>.
       const matrix = (element as SVGGraphicsElement).getScreenCTM();
       if (!matrix) throw new Error("an element with no screen transform");
       return {
@@ -53,7 +61,7 @@ export async function drawn(page: Page) {
     return [...document.querySelectorAll("[data-part=stretch]")].map((part) => {
       const ticks = (selector: string, attribute: string, along: "x1" | "y1") =>
         [...part.querySelectorAll(`${selector} .visx-axis-tick`)].map((tick) => ({
-          at: line(tick.querySelector("line") as Element)[along],
+          at: line(within(tick, "line"))[along],
           value: Number(tick.querySelector(`[${attribute}]`)?.getAttribute(attribute)),
         }));
       return {
@@ -61,7 +69,7 @@ export async function drawn(page: Page) {
         yTicks: ticks(".obs-axis-y", "data-value", "y1"),
         xTicks: ticks(".obs-axis-x", "data-time", "x1"),
         points: [...part.querySelectorAll("[data-part=point]")].map((point) => {
-          const circle = point.querySelector("circle") as Element;
+          const circle = within(point, "circle");
           const centre = on(circle, number(circle, "cx"), number(circle, "cy"));
           return { x: centre.x, y: centre.y, at: point.getAttribute("data-at") ?? "" };
         }),
@@ -78,11 +86,11 @@ export async function drawn(page: Page) {
             (path.getAttribute("d") ?? "").match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g)?.map(Number) ?? [];
           const corners = [];
           for (let at = 0; at + 1 < values.length; at += 2)
-            corners.push(on(path, values[at] as number, values[at + 1] as number));
+            corners.push(on(path, values[at] ?? Number.NaN, values[at + 1] ?? Number.NaN));
           return corners;
         }),
         suspects: [...part.querySelectorAll("[data-part=suspect]")].map((mark) => ({
-          x: line(mark.querySelector("line") as Element).x1,
+          x: line(within(mark, "line")).x1,
           sha: mark.getAttribute("data-sha"),
           href: mark.closest("a")?.getAttribute("href") ?? null,
         })),
@@ -91,11 +99,13 @@ export async function drawn(page: Page) {
   });
 }
 
+// llmlint: ignore-end[e2e_uses_accessible_selectors]
+
 /** A linear axis through its ticks: from a screen position to a number, and back. */
 function axis(ticks: Tick[]): { of: (at: number) => number; to: (value: number) => number } {
   expect(ticks.length).toBeGreaterThanOrEqual(2);
-  const first = ticks[0] as Tick;
-  const last = ticks[ticks.length - 1] as Tick;
+  const first = present(ticks[0], "first tick");
+  const last = present(ticks.at(-1), "last tick");
   const slope = (last.value - first.value) / (last.at - first.at);
   return {
     of: (at) => first.value + (at - first.at) * slope,
@@ -107,7 +117,7 @@ function axis(ticks: Tick[]): { of: (at: number) => number; to: (value: number) 
 export async function holdsChart(page: Page, story: Story): Promise<void> {
   const parts = await drawn(page);
   expect(parts.length).toBe(1);
-  const part = parts[0] as (typeof parts)[number];
+  const part = present(parts[0], "chart part");
   const y = axis(part.yTicks);
   const x = axis(part.xTicks);
   const pixel = Math.abs(y.of(1) - y.of(0));
@@ -115,7 +125,7 @@ export async function holdsChart(page: Page, story: Story): Promise<void> {
   const points = story.points.filter((point) => point.stretch === part.stretch);
   expect(part.points.map((point) => point.at)).toEqual(points.map((point) => point.measured_at));
   for (const [index, point] of points.entries()) {
-    const shown = part.points[index] as (typeof part.points)[number];
+    const shown = present(part.points[index], `point ${index} drawn`);
     expect(Math.abs(shown.x - x.to(Date.parse(point.measured_at)))).toBeLessThan(1);
     expect(Math.abs(y.of(shown.y) - point.value)).toBeLessThan(near(point.value));
   }
@@ -142,13 +152,15 @@ export async function holdsChart(page: Page, story: Story): Promise<void> {
     );
   }
   // The limit: one line, at each level a point's limit had, changing where it changed.
-  const levels = [...new Set(points.map((point) => point.limit).filter((limit) => limit != null))];
+  const levels = [
+    ...new Set(points.flatMap((point) => (typeof point.limit === "number" ? [point.limit] : []))),
+  ];
   expect(levels.length).toBeGreaterThan(1);
   const corners = part.limits.flat();
   for (const corner of corners) {
-    expect(
-      Math.min(...levels.map((level) => Math.abs(y.of(corner.y) - (level as number)))),
-    ).toBeLessThan(near(Math.max(...(levels as number[]))));
+    expect(Math.min(...levels.map((level) => Math.abs(y.of(corner.y) - level)))).toBeLessThan(
+      near(Math.max(...levels)),
+    );
   }
   const changed = points.find(
     (point, index) => index > 0 && point.limit !== points[index - 1]?.limit,

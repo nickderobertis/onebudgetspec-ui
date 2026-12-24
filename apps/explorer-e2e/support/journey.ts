@@ -23,9 +23,49 @@ export interface Facts {
   changes: { unit: string; ref: string; head: string; results: number }[];
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isFacts = (value: unknown): value is Facts =>
+  isRecord(value) &&
+  typeof value.corpus === "string" &&
+  typeof value.stages === "number" &&
+  typeof value.until === "string" &&
+  !Number.isNaN(Date.parse(value.until)) &&
+  Array.isArray(value.repositories) &&
+  value.repositories.every((each) => typeof each === "string") &&
+  Array.isArray(value.changes) &&
+  value.changes.every(
+    (each) =>
+      isRecord(each) &&
+      typeof each.unit === "string" &&
+      typeof each.ref === "string" &&
+      typeof each.head === "string" &&
+      typeof each.results === "number",
+  );
+
 /** The facts of corpus `name`. */
 export function facts(name: string): Facts {
-  return JSON.parse(readFileSync(join(CORPORA, name, "facts.json"), "utf8")) as Facts;
+  const file = join(CORPORA, name, "facts.json");
+  const read: unknown = JSON.parse(readFileSync(file, "utf8"));
+  if (!isFacts(read)) throw new Error(`${file} is not the facts the corpus generator writes`);
+  return read;
+}
+
+/** `value` as the history document a journey asked for by its type: one of onebudgetspec's
+ * version 1 documents, whose schema onebudgetspec's own tests hold. */
+function document<T>(value: unknown, asked: string): T {
+  if (!isRecord(value) || value.schema_version !== 1) {
+    throw new Error(`${asked} answered no version 1 document: ${JSON.stringify(value)}`);
+  }
+  // Its version names its shape, and a journey reads only fields that shape has.
+  return value as T;
+}
+
+/** `value`, which `what` says must be there. */
+export function present<T>(value: T | undefined | null, what: string): T {
+  if (value === undefined || value === null) throw new Error(`there is no ${what}`);
+  return value;
 }
 
 /** Options of {@link Explorer.start}. */
@@ -77,17 +117,23 @@ export class Explorer {
   /** The API's answer to `path`, such as `list?state=worse`. */
   async api<T>(path: string): Promise<T> {
     const response = await fetch(`${this.url}/api/${path}`);
-    const body = (await response.json()) as T;
+    const body: unknown = await response.json();
     if (!response.ok)
       throw new Error(`${path} answered ${response.status}: ${JSON.stringify(body)}`);
-    return body;
+    return document<T>(body, path);
   }
 
   /** The released command line's JSON answer to `args`, over this explorer's cache. */
   cli<T>(args: string[], env: Record<string, string> = {}): T {
+    const said = this.onebudgetspec([...args, "--json"], env);
+    return document<T>(JSON.parse(said), args.join(" "));
+  }
+
+  /** What the released command line prints for `args`, over this explorer's cache. */
+  onebudgetspec(args: string[], env: Record<string, string> = {}): string {
     const home = mkdtempSync(join(tmpdir(), "obs-explorer-cli-"));
     try {
-      const out = execFileSync(onebudgetspec(), [...args, "--json"], {
+      return execFileSync(onebudgetspec(), args, {
         cwd: this.options.cwd ?? home,
         env: {
           PATH: process.env.PATH ?? "",
@@ -99,7 +145,6 @@ export class Explorer {
         encoding: "utf8",
         maxBuffer: 256 * 1024 * 1024,
       });
-      return JSON.parse(out) as T;
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -131,6 +176,7 @@ function serving(github: string, cache: string, known: Facts, options: StartOpti
 /** The released `onebudgetspec` the workspace installed, found by its own launcher. */
 export function onebudgetspec(): string {
   const require = createRequire(join(WORKSPACE, "package.json"));
+  // The launcher is plain JavaScript with no types; this is the one function used of it.
   const launcher = require("@onebudgetspec/cli/lib/launcher.js") as {
     locate: (
       platform: string,
@@ -184,13 +230,14 @@ export async function open(page: Page, explorer: Explorer, hash = "#/"): Promise
 
 /** Every row of the list named `name` in the main area, scrolled through to its end as a
  * reader scrolls: each row's unit, file and id, in the order shown. */
+// llmlint: ignore-block[e2e_uses_accessible_selectors] A list draws only the rows near the screen, so reading all of one means reaching its end marker, which is hidden from assistive technology on purpose, and telling rows apart by the unit, file and id the library publishes on each.
 export async function scrolledRows(
   page: Page,
   name: string,
 ): Promise<{ unit: string; file: string; id: string }[]> {
   const list = page.getByRole("main").getByRole("list", { name, exact: true });
   const holder = list.locator("xpath=..");
-  await expect(list.locator("li.obs-row").first()).toBeVisible();
+  await expect(list.getByRole("listitem").first()).toBeVisible();
   const seen: { unit: string; file: string; id: string }[] = [];
   const keysSeen = new Set<string>();
   const read = async () => {
@@ -224,6 +271,7 @@ export async function scrolledRows(
   await read();
   return seen;
 }
+// llmlint: ignore-end[e2e_uses_accessible_selectors]
 
 /** Each row of `rows` as `unit file id`, to compare orders. */
 export const keys = (rows: { unit: string; file: string; id: string }[]): string[] =>

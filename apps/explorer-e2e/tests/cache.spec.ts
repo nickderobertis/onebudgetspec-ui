@@ -40,7 +40,7 @@ test("a filled cache shows with no remote request, a look with nothing new is ch
     });
     await open(page, explorer, SITE_PAGE);
     const list = page.getByRole("main").getByRole("list", { name: top, exact: true });
-    await expect(list.locator("li.obs-row").first()).toBeVisible();
+    await expect(list.getByRole("listitem").first()).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Folders of acme/site" })).toBeVisible();
     expect(explorer.github.requests).toEqual([]);
 
@@ -67,8 +67,11 @@ test("a filled cache shows with no remote request, a look with nothing new is ch
     // One new base commit, whose push saved its results alone: its listing, the commits it is
     // folded over (every page of them once, as none was held) and its one download, and the page
     // shows it in place.
-    const lcp = list.locator("li.obs-row[data-id=lcp-ms][data-file='pages/home/budgets.yaml']");
-    await expect(lcp.locator(".obs-row-desktop .obs-time")).toHaveText("2026-01-09 07:10 UTC");
+    const lcp = list
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("link", { name: "lcp-ms", exact: true }) })
+      .filter({ hasText: "pages/home" });
+    await expect(lcp).toContainText("2026-01-09 07:10 UTC");
     const shown = navigations;
     explorer.github.advance(1);
     mark = explorer.github.requests.length;
@@ -83,7 +86,7 @@ test("a filled cache shows with no remote request, a look with nothing new is ch
       { path: `${commits}&page=3`, status: 200 },
       { path: "/repos/acme/site/actions/artifacts/10400/zip", status: 302 },
     ]);
-    await expect(lcp.locator(".obs-row-desktop .obs-time")).toHaveText("2026-01-09 08:10 UTC");
+    await expect(lcp).toContainText("2026-01-09 08:10 UTC");
     expect(navigations).toBe(shown);
 
     // One whose push saved the compact file too: both listings, and that file alone.
@@ -119,8 +122,8 @@ test("a repository with more base pushes than the settings fold is unavailable, 
     const regressions = page
       .getByRole("main")
       .getByRole("list", { name: "Open regressions", exact: true });
-    await expect(regressions.locator("li.obs-row[data-unit='acme/docs']").first()).toBeVisible();
-    await expect(regressions.locator("li.obs-row[data-unit='acme/site']")).toHaveCount(0);
+    await expect(regressions.getByText(/^acme\/docs/).first()).toBeVisible();
+    await expect(regressions.getByText(/^acme\/site/)).toHaveCount(0);
 
     const why = { name: "Why the history of acme/site is unavailable" };
     await page.getByRole("main").getByRole("button", why).first().focus();
@@ -131,7 +134,7 @@ test("a repository with more base pushes than the settings fold is unavailable, 
     // Its own page and a budget of it say the same, and neither reads as empty.
     await nav.getByRole("link", { name: /^acme\/site/ }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("acme/site");
-    await expect(page.locator(".obs-unit-facts")).toContainText("History unavailable");
+    await expect(page.getByRole("main").getByText("History unavailable")).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText(/No budget|0 budgets/);
     await page.goto(
       `${explorer.url}/#/budget/acme%2Fsite/${encodeURIComponent("pages/home/budgets.yaml")}/lcp-ms`,
@@ -144,9 +147,9 @@ test("a repository with more base pushes than the settings fold is unavailable, 
     await explorer.restart({ args: [] });
     await open(page, explorer, SITE_PAGE);
     await expect(
-      page.getByRole("main").getByRole("list", { name: top }).locator("li.obs-row").first(),
+      page.getByRole("main").getByRole("list", { name: top }).getByRole("listitem").first(),
     ).toBeVisible();
-    await expect(page.locator(".obs-unavailable")).toHaveCount(0);
+    await expect(page.getByRole("main").getByText("History unavailable")).toHaveCount(0);
   } finally {
     await explorer.close();
   }
@@ -166,7 +169,7 @@ test("a page left open for an hour sends nothing", async ({ page }) => {
       page
         .getByRole("main")
         .getByRole("list", { name: "Open regressions" })
-        .locator("li.obs-row")
+        .getByRole("listitem")
         .first(),
     ).toBeVisible();
     await looked;
@@ -195,26 +198,27 @@ test("with the network refused the cached pages still work, and a failed look ke
     const regressions = page
       .getByRole("main")
       .getByRole("list", { name: "Open regressions", exact: true });
-    await expect(regressions.locator("li.obs-row").first()).toBeVisible();
-    await expect(page.locator(".obs-refresh .obs-error")).toContainText(/acme\/(site|shop|docs)/);
-    await expect(regressions.locator("li.obs-row").first()).toBeVisible();
+    await expect(regressions.getByRole("listitem").first()).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText(/acme\/(site|shop|docs)/);
+    await expect(regressions.getByRole("listitem").first()).toBeVisible();
 
     await page.goto(`${explorer.url}/${SITE_PAGE}`);
     await expect(
       page
         .getByRole("main")
         .getByRole("list", { name: top, exact: true })
-        .locator("li.obs-row")
+        .getByRole("listitem")
         .first(),
     ).toBeVisible();
-    await expect(page.locator(".obs-unit-facts")).toContainText(/refreshed \d{4}-\d{2}-\d{2}/);
-    await expect(page.locator(".obs-refresh .obs-error")).toBeVisible();
+    await expect(page.getByRole("main").getByText(/^refreshed \d{4}-\d{2}-\d{2}/)).toBeVisible();
+    await expect(page.getByRole("alert")).toBeVisible();
 
     await page.goto(
       `${explorer.url}/#/budget/acme%2Fsite/${encodeURIComponent("pages/home/budgets.yaml")}/lcp-ms`,
     );
+    // llmlint: ignore[e2e_uses_accessible_selectors] A drawn point has no role or name of its own; the library publishes this name for it.
     await expect(page.locator("[data-part=point]").first()).toBeAttached();
-    await expect(page.locator(".obs-suspected-row")).toContainText("Suspected");
+    await expect(page.getByText("◆ Suspected", { exact: true }).first()).toBeVisible();
   } finally {
     await explorer.close();
   }

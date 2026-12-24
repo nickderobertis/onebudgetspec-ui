@@ -119,7 +119,7 @@ test("each repository is judged by the settings it saved, a variable and then --
     for (const unit of ["acme/site", "acme/shop"]) {
       expect(await shownSettings(page, unit)).toContain("Smallest shift 4σ (variable");
     }
-    await expect(page.locator(".obs-analysis-own").first()).toHaveText("Your settings");
+    await expect(page.getByText("Your settings", { exact: true }).first()).toBeVisible();
 
     // --set over the variable wins for both.
     const flag = ["--set", "analysis.min_noise_ratio=5"];

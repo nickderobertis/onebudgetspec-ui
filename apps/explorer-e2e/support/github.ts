@@ -37,6 +37,28 @@ interface Stage {
   repos: Record<string, { listings: Record<string, Listed>; commits: unknown[] }>;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isListed = (value: unknown): value is Listed =>
+  isRecord(value) &&
+  typeof value.etag === "string" &&
+  isRecord(value.body) &&
+  typeof value.body.total_count === "number" &&
+  Array.isArray(value.body.artifacts) &&
+  value.body.artifacts.every((each) => isRecord(each) && typeof each.id === "number");
+
+const isStage = (value: unknown): value is Stage =>
+  isRecord(value) &&
+  isRecord(value.repos) &&
+  Object.values(value.repos).every(
+    (repo) =>
+      isRecord(repo) &&
+      Array.isArray(repo.commits) &&
+      isRecord(repo.listings) &&
+      Object.values(repo.listings).every(isListed),
+  );
+
 /** A running stand-in over the corpus in `directory`. */
 export class GitHubStandIn {
   readonly requests: GitHubRequest[] = [];
@@ -87,9 +109,10 @@ export class GitHubStandIn {
   private state(): Stage {
     let held = this.stages.get(this.stage);
     if (!held) {
-      held = JSON.parse(
-        readFileSync(join(this.directory, `stage-${this.stage}.json`), "utf8"),
-      ) as Stage;
+      const file = join(this.directory, `stage-${this.stage}.json`);
+      const read: unknown = JSON.parse(readFileSync(file, "utf8"));
+      if (!isStage(read)) throw new Error(`${file} is not a stage the corpus generator writes`);
+      held = read;
       this.stages.set(this.stage, held);
     }
     return held;
@@ -127,10 +150,15 @@ export class GitHubStandIn {
     if (method !== "GET") return fail(404, "Not Found");
     const [route, query = ""] = path.split("?", 2) as [string, string?];
     const parameters = new URLSearchParams(query);
+    const whole = (name: string, absent: number) => {
+      const given = parameters.get(name);
+      return given === null ? absent : /^[1-9]\d*$/.test(given) ? Number(given) : undefined;
+    };
+    const size = whole("per_page", 30);
+    const number = whole("page", 1);
+    if (size === undefined || number === undefined) return fail(422, "Unprocessable Entity");
     // The page asked for of `items`, and the header naming the next where there is one.
     const paged = <T>(items: T[]): { items: T[]; headers: Record<string, string> } => {
-      const size = Number(parameters.get("per_page") ?? 30);
-      const number = Number(parameters.get("page") ?? 1);
       const headers: Record<string, string> = {};
       if (number * size < items.length) {
         const next = new URLSearchParams(parameters);

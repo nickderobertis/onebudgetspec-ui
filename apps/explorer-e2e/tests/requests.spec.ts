@@ -39,7 +39,7 @@ async function hour(page: Page, explorer: Explorer, newer: number) {
     page
       .getByRole("main")
       .getByRole("list", { name: "Open regressions" })
-      .locator("li.obs-row")
+      .getByRole("listitem")
       .first(),
   ).toBeVisible();
   await first;
@@ -52,6 +52,7 @@ async function hour(page: Page, explorer: Explorer, newer: number) {
     const mark = explorer.github.requests.length;
     const looked = page.waitForResponse("**/api/refresh");
     // A person comes back to the tab.
+    // llmlint: ignore[tests_mirror_real_usage] Headless Chromium keeps every page focused, so bringing another tab to the front raises no focus event here; this is the one the browser sends.
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     const answer = (await (await looked).json()) as { changed: string[] };
     await expect(page.getByRole("button", { name: "Look for newer results" })).toBeEnabled();
