@@ -70,7 +70,8 @@ test("the installed binary serves the built-in explorer page and the API on one 
       said += new TextDecoder().decode(value);
     }
     expect(said).toContain("onebudgetspec-ui: serving 1 repository at http://127.0.0.1:");
-    const address = (/(http:\/\/\S+)\//.exec(said) as RegExpExecArray)[1];
+    const address = /(http:\/\/\S+)\//.exec(said)?.[1];
+    expect(address).toBeDefined();
     const page = await fetch(`${address}/`);
     expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
     const html = await page.text();
