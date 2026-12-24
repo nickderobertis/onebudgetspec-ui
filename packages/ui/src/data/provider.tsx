@@ -342,11 +342,11 @@ export interface Loaded<T> {
 
 /** Ask `ask` once per distinct question and per version of the units it names, sharing the
  * answer between every view asking the same. */
-function useAsked<T>(
+function useAsked<Q extends object, T>(
   kind: string,
-  query: object | undefined,
+  query: Q | undefined,
   units: readonly string[] | undefined,
-  ask: (source: BudgetDataSource, options: AskOptions) => Promise<T>,
+  ask: (source: BudgetDataSource, query: Q, options: AskOptions) => Promise<T>,
 ): Loaded<T> {
   const { versions, source, cache } = useHeldFor(query !== undefined);
   const version = units?.length
@@ -362,13 +362,14 @@ function useAsked<T>(
     data: undefined,
     error: undefined,
   });
-  const askRef = useRef(ask);
-  askRef.current = ask;
+  const question = useRef({ ask, query });
+  question.current = { ask, query };
   useEffect(() => {
     // Without a provider nothing is asked, so a key always comes with a source.
-    if (key === undefined || !source) return;
+    const { ask, query } = question.current;
+    if (key === undefined || query === undefined || !source) return;
     let current = true;
-    const { promise, leave } = answerTo(cache, key, (options) => askRef.current(source, options));
+    const { promise, leave } = answerTo(cache, key, (options) => ask(source, query, options));
     promise.then(
       (data) => current && setState({ key, data, error: undefined }),
       (error: unknown) =>
@@ -392,15 +393,12 @@ function useAsked<T>(
   };
 }
 
-// In each hook below, `asked` is defined whenever a query is, and only then does useAsked
-// call its `ask`, so each cast names what is always there.
-
 /** One page of a list, over the provider's window. `undefined` asks nothing. */
 export function useBudgetList(query: ListQuery | undefined): Loaded<HistoryList> {
   const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
-  return useAsked("list", asked, query?.unit, (source, options) =>
-    source.list(asked as ListQuery, options),
+  return useAsked("list", asked, query?.unit, (source, question, options) =>
+    source.list(question, options),
   );
 }
 
@@ -408,8 +406,8 @@ export function useBudgetList(query: ListQuery | undefined): Loaded<HistoryList>
 export function useBudgetTree(query: TreeQuery | undefined): Loaded<HistoryTree> {
   const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
-  return useAsked("tree", asked, query ? [query.unit] : undefined, (source, options) =>
-    source.tree(asked as TreeQuery, options),
+  return useAsked("tree", asked, query ? [query.unit] : undefined, (source, question, options) =>
+    source.tree(question, options),
   );
 }
 
@@ -417,8 +415,8 @@ export function useBudgetTree(query: TreeQuery | undefined): Loaded<HistoryTree>
 export function useBudgetStory(query: BudgetQuery | undefined): Loaded<HistoryBudget> {
   const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
-  return useAsked("budget", asked, query ? [query.unit] : undefined, (source, options) =>
-    source.budget(asked as BudgetQuery, options),
+  return useAsked("budget", asked, query ? [query.unit] : undefined, (source, question, options) =>
+    source.budget(question, options),
   );
 }
 
@@ -426,15 +424,15 @@ export function useBudgetStory(query: BudgetQuery | undefined): Loaded<HistoryBu
 export function useBudgetShifts(query: ShiftsQuery | undefined): Loaded<HistoryShifts> {
   const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
-  return useAsked("shifts", asked, query?.units, (source, options) =>
-    source.shifts(asked as ShiftsQuery, options),
+  return useAsked("shifts", asked, query?.units, (source, question, options) =>
+    source.shifts(question, options),
   );
 }
 
 /** One change's result. */
 export function useBudgetChange(query: ChangeQuery | undefined): Loaded<HistoryChange> {
-  return useAsked("change", query, query ? [query.unit] : undefined, (source, options) =>
-    source.change(query as ChangeQuery, options),
+  return useAsked("change", query, query ? [query.unit] : undefined, (source, question, options) =>
+    source.change(question, options),
   );
 }
 

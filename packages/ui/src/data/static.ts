@@ -399,11 +399,42 @@ async function fetchFile(input: StaticSourceInput, path: string): Promise<unknow
   }
 }
 
+/** Whether what `unit` says of why its history is unavailable, where it says so, can be read. */
+function hasReadableCause(unit: unknown): boolean {
+  if (!isRecord(unit)) return false;
+  const { past_fold_limit: past, listing_incomplete: incomplete } = unit;
+  return (
+    (past === undefined ||
+      past === null ||
+      (isRecord(past) &&
+        isCount(past.after_checkpoint) &&
+        isCount(past.fold_limit) &&
+        isCheckpoint(past.checkpoint))) &&
+    (incomplete === undefined ||
+      incomplete === null ||
+      (isRecord(incomplete) && isCheckpoint(incomplete.checkpoint)))
+  );
+}
+
+const isCount = (value: unknown) => Number.isInteger(value) && Number(value) >= 0;
+
+/** Whether `value` is the full history a cause counts from, which there may be none of. */
+function isCheckpoint(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  return (
+    isRecord(value) &&
+    typeof value.sha === "string" &&
+    typeof value.committed_at === "string" &&
+    !Number.isNaN(Date.parse(value.committed_at))
+  );
+}
+
 function isIndex(value: unknown): value is HistoryIndex {
   return (
     isRecord(value) &&
     Array.isArray(value.rows) &&
     Array.isArray(value.units) &&
+    value.units.every(hasReadableCause) &&
     Array.isArray(value.removed) &&
     Array.isArray(value.exported_changes) &&
     isRecord(value.window)

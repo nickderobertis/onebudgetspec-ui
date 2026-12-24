@@ -184,7 +184,10 @@ test("the static source refuses what its export does not hold", async () => {
     "not a history-change document",
   );
   // Each field a 0.3.4 export adds inside a document, of another shape.
-  type Exported = { rows: { id: string; changes: Record<string, unknown>[] }[] };
+  type Exported = {
+    rows: { id: string; changes: Record<string, unknown>[] }[];
+    units: Record<string, unknown>[];
+  };
   const index = documents["index.json"] as Exported;
   const story = documents[`budgets/${key}.json`] as { points: Record<string, unknown>[] };
   const whole = { since: "2025-12-01T00:00:00Z", until: "2026-01-10T00:00:00Z", limit: 1000 };
@@ -217,6 +220,23 @@ test("the static source refuses what its export does not hold", async () => {
   ] as const) {
     expect((await refusal(source.list(whole))).message).toBe(
       `the export holds ${what} of another shape`,
+    );
+  }
+  // What a repository says of why its history is unavailable, of another shape.
+  const checkpoint = { sha: "a", committed_at: "2026-01-01T00:00:00Z" };
+  for (const cause of [
+    { past_fold_limit: { after_checkpoint: "many", fold_limit: 20, checkpoint } },
+    { past_fold_limit: { after_checkpoint: 21, fold_limit: -1, checkpoint } },
+    { past_fold_limit: { after_checkpoint: 21, fold_limit: 20, checkpoint: { sha: "a" } } },
+    { listing_incomplete: { checkpoint: { ...checkpoint, committed_at: "lately" } } },
+    { listing_incomplete: true },
+  ]) {
+    const source = oddly("index.json", {
+      ...index,
+      units: index.units.map((unit) => ({ ...unit, ...cause })),
+    });
+    expect((await refusal(source.list(whole))).message).toBe(
+      "index.json is not a history-index document",
     );
   }
 });
