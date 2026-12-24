@@ -82,6 +82,10 @@
       "name": "@onebudgetspec/release-e2e",
       "version": "0.0.0",
     },
+    "tests/source-scan": {
+      "name": "@onebudgetspec/source-scan",
+      "version": "0.0.0",
+    },
     "tests/workspace": {
       "name": "@onebudgetspec/workspace",
       "version": "0.0.0",
@@ -182,6 +186,8 @@
     "@onebudgetspec/release-e2e": ["@onebudgetspec/release-e2e@workspace:tests/release"],
 
     "@onebudgetspec/sdk": ["@onebudgetspec/sdk@0.4.1", "", { "optionalDependencies": { "@onebudgetspec/cli": "0.4.1" } }, "sha512-x37PTV+K5auEu+tJi1l71bGC1jN6sbDltjBrdvWmdDcNYQ1z7Hw2LnB5NMv2Q2icuqQuFqmLJbaHWlHi5x9Tew=="],
+
+    "@onebudgetspec/source-scan": ["@onebudgetspec/source-scan@workspace:tests/source-scan"],
 
     "@onebudgetspec/ui": ["@onebudgetspec/ui@workspace:packages/ui"],
 
