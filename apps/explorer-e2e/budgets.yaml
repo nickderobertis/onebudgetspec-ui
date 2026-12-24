@@ -10,13 +10,10 @@ budgets:
     direction: max
     threshold: 1
     description: >-
-      Time for any budget page to be ready: seconds from opening a page to its main content
-      being ready to use, in a real browser on a freshly started server with a filled cache;
-      the slowest of all repositories, one repository, one folder, a search, one budget and one
-      change. The detail gives each page's server time, bytes received and time to draw. At
-      ten times today's data: 20 repositories holding 10,000 budgets, 5,000 of them in one in
-      folders 6 deep, 200 measured commits each, and one change with results for 3,000 budgets;
-      one browser tab on the same machine. It protects opening the explorer on a whim.
+      Time from opening the slowest budget page until its main content is ready to use, in one
+      browser tab on a freshly started server with a filled cache, over 20 repositories holding
+      10,000 budgets, 5,000 of them in one in folders 6 deep, 200 measured commits each, and one
+      change with results for 3,000 budgets. It protects opening the explorer on a whim.
   - id: explorer-first-hour-github-requests
     measure: reported
     command:
@@ -32,13 +29,10 @@ budgets:
     direction: max
     threshold: 100
     description: >-
-      GitHub requests in a dashboard's first hour: the requests GitHub charges from the
-      server's first start on an empty cache through one hour of use, counted where the GitHub
-      stand-in receives them, for 20 repositories that each save the compact file, 200 base
-      commits each, the all repositories page opened then looked at every 10 minutes, and one
-      new base commit per repository in that hour. The detail gives the first load, looks that
-      found nothing and looks that found a result apart, with the uncharged requests beside
-      them. It protects the GitHub allowance from repeating settled work.
+      Requests GitHub charges from a server's first start on an empty cache through one hour of
+      use: the all repositories page opened, then looked at every 10 minutes, over 20 repositories
+      that each save the compact file, 200 base commits each, with one new base commit per
+      repository in that hour. It protects the GitHub allowance from repeating settled work.
   - id: explorer-warm-hour-github-requests
     measure: reported
     command:
@@ -54,12 +48,10 @@ budgets:
     direction: max
     threshold: 45
     description: >-
-      GitHub requests in an hour once the cache is filled: the requests GitHub charges in one
-      hour of use of a server started on a filled cache, counted where the GitHub stand-in
-      receives them, for the same 20 repositories, all in the cache, the all repositories page
-      opened then looked at every 10 minutes, and one new base commit per repository in that
-      hour. The detail gives opening, looks that found nothing and looks that found a result
-      apart, with the uncharged requests beside them.
+      Requests GitHub charges in an hour of use of a server started on a filled cache: the all
+      repositories page opened, then looked at every 10 minutes, over the same 20 repositories,
+      with one new base commit per repository in that hour. It protects the GitHub allowance that
+      a dashboard left in daily use spends.
   - id: explorer-server-memory-mb
     measure: reported
     command:
@@ -75,8 +67,6 @@ budgets:
     direction: max
     threshold: 200
     description: >-
-      Memory the budget server holds: peak resident memory of the `onebudgetspec-ui serve`
-      process, in MiB, from start until every page has been opened once, over the 20
-      repositories, 10,000 budgets and 200 commits each of explorer-page-ready-seconds, on a
-      filled cache. The detail gives the figure after start and after each page, and the
-      cache's size on disk. It protects another server that carries the API.
+      Peak resident memory of the `onebudgetspec-ui serve` process from start until every page has
+      been opened once, over the repositories of explorer-page-ready-seconds on a filled cache.
+      It protects another server that carries the API.

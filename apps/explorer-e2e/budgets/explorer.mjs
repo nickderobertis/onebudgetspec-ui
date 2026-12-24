@@ -13,39 +13,51 @@ import { report } from "@onebudgetspec/sdk";
 const METRICS = {
   "page-ready": (telemetry) => ({
     value: number(telemetry.page_ready_seconds, "page_ready_seconds"),
-    detail: telemetry.pages
+    detail: list(telemetry.pages, "pages")
       .map(
-        (page) =>
-          `${page.page} ${page.ready_seconds} s (server ${page.server_ms} ms, ${Math.round(page.bytes / 1000)} kB, drawn in ${page.draw_ms} ms)`,
+        (page, at) =>
+          `${page.page} ${number(page.ready_seconds, `pages[${at}].ready_seconds`)} s (server ${number(page.server_ms, `pages[${at}].server_ms`)} ms, ${Math.round(number(page.bytes, `pages[${at}].bytes`) / 1000)} kB, drawn in ${number(page.draw_ms, `pages[${at}].draw_ms`)} ms)`,
       )
       .join("; "),
   }),
   "server-memory": (telemetry) => ({
     value: number(telemetry.memory?.peak_mib, "memory.peak_mib"),
-    detail: `after start ${telemetry.memory.after_start_mib} MiB; ${telemetry.memory.after_pages_mib
-      .map((page) => `after ${page.page} ${page.rss_mib} MiB`)
-      .join("; ")}; cache on disk ${telemetry.memory.cache_mib} MiB`,
+    detail: `after start ${number(telemetry.memory.after_start_mib, "memory.after_start_mib")} MiB; ${list(
+      telemetry.memory.after_pages_mib,
+      "memory.after_pages_mib",
+    )
+      .map(
+        (page, at) =>
+          `after ${page.page} ${number(page.rss_mib, `memory.after_pages_mib[${at}].rss_mib`)} MiB`,
+      )
+      .join("; ")}; cache on disk ${number(telemetry.memory.cache_mib, "memory.cache_mib")} MiB`,
   }),
   "first-hour-requests": (telemetry) => hour(telemetry.first_hour, "first_hour"),
   "warm-hour-requests": (telemetry) => hour(telemetry.warm_hour, "warm_hour"),
 };
 
 function hour(spent, name) {
-  const part = (label, cost) => `${label} ${cost.charged} charged, ${cost.uncharged} not`;
+  const count = (part, field) => number(spent?.[part]?.[field], `${name}.${part}.${field}`);
+  const cost = (label, part) =>
+    `${label} ${count(part, "charged")} charged, ${count(part, "uncharged")} not`;
+  const looks = (part) => `${count(part, "count")} looks that found`;
   return {
     value: number(spent?.requests?.charged, `${name}.requests.charged`),
     detail: [
-      part("first load", spent.first_load),
-      part(
-        `${spent.looks_that_found_nothing.count} looks that found nothing`,
-        spent.looks_that_found_nothing,
-      ),
-      part(
-        `${spent.looks_that_found_a_result.count} looks that found a result`,
-        spent.looks_that_found_a_result,
-      ),
+      cost("first load", "first_load"),
+      cost(`${looks("looks_that_found_nothing")} nothing`, "looks_that_found_nothing"),
+      cost(`${looks("looks_that_found_a_result")} a result`, "looks_that_found_a_result"),
     ].join("; "),
   };
+}
+
+function list(value, name) {
+  if (!Array.isArray(value) || value.some((each) => typeof each?.page !== "string")) {
+    throw Error(
+      `the telemetry holds no list of pages at ${name}; run \`bunx nx run explorer-e2e:e2e\` to record it again`,
+    );
+  }
+  return value;
 }
 
 function number(value, name) {
@@ -70,7 +82,7 @@ function argument(name) {
 try {
   const file = argument("telemetry");
   const metric = argument("metric");
-  const read = METRICS[metric];
+  const read = Object.hasOwn(METRICS, metric) ? METRICS[metric] : undefined;
   if (!read) throw Error(`no metric ${metric}: give one of ${Object.keys(METRICS).join(", ")}`);
   if (!existsSync(file)) {
     const recorded = spawnSync("just", ["explorer-telemetry"], { encoding: "utf8" });
@@ -81,6 +93,8 @@ try {
     }
   }
   const telemetry = JSON.parse(readFileSync(file, "utf8"));
+  if (typeof telemetry?.measured_at !== "string" || Number.isNaN(Date.parse(telemetry.measured_at)))
+    throw Error(`${file} says no measured_at; run \`bunx nx run explorer-e2e:e2e\` to record it`);
   const { value, detail } = read(telemetry);
   report(value, detail, { measuredAt: telemetry.measured_at });
 } catch (error) {
