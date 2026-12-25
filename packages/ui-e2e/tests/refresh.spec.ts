@@ -143,3 +143,80 @@ test("with autoRefresh off, nothing looks on its own; asking does, and so does t
   expect(refreshes().length).toBe(2);
   await stillKept(page);
 });
+
+test("a list read to its end stays while its newer results are read, says when they cannot be, and reads them again as the reader returns to its end", async ({
+  page,
+}) => {
+  await open(page, `live.html#/unit/${encodeURIComponent(SITE)}`);
+  const list = page.locator(".obs-budget-list").filter({
+    has: page.getByRole("list", { name: "Top changes of acme/site" }),
+  });
+  const rows = list.locator("li.obs-row");
+  const more = list.getByRole("button", { name: "Show more" });
+  const drawn = () =>
+    rows.evaluateAll((all) =>
+      all.map((row) => `${row.getAttribute("data-file")} ${row.getAttribute("data-id")}`),
+    );
+  await expect(rows).toHaveCount(10);
+  await settled(page);
+
+  // The reader reaches the first page's end while newer results are awaited: the rows stay, and
+  // the list reads on once they come, though as many rows took their place.
+  consumer.history.later(1);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const topChanges = /\/api\/list\?.*limit=10(&|$)/;
+  await page.route(topChanges, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const awaited = page.waitForRequest(topChanges);
+  await page.getByRole("button", { name: "Look for newer results" }).click();
+  await awaited;
+  await expect(rows).toHaveCount(10);
+  await list.locator("li.obs-sentinel").last().scrollIntoViewIfNeeded();
+  await expect(rows).toHaveCount(10);
+  answer();
+  await expect.poll(() => rows.count()).toBeGreaterThan(10);
+  await page.unroute(topChanges);
+
+  while ((await more.count()) > 0) {
+    await list.locator("li.obs-sentinel").last().scrollIntoViewIfNeeded();
+    await settled(page);
+  }
+  const whole = await drawn();
+  expect(new Set(whole).size).toBe(whole.length);
+  await expect(list.locator('li[data-id="lcp-ms"]')).toContainText(LATER_1);
+
+  // Newer results that cannot be read leave every row, with why, and a way to read them again.
+  consumer.history.later(2);
+  await page.route(topChanges, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { code: "internal", message: "the list broke" } }),
+    }),
+  );
+  await page.getByRole("button", { name: "Look for newer results" }).click();
+  await expect(list.getByRole("alert")).toContainText("the list broke");
+  expect(await drawn()).toEqual(whole);
+  await page.unroute(topChanges);
+  // Coming back to the list's end asks again, and so does the button there.
+  await expect(more).toBeVisible();
+  await expect(async () => {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await list.locator("li.obs-sentinel").last().scrollIntoViewIfNeeded();
+    await expect(list.locator('li[data-id="lcp-ms"]')).toContainText(LATER_2, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(list.getByRole("alert")).toHaveCount(0);
+  while ((await more.count()) > 0) {
+    await list.locator("li.obs-sentinel").last().scrollIntoViewIfNeeded();
+    await settled(page);
+  }
+  const again = await drawn();
+  expect(new Set(again).size).toBe(again.length);
+  expect([...again].sort()).toEqual([...whole].sort());
+  await stillKept(page);
+});

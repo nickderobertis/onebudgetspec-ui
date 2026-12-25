@@ -1,4 +1,13 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { RangeStrip } from "../charts/range-strip";
 import { TrendSpark } from "../charts/trend-spark";
 import { useBudgetPages } from "../data/provider";
@@ -62,6 +71,55 @@ function inView(element: Element): boolean {
   );
 }
 
+/** Calls `forward` as the `bottom` sentinel nears the view and `backward` as the `top` one does,
+ * and again where one is in view still once the rows on the page move. */
+function useReadOn({
+  top,
+  bottom,
+  backward,
+  forward,
+  count,
+  start,
+  answer,
+}: {
+  top: RefObject<HTMLLIElement | null>;
+  bottom: RefObject<HTMLLIElement | null>;
+  backward: () => void;
+  forward: () => void;
+  /** How many rows are read, where those on the page start, and the answer they are from: a
+   * change of any moves the rows. Newer results can replace as many rows as were there. */
+  count: number;
+  start: number;
+  answer: unknown;
+}): void {
+  const move = useRef({ backward, forward });
+  move.current = { backward, forward };
+  const watch = useCallback(
+    (once: boolean) => {
+      if (typeof IntersectionObserver === "undefined") return;
+      const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          // A notification can arrive after the rows it was taken over have moved the sentinel
+          // away, so it reads on only when the sentinel is in view still.
+          if (!entry.isIntersecting || !inView(entry.target)) continue;
+          if (entry.target === bottom.current) move.current.forward();
+          if (entry.target === top.current) move.current.backward();
+        }
+        if (once) observer.disconnect();
+      });
+      if (bottom.current) observer.observe(bottom.current);
+      if (top.current) observer.observe(top.current);
+      return () => observer.disconnect();
+    },
+    [top, bottom],
+  );
+  useEffect(() => watch(false), [watch]);
+  // A sentinel already in view when more arrives, or when the rows on the page move, reads on:
+  // an observer only says when a sentinel enters or leaves the view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check whenever the rows move
+  useEffect(() => watch(true), [watch, count, start, answer]);
+}
+
 /** The height a row is taken to have where it is not drawn. */
 const ROW_ESTIMATE = 72;
 
@@ -111,8 +169,8 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     return new Set([...units].filter(([, seen]) => seen.size > 1).map(([id]) => id));
   }, [rows]);
 
-  const bottom = useRef<HTMLLIElement>(null);
   const top = useRef<HTMLLIElement>(null);
+  const bottom = useRef<HTMLLIElement>(null);
   const forward = () => {
     if (end < rows.length)
       setStart(
@@ -129,43 +187,7 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     const quarter = Math.max(1, Math.floor(maxRendered / 4));
     setStart(Math.max(0, Math.min(start - quarter, passed - quarter)));
   };
-  const forwardRef = useRef(forward);
-  forwardRef.current = forward;
-  const backwardRef = useRef(backward);
-  backwardRef.current = backward;
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        // A notification can arrive after the rows it was taken over have moved the sentinel
-        // away, so it reads on only when the sentinel is in view still.
-        if (!entry.isIntersecting || !inView(entry.target)) continue;
-        if (entry.target === bottom.current) forwardRef.current();
-        if (entry.target === top.current) backwardRef.current();
-      }
-    });
-    if (bottom.current) observer.observe(bottom.current);
-    if (top.current) observer.observe(top.current);
-    return () => observer.disconnect();
-  }, []);
-  // A sentinel already in view when more arrives, or when the rows on the page move, reads on:
-  // an observer only says when a sentinel enters or leaves the view. `pages.data` moves when newer
-  // results replaced as many rows: nothing more was read while they were awaited.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check whenever rows or the window move
-  useEffect(() => {
-    const elements = [bottom.current, top.current].filter((element) => element !== null);
-    if (elements.length === 0 || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting || !inView(entry.target)) continue;
-        if (entry.target === bottom.current) forwardRef.current();
-        if (entry.target === top.current) backwardRef.current();
-      }
-      observer.disconnect();
-    });
-    for (const element of elements) observer.observe(element);
-    return () => observer.disconnect();
-  }, [rows.length, start, pages.data]);
+  useReadOn({ top, bottom, backward, forward, count: rows.length, start, answer: pages.data });
 
   const moreLeft = end < rows.length || (!given && pages.hasMore);
   return (

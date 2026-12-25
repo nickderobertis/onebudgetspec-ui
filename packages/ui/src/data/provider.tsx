@@ -532,12 +532,16 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
   const fresh = pages.key === key;
   const loaded = list !== undefined && pages.list === list ? pages.pages : [];
   const last = loaded[loaded.length - 1];
-  const hasMore = last?.next_cursor !== undefined && last.next_cursor !== null;
+  // Earlier pages that stay once their re-read ended are of one that failed: reading on is
+  // reading them again, whether or not they reached the list's end.
+  const again = fresh && pages.earlier && !pages.loading;
+  const cursor = last?.next_cursor ?? undefined;
+  const hasMore = again || cursor !== undefined;
   const more = useCallback(() => {
-    if (!key || !list || !fresh || pages.loading || !last?.next_cursor) return;
-    // A re-read that failed left earlier pages, whose cursor is not this version's: read it again.
-    read(pages.earlier ? undefined : last.next_cursor, key, list);
-  }, [key, list, fresh, pages.loading, pages.earlier, last, read]);
+    if (!key || !list || !fresh || pages.loading) return;
+    if (again) read(undefined, key, list);
+    else if (cursor !== undefined) read(cursor, key, list);
+  }, [key, list, fresh, pages.loading, again, cursor, read]);
   return {
     data: loaded[0],
     rows: loaded.flatMap((page) => page.rows),
