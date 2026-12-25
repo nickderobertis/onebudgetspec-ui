@@ -29,7 +29,7 @@ const ACTION = "nickderobertis/onebudgetspec-github-action@";
 // glob, the directories it never reads, its own telemetry reader (run after the checks), and
 // the inputs that leave a budget unenforced. The first test fails when ci.yml moves to another
 // release or passes an input this selection does not read, until both are re-read together.
-const MIRRORED = `${ACTION}v0.3.0`;
+const MIRRORED = `${ACTION}v0.5.0`;
 const READ_INPUTS = [
   "token",
   "enforcement-exclude-labels",

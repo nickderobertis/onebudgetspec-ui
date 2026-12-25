@@ -4,10 +4,12 @@ import { join } from "node:path";
 import {
   contractProblems,
   type Governance,
+  historyProblems,
   parseWorkflow,
   REQUIRED,
   readGovernance,
   readWorkflow,
+  reportStep,
   root,
   type Workflow,
 } from "./workflow-contract";
@@ -84,4 +86,47 @@ test("a workflow that is not the shape GitHub reads fails, naming the field", ()
   expect(() =>
     parseWorkflow("ci.yml", "on: {push: {}}\njobs:\n  lint:\n    steps:\n      - run: [1]\n"),
   ).toThrow("ci.yml: jobs.lint.steps[0].run is not a string");
+});
+
+/** `body` as a GitHub expression, `${{ body }}`. */
+const ex = (body: string) => `\${{ ${body} }}`;
+
+test("each push to main keeps its own run and saves the budgets history", () => {
+  expect(historyProblems(workflow())).toEqual([]);
+});
+
+test("a workflow or budgets group by branch lets one push to main replace another, naming it", () => {
+  const byBranch = workflow();
+  const workflowGroup = `${ex("github.workflow")}-${ex("github.ref")}`;
+  const budgetsGroup = `budget-report-${ex("github.event.pull_request.number || github.ref")}`;
+  byBranch.concurrency = { group: workflowGroup };
+  const budgets = byBranch.jobs.budgets ?? {};
+  budgets.concurrency = { group: budgetsGroup };
+  expect(historyProblems(byBranch)).toEqual([
+    `the workflow gives two pushes to main one concurrency group: '${workflowGroup}'`,
+    `the budgets job gives two pushes to main one concurrency group: '${budgetsGroup}'`,
+  ]);
+});
+
+test("a group by commit alone splits a pull request's pushes, naming it", () => {
+  const byCommit = workflow();
+  const group = `${ex("github.workflow")}-${ex("github.sha")}`;
+  byCommit.concurrency = { group };
+  expect(historyProblems(byCommit)).toEqual([
+    `the workflow gives two pushes to one pull request two concurrency groups: '${group}'`,
+  ]);
+});
+
+test("a budgets job that skips the push or turns history saving off fails, naming it", () => {
+  const off = workflow();
+  const budgets = off.jobs.budgets ?? {};
+  budgets.if = "github.event_name == 'pull_request'";
+  const step = reportStep(budgets);
+  if (step === undefined) throw new Error("ci.yml: the budgets job runs no report action");
+  step.with = { ...step.with, "collect-only": "true", "history-artifact-name": "" };
+  expect(historyProblems(off)).toEqual([
+    "the budgets job does not run on a push to main",
+    "the budgets job gives the action collect-only",
+    "the budgets job gives the action an empty history-artifact-name",
+  ]);
 });
