@@ -976,10 +976,12 @@ struct Watched {
     cache: Arc<HostCache>,
     reading: Arc<AtomicUsize>,
     most: Arc<AtomicUsize>,
+    reads: Arc<AtomicUsize>,
 }
 
 impl Cache for Watched {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
         let now = self.reading.fetch_add(1, Ordering::SeqCst) + 1;
         self.most.fetch_max(now, Ordering::SeqCst);
         // Long enough that two questions asked together would overlap here.
@@ -1017,6 +1019,7 @@ async fn questions_asked_together_read_one_at_a_time() {
         cache: Arc::new(HostCache::new(fixture.root.path().join("cache"))),
         reading: Arc::new(AtomicUsize::new(0)),
         most: Arc::new(AtomicUsize::new(0)),
+        reads: Arc::new(AtomicUsize::new(0)),
     };
     let api = BudgetApi::builder()
         .config(fixture.sources(&[]))
@@ -1064,6 +1067,7 @@ async fn watched_api(fixture: &Fixture) -> (Watched, BudgetApi) {
         cache: Arc::new(HostCache::new(fixture.root.path().join("cache"))),
         reading: Arc::new(AtomicUsize::new(0)),
         most: Arc::new(AtomicUsize::new(0)),
+        reads: Arc::new(AtomicUsize::new(0)),
     };
     let api = BudgetApi::builder()
         .config(fixture.sources(&[]))
@@ -1086,8 +1090,8 @@ async fn give_up_while_reading(watched: &Watched, asked: tokio::task::JoinHandle
     assert!(asked.await.unwrap_err().is_cancelled());
 }
 
-/// A question or a refresh whose client hung up still reads to its end, and the next question
-/// waits for it, so the server never holds two histories.
+/// A question or a refresh whose client hung up keeps its turn until it ends, and the next
+/// question waits for it, so the server never holds two histories.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_a_client_gave_up_on_still_keeps_its_turn_until_it_ends() {
     let fixture = Fixture::new();
@@ -1111,6 +1115,38 @@ async fn what_a_client_gave_up_on_still_keeps_its_turn_until_it_ends() {
         get(&router, &shop).await;
     }
     assert_eq!(watched.most.load(Ordering::SeqCst), 1);
+}
+
+/// A question whose client hung up stops at its next read of the cache, so the page opened next
+/// waits for a read rather than for a whole answer nobody wants.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_question_given_up_on_reads_no_further() {
+    let fixture = Fixture::new();
+    let (watched, api) = watched_api(&fixture).await;
+    let router = api.router();
+    let list = format!("/list?until={UNTIL}");
+    let next = format!("/tree?unit={}&until={UNTIL}", SHOP.replace('/', "%2F"));
+    let reads = |since: usize| watched.reads.load(Ordering::SeqCst) - since;
+    let mark = reads(0);
+    get(&router, &list).await;
+    let whole = reads(mark);
+    let mark = reads(0);
+    get(&router, &next).await;
+    let of_next = reads(mark);
+
+    let mark = reads(0);
+    let left = router.clone();
+    let asked = list.clone();
+    let question = tokio::spawn(async move {
+        get(&left, &asked).await;
+    });
+    give_up_while_reading(&watched, question).await;
+    // The next question has its turn only once the one given up on has ended.
+    get(&router, &next).await;
+    let of_left = reads(mark) - of_next;
+    assert!(of_left < whole, "{of_left} reads of {whole}");
+    // Given up on, it left nothing behind: asked again, it is answered.
+    get(&router, &list).await;
 }
 
 /// Two refreshes of one repository at once: one looks, the other finds it just looked at, and

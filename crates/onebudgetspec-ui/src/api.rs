@@ -35,6 +35,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -299,7 +300,12 @@ impl BudgetApiBuilder {
             Some(cache) => cache,
             None => default_cache(&setup, &sources)?,
         };
-        let store = Store::new(Shared(provider), Shared(cache))
+        let asking = Asking::default();
+        let cache = AskedCache {
+            cache,
+            asking: asking.clone(),
+        };
+        let store = Store::new(Shared(provider), cache)
             .with_fold_limit(setup.checkpoints.fold_limit())
             .with_notice(|line| eprintln!("onebudgetspec-ui: {line}"));
         let units = if let Some(units) = self.units {
@@ -317,6 +323,7 @@ impl BudgetApiBuilder {
                 setup,
                 units,
                 quiet: self.quiet,
+                asking,
                 turns: Arc::new(tokio::sync::Semaphore::new(READS_AT_ONCE)),
                 looks: Mutex::new(HashMap::new()),
                 changes: Mutex::new(HashMap::new()),
@@ -352,7 +359,44 @@ fn default_cache(setup: &HistorySetup, sources: &Sources) -> Result<Box<dyn Cach
     }
 }
 
-/// A boxed provider or cache, as the store takes one.
+/// The mark of the question whose turn it is, set once nobody waits for its answer. A look has
+/// none: what it finds is kept whoever asked for it.
+#[derive(Clone, Default)]
+struct Asking(Arc<Mutex<Option<GivenUp>>>);
+
+type GivenUp = Arc<AtomicBool>;
+
+impl Asking {
+    /// Take the turn for a question marked `given_up` once nobody waits for it, or for a look.
+    fn turn(&self, given_up: Option<GivenUp>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = given_up;
+    }
+
+    fn is_given_up(&self) -> bool {
+        let asking = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        asking
+            .as_ref()
+            .is_some_and(|given_up| given_up.load(Ordering::Relaxed))
+    }
+}
+
+/// Sets a question's mark when dropped, as its future is when its client hangs up.
+struct Waiting(GivenUp);
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The store's cache, which refuses to read for a question nobody waits for any more, so that
+/// it ends there and the next one waiting has its turn.
+struct AskedCache {
+    cache: Box<dyn Cache>,
+    asking: Asking,
+}
+
+/// A boxed provider, as the store takes one.
 struct Shared<T: ?Sized>(Box<T>);
 
 impl Provider for Shared<dyn Provider> {
@@ -378,13 +422,16 @@ impl Provider for Shared<dyn Provider> {
     }
 }
 
-impl Cache for Shared<dyn Cache> {
+impl Cache for AskedCache {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
-        self.0.get(key)
+        if self.asking.is_given_up() {
+            return Err(CacheError::new("nobody waits for this answer any more"));
+        }
+        self.cache.get(key)
     }
 
     fn put(&self, key: &str, value: &[u8]) -> Result<(), CacheError> {
-        self.0.put(key, value)
+        self.cache.put(key, value)
     }
 
     fn claim(
@@ -393,11 +440,11 @@ impl Cache for Shared<dyn Cache> {
         seconds: u64,
         claim: Option<&Mark>,
     ) -> Result<ClaimState, CacheError> {
-        self.0.claim(key, seconds, claim)
+        self.cache.claim(key, seconds, claim)
     }
 
     fn release(&self, key: &str, claim: &Mark) -> Result<(), CacheError> {
-        self.0.release(key, claim)
+        self.cache.release(key, claim)
     }
 }
 
@@ -422,6 +469,7 @@ struct Inner {
     setup: HistorySetup,
     units: Units,
     quiet: Duration,
+    asking: Asking,
     /// Turns for reading histories, shared by questions and looks ([`READS_AT_ONCE`]).
     turns: Arc<tokio::sync::Semaphore>,
     /// Each unit's look: held while one runs, so two never run at once.
@@ -651,6 +699,7 @@ impl BudgetApi {
         let (moved, held) = tokio::task::spawn_blocking(move || {
             // Held by the blocking work itself, so a refresh given up on still waits for it.
             let _turn = turn;
+            inner.asking.turn(None);
             inner.look(&unit, remembered)
         })
         .await
@@ -690,8 +739,11 @@ impl BudgetApi {
         // Held by the blocking work itself, so a request given up on still waits for it.
         let turn = Arc::clone(&self.inner.turns).acquire_owned().await;
         let inner = Arc::clone(&self.inner);
+        let given_up = GivenUp::default();
+        let _waiting = Waiting(Arc::clone(&given_up));
         tokio::task::spawn_blocking(move || {
             let _turn = turn;
+            inner.asking.turn(Some(given_up));
             let mut setup = inner.setup.clone();
             setup.repositories = (inner.units)();
             let reader = Reader::new(&inner.store, &inner.sources, &setup);
