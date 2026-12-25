@@ -5,8 +5,6 @@
 # scripts/release-propose.sh choose the version and open the pull request, so release-plz
 # opens none. tests/release/release-plz.test.ts drives this file with the pinned release-plz.
 [workspace]
-# Versions come from the `v<version>` tags, never a registry, and `cargo publish` is skipped.
-git_only = true
 publish = false
 # Tag only the commit of a merged `release-plz-` pull request, not every push to main.
 release_always = false
@@ -18,5 +16,9 @@ release = false
 [[package]]
 name = "onebudgetspec-ui"
 release = true
+# Its version comes from the `v<version>` tags, never a registry. Set here and not above:
+# release-plz reads every `git_only` package, released or not, from the last tag's tree, and
+# fails on a test-only crate added since.
+git_only = true
 # The section scripts/release-select.mjs wrote is the GitHub Release's body.
 changelog_path = "CHANGELOG.md"
