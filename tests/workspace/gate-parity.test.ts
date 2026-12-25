@@ -1,6 +1,7 @@
 // CI splits the gate in two: the `lint` job runs `just lint` once, and each test job runs
 // `just ci-test` on its platform. Between them they must run every Nx target `just check`
-// runs, so a target added to the local gate cannot go unrun on a pull request.
+// runs, so a target added to the local gate cannot go unrun on a pull request. The targets that
+// measure run alone there.
 import { expect, test } from "bun:test";
 import { readWorkflow, root } from "./workflow-contract";
 
@@ -32,4 +33,21 @@ test("the lint job runs `just lint` and each test job `just ci-test`", () => {
   for (const job of ["test-linux", "test-windows", "test-macos"]) {
     expect(runs(job)).toContain("just ci-test");
   }
+});
+
+// The explorer's journeys time its pages for the budgets that follow, and the release journeys
+// build the binary twice against a clock: beside another target either measures the runner.
+test("nothing else runs beside the explorer's journeys and budgets or the release journeys", () => {
+  const args = ["nx", "run-many", "-t", ...targets("ci-test"), "--graph=stdout"];
+  const run = Bun.spawnSync(["bunx", ...args], {
+    cwd: root,
+    env: { ...process.env, NX_DAEMON: "false", NX_NO_CLOUD: "true", NX_TUI: "false" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (run.exitCode !== 0) throw new Error(`${args.join(" ")} failed: ${run.stderr.toString()}`);
+  const planned: Record<string, { parallelism?: boolean }> = JSON.parse(run.stdout.toString()).tasks
+    .tasks;
+  const alone = Object.keys(planned).filter((task) => planned[task]?.parallelism === false);
+  expect(alone.sort()).toEqual(["explorer-e2e:budgets", "explorer-e2e:e2e", "release-e2e:e2e"]);
 });

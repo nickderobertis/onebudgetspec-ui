@@ -7,6 +7,7 @@
   "implicitDependencies": ["explorer", "onebudgetspec-ui"],
   "targets": {
     "e2e": {
+      "parallelism": false,
       "command": "cargo build --release --locked -p onebudgetspec-ui -p onebudgetspec-ui-corpus && bunx playwright test --config playwright.config.ts",
       "dependsOn": [
         {
@@ -59,6 +60,7 @@
       ]
     },
     "budgets": {
+      "parallelism": false,
       "command": "bunx onebudgetspec check apps/explorer-e2e/budgets.yaml --save-results target/budget-results/explorer-e2e.json",
       "dependsOn": ["e2e"],
       "outputs": ["{workspaceRoot}/target/budget-results/explorer-e2e.json"]
