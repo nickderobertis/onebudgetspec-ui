@@ -247,14 +247,16 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
                   )}
                 </a>
                 {routeUnit === unit.unit ? (
-                  <BudgetTree
-                    unit={unit.unit}
-                    label={filters.label}
-                    search={filters.search || undefined}
-                    selected={route.page === "unit" ? route.path : undefined}
-                    hrefFor={(path) => hrefOf({ page: "unit", unit: unit.unit, path })}
-                    title={`Folders of ${unit.label}`}
-                  />
+                  <AfterMain>
+                    <BudgetTree
+                      unit={unit.unit}
+                      label={filters.label}
+                      search={filters.search || undefined}
+                      selected={route.page === "unit" ? route.path : undefined}
+                      hrefFor={(path) => hrefOf({ page: "unit", unit: unit.unit, path })}
+                      title={`Folders of ${unit.label}`}
+                    />
+                  </AfterMain>
                 ) : null}
               </li>
             ))}
@@ -293,6 +295,14 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
       </div>
     </div>
   );
+}
+
+/** `children`, from the turn after the main area asked for what it shows. The navigation stands
+ * before it on the page, so its own question would otherwise be asked, and answered, first. */
+function AfterMain({ children }: { children: ReactNode }): ReactNode {
+  const [asked, setAsked] = useState(false);
+  useEffect(() => setAsked(true), []);
+  return asked ? children : null;
 }
 
 function capitalize(text: string): string {

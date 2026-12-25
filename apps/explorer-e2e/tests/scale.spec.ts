@@ -185,7 +185,7 @@ test("every page at ten times today's data first asks only for what it shows, lo
       )
       .toBe(true);
 
-    // One repository of 5,000 budgets: its top changes and its tree's root alone.
+    // One repository of 5,000 budgets: its top changes, asked for first, and its tree's root alone.
     ({ opened: all, first } = await opened(
       "one repository",
       explorer,
@@ -200,6 +200,7 @@ test("every page at ten times today's data first asks only for what it shows, lo
     const trees = () => asked.filter((each) => route(each) === "tree");
     expect(trees().map((each) => param(each, "path"))).toEqual([null]);
     // Its lists ask from their start, a page at a time.
+    expect(route(present(first[0], "question of the repository"))).toBe("list");
     const unitLists = first.filter((each) => route(each) === "list");
     expect(param(present(unitLists[0], "list of the repository"), "cursor")).toBeNull();
     for (const each of unitLists) expect(Number(param(each, "limit"))).toBeLessThanOrEqual(50);
