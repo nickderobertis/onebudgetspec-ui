@@ -69,5 +69,6 @@ budgets:
     threshold: 200
     description: >-
       Peak resident memory of the `onebudgetspec-ui serve` process from start until every page has
-      been opened once, over the repositories of explorer-page-ready-seconds on a filled cache.
+      been opened once and the pages then reloaded 16 times, each over another window, over the
+      repositories of explorer-page-ready-seconds on a filled cache.
       It protects another server that carries the API.

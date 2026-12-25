@@ -5,6 +5,12 @@ use std::process::ExitCode;
 
 use onebudgetspec_ui::Stream;
 
+/// glibc keeps what onebudgetspec's many short threads free in an arena for each, so a server
+/// asked about one window after another would grow by hundreds of megabytes; this gives it back.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 fn main() -> ExitCode {
     let outcome = onebudgetspec_ui::run(std::env::args_os());
     let written = match outcome.stream {

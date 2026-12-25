@@ -3,8 +3,9 @@
 // a cache another program filled, read by a freshly started server. Each page first asks only
 // for what it shows, and the folder tree and lists load the rest as they are opened or
 // scrolled, filtered or not. The journey records each page's time to be ready, the server's
-// share, the bytes received and the time to draw, and the server's memory after each page, to
-// telemetry/explorer-scale.json, which the explorer's budgets read; it asserts no time.
+// share, the bytes received and the time to draw, and the server's memory after each page and
+// then through sustained use, to telemetry/explorer-scale.json, which the explorer's budgets
+// read and hold to their limits; it asserts no time or size.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +16,10 @@ import { CORPORA, Explorer, facts, present } from "../support/journey";
 const MONO = "scale/monorepo";
 const part = encodeURIComponent;
 const TELEMETRY = join(CORPORA, "..", "telemetry", "explorer-scale.json");
+
+/** How often the pages are reloaded after each was opened once, each time over another window:
+ * a server that kept what each window left behind would pass its memory budget well before. */
+const RELOADS = 16;
 
 interface Asked {
   url: URL;
@@ -137,7 +142,7 @@ async function opened(
   };
 }
 
-test("every page at ten times today's data first asks only for what it shows, loads the rest as opened or scrolled, and its time and the server's memory are recorded", async ({
+test("every page at ten times today's data first asks only for what it shows, loads the rest as opened or scrolled, and its time and the server's memory, then and through sustained use, are recorded", async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -150,7 +155,10 @@ test("every page at ten times today's data first asks only for what it shows, lo
     const asked = watch(page);
     // The page's dates stand at the corpus's end. Playwright's clock would stop the page's
     // resource timings, which the journey reads, so only `Date.now` is held.
-    await page.addInitScript(`Date.now = () => ${Date.parse(corpus.until)};`);
+    // The window's name outlives a reload: it says how many hours before that end to stand.
+    await page.addInitScript(
+      `Date.now = () => ${Date.parse(corpus.until)} - Number(window.name || 0) * 3_600_000;`,
+    );
     const pages: Opened[] = [];
     const main = page.getByRole("main");
     // The first row of the list named `name`, drawn.
@@ -301,6 +309,52 @@ test("every page at ten times today's data first asks only for what it shows, lo
       expect(Number(param(each, "limit") ?? 50)).toBeLessThanOrEqual(50);
     }
 
+    // Sustained use of the same server: the overview reloaded and scrolled, then the large
+    // repository, and at times the change, each reload over a window no reload had before.
+    const sustained: number[] = [];
+    // As long as a timed page is given: a slow host's answers are waited for, not judged.
+    const shown = expect.configure({ timeout: 30_000 });
+    for (let reload = 1; reload <= RELOADS; reload += 1) {
+      await page.evaluate((hours) => {
+        window.name = String(hours);
+        window.location.hash = "#/";
+      }, reload);
+      const from = asked.length;
+      await page.reload();
+      await shown(
+        main.getByRole("list", { name: "Open regressions" }).getByRole("listitem").first(),
+      ).toBeVisible();
+      await page.locator(".obs-not-reached").first().scrollIntoViewIfNeeded();
+      await shown(
+        main.getByRole("list", { name: "Top changes", exact: true }).getByRole("listitem").first(),
+      ).toBeVisible();
+      await page.goto(`${explorer.url}/#/unit/${part(MONO)}`);
+      await shown(
+        main
+          .getByRole("list", { name: `Top changes of ${MONO}` })
+          .getByRole("listitem")
+          .first(),
+      ).toBeVisible();
+      await shown(tree.locator("li.obs-tree-node").first()).toBeVisible();
+      if (reload % 4 === 0) {
+        await page.goto(
+          `${explorer.url}/#/change/${part(MONO)}/${part(change.ref)}/${change.head}`,
+        );
+        await shown(
+          main
+            .getByRole("list", { name: `Budgets of ${change.ref}` })
+            .getByRole("listitem")
+            .first(),
+        ).toBeVisible();
+      }
+      // The page left may still ask over its own window as it goes.
+      const since = new Date(Date.parse(corpus.until) - (7 * 24 + reload) * 3_600_000);
+      expect(asked.slice(from).map((each) => param(each, "since"))).toContain(
+        since.toISOString().replace(".000Z", "Z"),
+      );
+      sustained.push(Math.round(explorer.server.memory().now * 10) / 10);
+    }
+
     const memory = explorer.server.memory();
     const cacheBytes = Number(
       execFileSync("du", ["-sb", explorer.cache], { encoding: "utf8" }).split("\t")[0],
@@ -319,6 +373,7 @@ test("every page at ten times today's data first asks only for what it shows, lo
             peak_mib: Math.round(memory.peak * 10) / 10,
             after_start_mib: Math.round(afterStart * 10) / 10,
             after_pages_mib: pages.map((each) => ({ page: each.page, rss_mib: each.rss_mib })),
+            sustained_mib: sustained,
             cache_mib: Math.round((cacheBytes / 1024 / 1024) * 10) / 10,
           },
         },

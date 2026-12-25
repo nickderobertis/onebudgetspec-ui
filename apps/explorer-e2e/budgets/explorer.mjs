@@ -30,7 +30,9 @@ const METRICS = {
         (page, at) =>
           `after ${page.page} ${number(page.rss_mib, `memory.after_pages_mib[${at}].rss_mib`)} MiB`,
       )
-      .join("; ")}; cache on disk ${number(telemetry.memory.cache_mib, "memory.cache_mib")} MiB`,
+      .join(
+        "; ",
+      )}; ${sustained(telemetry.memory.sustained_mib)}; cache on disk ${number(telemetry.memory.cache_mib, "memory.cache_mib")} MiB`,
   }),
   "first-hour-requests": (telemetry) => hour(telemetry.first_hour, "first_hour"),
   "warm-hour-requests": (telemetry) => hour(telemetry.warm_hour, "warm_hour"),
@@ -49,6 +51,13 @@ function hour(spent, name) {
       cost(`${looks("looks_that_found_a_result")} a result`, "looks_that_found_a_result"),
     ].join("; "),
   };
+}
+
+/** The memory after each reload of sustained use, as its count and range. */
+function sustained(value) {
+  const name = "memory.sustained_mib";
+  const after = (Array.isArray(value) ? value : [undefined]).map((each) => number(each, name));
+  return `through ${after.length} reloads, each over another window, ${Math.min(...after)} to ${Math.max(...after)} MiB`;
 }
 
 function list(value, name) {

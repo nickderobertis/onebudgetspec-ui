@@ -72,7 +72,13 @@ function journeysStandIn(directory: string): Record<string, string> {
     looks_that_found_a_result: none,
   };
   const at = { measured_at: "2026-01-09T06:00:00Z" };
-  const memory = { peak_mib: 1, after_start_mib: 1, after_pages_mib: [], cache_mib: 1 };
+  const memory = {
+    peak_mib: 1,
+    after_start_mib: 1,
+    after_pages_mib: [],
+    sustained_mib: [1],
+    cache_mib: 1,
+  };
   const telemetry = {
     "explorer-scale.json": { ...at, page_ready_seconds: 0.5, pages: [], memory },
     "explorer-requests.json": { ...at, first_hour: hour, warm_hour: hour },

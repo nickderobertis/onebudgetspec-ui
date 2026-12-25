@@ -24,6 +24,7 @@
         },
         "{workspaceRoot}/Cargo.lock",
         "{workspaceRoot}/Cargo.toml",
+        "{workspaceRoot}/.cargo/config.toml",
         "{workspaceRoot}/rust-toolchain.toml",
         "{workspaceRoot}/.github/ci-tool-versions",
         {
