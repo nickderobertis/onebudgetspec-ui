@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { SEMVER_RE } from "../../scripts/semver.mjs";
 import { scratch } from "./support";
 
 const NPM = "@onebudgetspec/ui";
@@ -25,16 +26,18 @@ type Bytes = Uint8Array<ArrayBuffer>;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** `value` as an object, refused as a malformed upload otherwise. */
 function record(value: unknown, what: string): Record<string, unknown> {
   if (!isRecord(value)) throw new Error(`the upload's ${what} is not an object`);
   return value;
 }
 
-/** `value` as a string, refused as a malformed upload otherwise. */
 function text(value: unknown, what: string): string {
   if (typeof value !== "string") throw new Error(`the upload's ${what} is not a string`);
   return value;
+}
+
+function check(held: boolean, problem: string): asserts held {
+  if (!held) throw new Error(`the upload ${problem}`);
 }
 
 const sha256 = (bytes: Bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -115,14 +118,22 @@ export class StandInRegistries {
   private async takeNpm(request: Request): Promise<Response> {
     if (request.headers.get("authorization") !== `Bearer ${SECRETS.NPM_TOKEN}`) return refused();
     const body = record(await request.json(), "document");
-    const [version, ...more] = Object.keys(record(body.versions, "versions"));
-    const [attachment] = Object.values(record(body._attachments, "_attachments"));
-    if (!version || more.length) throw new Error("an npm publish carries one version");
-    this.npm = {
-      version,
-      manifest: record(record(body.versions, "versions")[version], "manifest"),
-      tarball: Buffer.from(text(record(attachment, "attachment").data, "tarball"), "base64"),
-    };
+    const [[version, sent] = ["", undefined], ...versions] = Object.entries(
+      record(body.versions, "versions"),
+    );
+    const [attached, ...attachments] = Object.values(record(body._attachments, "_attachments"));
+    check(!versions.length && !attachments.length, "carries more than one version or tarball");
+    const manifest = record(sent, "manifest");
+    check(
+      manifest.name === NPM && manifest.version === version && SEMVER_RE.test(version),
+      `is not one version of ${NPM}`,
+    );
+    const data = text(record(attached, "attachment").data, "tarball");
+    const tarball = Buffer.from(data, "base64");
+    check(tarball.toString("base64") === data, "holds a tarball that is not base64");
+    const integrity = `sha512-${createHash("sha512").update(tarball).digest("base64")}`;
+    check(record(manifest.dist, "dist").integrity === integrity, "states another integrity");
+    this.npm = { version, manifest, tarball };
     this.uploads.push(`npm:${NPM}@${version}`);
     return Response.json({ ok: true }, { status: 201 });
   }
@@ -151,8 +162,13 @@ export class StandInRegistries {
     if (sha256(bytes) !== form.get("sha256_digest"))
       return new Response("bad digest", { status: 400 });
     const version = text(form.get("version"), "version");
+    const name = text(form.get("name"), "name");
+    check(name === WHEEL && SEMVER_RE.test(version), `is not a version of ${WHEEL}`);
+    // Only characters a link and a URL take as they are.
+    check(/^[\w.-]+\.whl$/.test(content.name), "names a file that is not a wheel");
+    check(content.name.split("-")[1] === version, "names a wheel of another version");
     this.wheels.push({ filename: content.name, version, bytes });
-    this.uploads.push(`pypi:${text(form.get("name"), "name")}@${version}`);
+    this.uploads.push(`pypi:${name}@${version}`);
     return new Response("");
   }
 
@@ -183,12 +199,16 @@ export class StandInRegistries {
     if (request.headers.get("authorization") !== SECRETS.CARGO_REGISTRY_TOKEN) return refused();
     // A little-endian length before each of the metadata and the .crate file.
     const body = Buffer.from(await request.arrayBuffer());
+    check(body.length >= 4, "is truncated");
     const split = 4 + body.readUInt32LE(0);
+    check(body.length >= split + 4, "is truncated");
+    check(body.length === split + 4 + body.readUInt32LE(split), "is not as long as it states");
     const metadata = record(JSON.parse(body.subarray(4, split).toString("utf8")), "metadata");
-    const bytes = body.subarray(split + 4, split + 4 + body.readUInt32LE(split));
+    const bytes = body.subarray(split + 4);
     const name = text(metadata.name, "name");
     const version = text(metadata.vers, "vers");
-    const deps = Array.isArray(metadata.deps) ? metadata.deps : [];
+    check(name === CRATE && SEMVER_RE.test(version), `is not a version of ${CRATE}`);
+    check(Array.isArray(metadata.deps), "states no list of dependencies");
     this.crate = {
       version,
       bytes,
@@ -196,12 +216,19 @@ export class StandInRegistries {
         name,
         vers: version,
         cksum: sha256(bytes),
-        features: metadata.features,
+        features: record(metadata.features, "features"),
         yanked: false,
         // The index names a dependency's requirement and rename differently from the upload.
-        deps: deps.map((sent) => {
-          const { version_req: req, explicit_name_in_toml: rename, ...dep } = record(sent, "dep");
-          return { ...dep, req, ...(rename ? { name: rename, package: dep.name } : {}) };
+        deps: metadata.deps.map((sent) => {
+          const { version_req, explicit_name_in_toml: rename, ...dep } = record(sent, "dep");
+          const wanted = {
+            ...dep,
+            name: text(dep.name, "dep name"),
+            req: text(version_req, "req"),
+          };
+          return rename === undefined || rename === null
+            ? wanted
+            : { ...wanted, name: text(rename, "dep rename"), package: wanted.name };
         }),
       },
     };
