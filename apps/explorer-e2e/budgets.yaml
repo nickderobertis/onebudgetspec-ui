@@ -27,12 +27,13 @@ budgets:
       ]
     unit: requests
     direction: max
-    threshold: 100
+    threshold: 99
     description: >-
       Requests GitHub charges from a server's first start on an empty cache through one hour of
       use: the all repositories page opened, then looked at every 10 minutes, over 20 repositories
-      that each save the compact file, 200 base commits each, with one new base commit per
-      repository in that hour. It protects the GitHub allowance from repeating settled work.
+      that each save the compact file, 200 base commits each, one at each place between two
+      checkpoints, with one new base commit per repository in that hour. It protects the GitHub
+      allowance from repeating settled work.
   - id: explorer-warm-hour-github-requests
     measure: reported
     command:
@@ -46,7 +47,7 @@ budgets:
       ]
     unit: requests
     direction: max
-    threshold: 45
+    threshold: 40
     description: >-
       Requests GitHub charges in an hour of use of a server started on a filled cache: the all
       repositories page opened, then looked at every 10 minutes, over the same 20 repositories,

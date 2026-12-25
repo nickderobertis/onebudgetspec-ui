@@ -4,7 +4,7 @@
 // arrives here in proxy form with its headers, conditional ones included.
 //
 // It answers what a corpus (corpus/) wrote for its current stage: each repository's Actions
-// artifact listings, a listing asked again with its `ETag` in `If-None-Match` answered 304
+// artifact listings (its rolling entries, compact histories and results), a listing asked again with its `ETag` in `If-None-Match` answered 304
 // (which GitHub does not charge for), its base branch's commits, and each artifact's archive,
 // through the redirect to storage GitHub makes (the redirect's target is storage, not the API,
 // and is not charged). A list longer than `per_page` comes a page at a time, each page naming

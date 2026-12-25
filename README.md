@@ -52,10 +52,15 @@ authentication in front before binding it to an address others can reach.
 - **A budgets file**, as [onebudgetspec](https://github.com/nickderobertis/onebudgetspec#the-budgets-file)
   describes.
 - **One CI job** that checks it on pull requests and on pushes to the base branch, and saves two
-  artifacts: `budget-history`, the compact history, on the base branch, and `budget-results`, each
-  run's own results. The
+  artifacts: `budget-results`, each run's own results, and on the base branch
+  `budget-history-rolling`, what `onebudgetspec history roll` writes: every base push since the
+  last compact history, or a new compact history once enough have passed. The
   [GitHub action](https://github.com/nickderobertis/onebudgetspec-github-action#what-a-repository-has-to-provide)
-  does both.
+  is such a job.
+
+New base pushes then cost two requests, however many there were. A repository whose job saves
+`budget-results` alone, or an earlier release's `budget-history`, is read too, at a few requests
+more.
 
 A repository whose history cannot be given whole, because more base pushes follow its last compact
 history than `checkpoints.fold_limit` allows or because GitHub's listing stopped short, is shown as

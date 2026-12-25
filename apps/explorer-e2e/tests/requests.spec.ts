@@ -1,5 +1,6 @@
 // What keeping the dashboard current costs GitHub: 20 repositories that each save the compact
-// file, 200 base commits each. An hour from an empty cache, then an hour from the cache it
+// file, 200 base commits each, in the rolling entries `history roll` writes, one repository at
+// each place between two checkpoints. An hour from an empty cache, then an hour from the cache it
 // filled: the all-repositories page opened, then looked at every 10 minutes, with one new base
 // commit per repository in each hour. Requests are counted where the GitHub stand-in behind the
 // real `gh` receives them, charged or not, and written to telemetry/explorer-requests.json,
@@ -98,7 +99,7 @@ test("an hour from an empty cache and an hour from the filled one, counted where
         {
           measured_at: new Date().toISOString(),
           workload:
-            "20 repositories that each save the compact file, 200 base commits each; the all repositories page opened, then looked at every 10 minutes for an hour; one new base commit per repository in that hour",
+            "20 repositories that each save the compact file, 200 base commits each, one at each place between two checkpoints; the all repositories page opened, then looked at every 10 minutes for an hour; one new base commit per repository in that hour",
           first_hour: firstHour,
           warm_hour: warmHour,
         },

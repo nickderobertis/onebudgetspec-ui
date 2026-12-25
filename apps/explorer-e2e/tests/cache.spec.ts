@@ -1,7 +1,9 @@
 // Cached first, then newer: the explorer shows what a cache another program filled holds with
 // no remote request, then looks for newer results; a look that finds nothing is charged
 // nothing, one new base commit is fetched once and shows without a reload whether its push saved
-// the compact file or its results alone, a repository past the fold limit is unavailable, an hour left open sends nothing, and with the network refused the cached pages still work.
+// a rolling entry or, as an earlier release of the action does, its results alone, a repository
+// past the fold limit is unavailable, an hour left open sends nothing, and with the network
+// refused the cached pages still work.
 // What GitHub would charge is counted where the stand-in behind the real `gh` receives it.
 import { expect, test } from "@playwright/test";
 import { Explorer, open } from "../support/journey";
@@ -44,13 +46,15 @@ test("a filled cache shows with no remote request, a look with nothing new is ch
     await expect(page.getByRole("navigation", { name: "Folders of acme/site" })).toBeVisible();
     expect(explorer.github.requests).toEqual([]);
 
-    // Its look: the repository on screen's two listings, unchanged, and charged nothing.
+    // Its look: the repository on screen saves no rolling entry, so its three listings, each
+    // unchanged and charged nothing.
     const looked = page.waitForResponse("**/api/refresh");
     release();
-    expect(await (await looked).json()).toEqual({ changed: [], requests: 2, charged: 0 });
+    expect(await (await looked).json()).toEqual({ changed: [], requests: 3, charged: 0 });
     expect(
       explorer.github.requests.map(({ path, status, charged }) => ({ path, status, charged })),
     ).toEqual([
+      { path: listing("acme/site", "budget-history-rolling"), status: 304, charged: false },
       { path: listing("acme/site", "budget-history"), status: 304, charged: false },
       { path: listing("acme/site", "budget-results"), status: 304, charged: false },
     ]);
@@ -62,7 +66,7 @@ test("a filled cache shows with no remote request, a look with nothing new is ch
     await page.reload();
     await again;
     expect(explorer.github.since(mark).filter((request) => request.charged)).toEqual([]);
-    expect(explorer.github.since(mark).length).toBe(2);
+    expect(explorer.github.since(mark).length).toBe(3);
 
     // One new base commit, whose push saved its results alone: its listing, the commits it is
     // folded over (every page of them once, as none was held) and its one download, and the page
@@ -89,22 +93,36 @@ test("a filled cache shows with no remote request, a look with nothing new is ch
     await expect(lcp).toContainText("2026-01-09 08:10 UTC");
     expect(navigations).toBe(shown);
 
-    // One whose push saved the compact file too: both listings, and that file alone.
+    // One whose pushes save rolling entries: one listing, and the newest entry's download.
     mark = explorer.github.requests.length;
+    const rolled = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/refresh") &&
+        (response.request().postData() ?? "").includes("acme/shop"),
+    );
     await page.goto(`${explorer.url}/#/unit/acme%2Fshop`);
-    await expect
-      .poll(() => charged(explorer, mark))
-      .toEqual([
-        { path: listing("acme/shop", "budget-history"), status: 200 },
-        { path: listing("acme/shop", "budget-results"), status: 200 },
-        { path: "/repos/acme/shop/actions/artifacts/20403/zip", status: 302 },
-      ]);
+    expect(await (await rolled).json()).toEqual({
+      changed: ["acme/shop"],
+      requests: 2,
+      charged: 2,
+    });
+    expect(charged(explorer, mark)).toEqual([
+      { path: listing("acme/shop", "budget-history-rolling"), status: 200 },
+      { path: "/repos/acme/shop/actions/artifacts/25201/zip", status: 302 },
+    ]);
+    await expect(
+      page
+        .getByRole("main")
+        .getByRole("list", { name: "Top changes of acme/shop", exact: true })
+        .getByRole("listitem")
+        .first(),
+    ).toContainText("2026-01-09 08:10 UTC");
   } finally {
     await explorer.close();
   }
 });
 
-test("a repository with more base pushes than the settings fold is unavailable, with why, and the others are shown as ever", async ({
+test("a repository with more base pushes than the settings fold is unavailable, with why, whether they saved rolling entries or results alone, and another is shown as ever", async ({
   page,
 }) => {
   const strict = ["--set", "checkpoints.every=1", "--set", "checkpoints.fold_limit=1"];
@@ -118,7 +136,8 @@ test("a repository with more base pushes than the settings fold is unavailable, 
     await open(page, explorer);
     expect((await (await looked).json()).changed).toContain("acme/site");
     const nav = page.getByRole("navigation", { name: /navigation$/ });
-    await expect(nav.getByRole("link", { name: /^acme\/site/ })).toContainText("Unavailable");
+    for (const past of [/^acme\/site/, /^acme\/shop/])
+      await expect(nav.getByRole("link", { name: past })).toContainText("Unavailable");
     const regressions = page
       .getByRole("main")
       .getByRole("list", { name: "Open regressions", exact: true });
