@@ -530,7 +530,6 @@ impl Artifacts {
     }
 }
 
-/// What a stage holds of one repository.
 #[derive(Clone)]
 struct Held {
     artifacts: Artifacts,
@@ -623,7 +622,6 @@ impl RollingPushes {
         Ok((artifact, checkpoint.into_iter().chain([id]).collect()))
     }
 
-    /// The files of artifact `id`.
     fn files(&self, id: u64) -> Option<Vec<(String, Vec<u8>)>> {
         let saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
         saved.files.get(&id).cloned()

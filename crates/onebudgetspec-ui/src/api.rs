@@ -35,7 +35,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::str::FromStr;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::Router;
@@ -426,9 +426,18 @@ struct Inner {
     turns: Arc<tokio::sync::Semaphore>,
     /// Each unit's look: held while one runs, so two never run at once.
     looks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Look>>>>,
-    /// The branch or pull request last asked about of each repository a change was asked of:
-    /// a look at one lists its results too, which a rolling history's own look does not.
-    changes: Mutex<HashMap<String, String>>,
+    /// Each repository a change was asked of: a look at one lists its results too, which a
+    /// rolling history's own look does not.
+    changes: Mutex<HashMap<String, AskedChange>>,
+}
+
+/// A repository's change last asked about.
+struct AskedChange {
+    // llmlint: ignore[invalid_states_unrepresentable] As onebudgetspec's own `ChangeQuery` holds it, a `String`, which refuses a blank one itself.
+    reference: String,
+    /// Whether a look found newer base results and then failed to list the change's, so that no
+    /// refresh has said the repository changed yet.
+    unsaid: bool,
 }
 
 /// What the API remembers of a unit's last look.
@@ -546,10 +555,13 @@ impl BudgetApi {
     pub async fn change(&self, query: ChangeRowsQuery) -> Result<HistoryChange, ApiError> {
         self.known(std::slice::from_ref(&query.unit))?;
         self.inner
-            .changes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(query.unit.clone(), query.change.reference.clone());
+            .changes()
+            .entry(query.unit.clone())
+            .and_modify(|asked| asked.reference.clone_from(&query.change.reference))
+            .or_insert_with(|| AskedChange {
+                reference: query.change.reference.clone(),
+                unsaid: false,
+            });
         self.ask(move |reader| history::query::change(reader, &query))
             .await
     }
@@ -684,6 +696,10 @@ fn stopped(error: &tokio::task::JoinError) -> ApiError {
 type HeldMark = (Option<String>, usize);
 
 impl Inner {
+    fn changes(&self) -> MutexGuard<'_, HashMap<String, AskedChange>> {
+        self.changes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// One look at `unit`: whether it found newer results, and for a unit saved in a folder,
     /// what its history holds now. `remembered` is what a folder's history held at the last
     /// look, when known; otherwise what it holds is read first.
@@ -706,20 +722,25 @@ impl Inner {
         let failed = |error: HistoryError| ApiError::new(ErrorCode::History, error.reason);
         let spent = self.store.spent();
         history::refresh(&self.store, std::slice::from_ref(unit)).map_err(failed)?;
+        let charged = || self.store.spent().since(spent).charged();
+        let mut unsaid = false;
         let asked = self
-            .changes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+            .changes()
             .get(&unit.repository)
-            .cloned();
+            .map(|asked| asked.reference.clone());
         if let Some(reference) = asked {
             // Asked for the listing it makes where the refresh made none, so that the page's
             // next question about the change reads the cache.
-            history::held_branch_head(&self.store, unit, &reference).map_err(failed)?;
+            let listed = history::held_branch_head(&self.store, unit, &reference);
+            if let Some(asked) = self.changes().get_mut(&unit.repository) {
+                unsaid = asked.unsaid;
+                asked.unsaid = listed.is_err() && (unsaid || charged() > 0);
+            }
+            listed.map_err(failed)?;
         }
-        let charged = self.store.spent().since(spent).charged();
+        let charged = charged();
         match before {
-            None => Ok((charged > 0, None)),
+            None => Ok((charged > 0 || unsaid, None)),
             Some(before) => {
                 let after = self.mark(unit)?;
                 Ok((before != after, Some(after)))

@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -714,6 +714,86 @@ async fn a_refresh_looks_for_the_results_of_a_change_beside_a_rolling_history() 
     assert_eq!(looked.changed, site, "{looked:?}");
     let change = get(&router, &asked).await;
     assert_eq!(change["head"], again, "{change}");
+}
+
+/// The fixture's provider, refusing to list the results artifact while `refusing`.
+struct ResultsRefused {
+    provider: ProgramProvider,
+    refusing: Arc<AtomicBool>,
+}
+
+impl Provider for ResultsRefused {
+    fn workspace(&self, directory: &Path) -> Result<Workspace, ProviderError> {
+        self.provider.workspace(directory)
+    }
+
+    fn entries(&self, query: &EntriesQuery) -> Result<Listing, ProviderError> {
+        if query.artifact == DEFAULT_RESULTS_ARTIFACT && self.refusing.load(Ordering::SeqCst) {
+            return Err(ProviderError::new("the host refused the results"));
+        }
+        self.provider.entries(query)
+    }
+
+    fn entry(&self, unit: &str, key: &str, output: &Path) -> Result<Downloaded, ProviderError> {
+        self.provider.entry(unit, key, output)
+    }
+
+    fn commits(&self, query: &CommitsQuery) -> Result<CommitListing, ProviderError> {
+        self.provider.commits(query)
+    }
+}
+
+/// A refresh that finds newer base results and then cannot list a change's says why it failed,
+/// and the next one that can says the repository changed, though it finds nothing newer itself.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_that_could_not_list_a_changes_results_says_what_changed_once_it_can() {
+    let fixture = Fixture::new();
+    fixture.roll_the_newest_push();
+    let provider = workspace().join("packages/ui/test/fixtures/provider.mjs");
+    let host = fixture.root.path().join("host");
+    let command = vec![
+        "node".into(),
+        provider.display().to_string(),
+        host.display().to_string(),
+    ];
+    let refusing = Arc::new(AtomicBool::new(false));
+    let api = BudgetApi::builder()
+        .config(fixture.sources(&[]))
+        .provider(ResultsRefused {
+            provider: ProgramProvider::new(Program::new(command).unwrap()),
+            refusing: Arc::clone(&refusing),
+        })
+        .quiet(Duration::ZERO)
+        .build()
+        .unwrap();
+    let router = api.router();
+    let asked = format!(
+        "/change?unit={}&ref=feature%2Ftwelve",
+        SITE.replace('/', "%2F")
+    );
+    get(&router, &asked).await;
+
+    // The same push measured again: a newer rolling entry.
+    let listed = host.join("site/artifacts/budget-history-rolling.json");
+    let files = host.join("site/files");
+    copy(&files.join("rolling-newest"), &files.join("rolling-again"));
+    let entries = std::fs::read_to_string(&listed).unwrap();
+    std::fs::write(&listed, entries.replace("rolling-newest", "rolling-again")).unwrap();
+    refusing.store(true, Ordering::SeqCst);
+    let only_site = json!({"units": [SITE]}).to_string();
+    let (status, failed) = ask(&router, "POST", "/refresh", &only_site).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{failed}");
+    let said = failed["error"]["message"].as_str().unwrap();
+    assert!(said.contains("the host refused the results"), "{failed}");
+
+    refusing.store(false, Ordering::SeqCst);
+    let site = [SITE.to_owned()];
+    let looked = api.refresh(&site).await.unwrap();
+    assert_eq!((looked.charged, looked.changed), (0, site.to_vec()));
+    let again = api.refresh(&site).await.unwrap();
+    assert_eq!(again.changed, Vec::<String>::new());
+    let change = get(&router, &asked).await;
+    assert_eq!(change["head"], PULL_HEAD, "{change}");
 }
 
 /// A repository measured on one quiet host: a refresh says it changed once `check --record` has
