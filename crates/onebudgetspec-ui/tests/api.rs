@@ -6,8 +6,9 @@
 //! own journeys use, and the cache is the host cache in a temporary directory.
 
 use std::collections::BTreeSet;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -859,17 +860,26 @@ async fn a_refresh_of_a_folders_repository_finds_each_recorded_run_once() {
     assert_eq!(list["units"][0]["runs"], 2, "{}", list["units"][0]);
 }
 
-/// The README's cache program, written as it stands there: it offers no claims, every answer
-/// is the one the host cache gives, and what one program stored the next reads with no request.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_readme_cache_program_serves_every_answer_without_claims() {
-    let readme = std::fs::read_to_string(workspace().join("README.md")).unwrap();
+/// The README's cache program, written into `directory` as it stands there.
+fn readme_cache_program(directory: &Path) -> PathBuf {
+    // Git checks text out with CRLF line ends on Windows.
+    let readme = std::fs::read_to_string(workspace().join("README.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let (_, after) = readme.split_once("<!-- cache-program").unwrap();
     let (_, program) = after.split_once("```js\n").unwrap();
     let (program, _) = program.split_once("\n```").unwrap();
-    let fixture = Fixture::new();
-    let script = fixture.root.path().join("budget-cache.mjs");
+    let script = directory.join("budget-cache.mjs");
     std::fs::write(&script, program).unwrap();
+    script
+}
+
+/// The README's cache program offers no claims, every answer is the one the host cache gives,
+/// and what one program stored the next reads with no request.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_readme_cache_program_serves_every_answer_without_claims() {
+    let fixture = Fixture::new();
+    let script = readme_cache_program(fixture.root.path());
     let shared = fixture.root.path().join("shared");
     let cache = format!("cache={}", json!({"command": ["node", script, shared]}));
     let build = || {
@@ -894,6 +904,50 @@ async fn the_readme_cache_program_serves_every_answer_without_claims() {
     let second = settled(get(&build().router(), &list).await);
     assert_same(&second, &answer, &list);
     assert_eq!(asked().unwrap(), before, "the second program asked again");
+}
+
+/// A value another process is reading when a newer one is put, which Windows refuses to replace
+/// until the reader lets go: the README's cache program still stores the newer one.
+#[test]
+fn the_readme_cache_program_replaces_a_value_being_read() {
+    let root = tempfile::tempdir().unwrap();
+    let script = readme_cache_program(root.path());
+    let shared = root.path().join("shared");
+    let ask = |request: Value| {
+        let mut child = Command::new("node")
+            .args([&script, &shared])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(request.to_string().as_bytes()).unwrap();
+        child
+    };
+    let answer = |child: Child| -> Value {
+        let output = child.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{said}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let held = || -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(&shared).unwrap();
+        entries.map(|entry| entry.unwrap().path()).collect()
+    };
+    answer(ask(json!({"op": "put", "key": "k", "value": "b2xk"})));
+    let reader = std::fs::File::open(&held()[0]).unwrap();
+    let mut putting = ask(json!({"op": "put", "key": "k", "value": "bmV3"}));
+    // Read on until the newer value is written beside the old one, about to replace it.
+    while held().len() == 1 && putting.try_wait().unwrap().is_none() {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    drop(reader);
+    assert_eq!(answer(putting), json!({}));
+    let read = answer(ask(json!({"op": "get", "key": "k"})));
+    assert_eq!(read, json!({"value": "bmV3"}));
+    assert_eq!(held().len(), 1, "nothing left beside the value");
 }
 
 /// Units given to the builder are the ones answered for; settings come from the sources.

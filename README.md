@@ -169,13 +169,24 @@ if (!directory || !known || (op === "put" && typeof value !== "string")) {
 }
 mkdirSync(directory, { recursive: true });
 const file = join(directory, createHash("sha256").update(key).digest("hex"));
+// Windows refuses for a moment to replace a file another process is reading; try again.
+const replace = (from, to) => {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return renameSync(from, to);
+    } catch (error) {
+      if (tries === 100 || !["EPERM", "EACCES", "EBUSY"].includes(error.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+};
 
 let answer = {};
 if (op === "get" && existsSync(file)) {
   answer = { value: readFileSync(file, "utf8") };
 } else if (op === "put") {
   writeFileSync(`${file}.${process.pid}`, value);
-  renameSync(`${file}.${process.pid}`, file); // whole or not at all
+  replace(`${file}.${process.pid}`, file); // whole or not at all
 } else if (op === "claim") {
   answer = { state: "unsupported" };
 }
