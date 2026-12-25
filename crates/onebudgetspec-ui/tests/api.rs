@@ -793,6 +793,14 @@ async fn a_refresh_that_could_not_list_a_changes_results_says_what_changed_once_
     assert_eq!((looked.charged, looked.changed), (0, site.to_vec()));
     let again = api.refresh(&site).await.unwrap();
     assert_eq!(again.changed, Vec::<String>::new());
+
+    // A look that fails the same way with nothing newer found leaves nothing to say.
+    refusing.store(true, Ordering::SeqCst);
+    let (status, failed) = ask(&router, "POST", "/refresh", &only_site).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{failed}");
+    refusing.store(false, Ordering::SeqCst);
+    let after = api.refresh(&site).await.unwrap();
+    assert_eq!(after.changed, Vec::<String>::new());
     let change = get(&router, &asked).await;
     assert_eq!(change["head"], PULL_HEAD, "{change}");
 }
