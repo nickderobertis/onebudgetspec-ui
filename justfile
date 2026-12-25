@@ -87,8 +87,11 @@ supply-chain:
 # supply chain run once, in the `lint` job, not again per platform. On Linux a Rust
 # repository's `coverage` target merges each crate's cached LCOV report and enforces the floor
 # (96 on the LCOV basis, references/languages/rust.md); other platforms measure no coverage.
+# The explorer's budgets run on Linux alone too: they read telemetry its measured journeys
+# record there and nowhere else (apps/explorer-e2e/playwright.config.ts).
 ci-test:
-    bunx nx affected --base={{base}} -t test build e2e budgets budgets-host {{ if os() == "linux" { "coverage" } else { "" } }}
+    bunx nx affected --base={{base}} -t test build e2e budgets-host {{ if os() == "linux" { "budgets coverage" } else { "" } }}
+    {{ if os() == "linux" { "" } else { "bunx nx affected --base=" + base + " --exclude=explorer-e2e -t budgets" } }}
 # llmlint: ignore-end[external_service_suite_stays_out_of_the_affected_tier]
 
 # What each leg of a Rust repository's .github/workflows/rust-cache-warm.yml runs on a push to

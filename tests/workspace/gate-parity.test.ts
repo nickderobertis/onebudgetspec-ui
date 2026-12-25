@@ -5,18 +5,23 @@
 import { expect, test } from "bun:test";
 import { readWorkflow, root } from "./workflow-contract";
 
-/** The Nx targets `just <recipe>` would run, read from its dry run. */
-function targets(recipe: string): Set<string> {
+/** The Nx commands `just <recipe>` would run, read from its dry run. */
+function nxCommands(recipe: string): string[] {
   const run = Bun.spawnSync(["just", "-n", recipe], { cwd: root, stdout: "pipe", stderr: "pipe" });
   // `just -n` prints the commands it would run on stderr.
   const printed = `${run.stdout.toString()}${run.stderr.toString()}`;
   if (run.exitCode !== 0)
     throw new Error(`just -n ${recipe} failed: ${printed}; run it to see why`);
+  return printed
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("bunx nx "));
+}
+
+/** The Nx targets `just <recipe>` would run. */
+function targets(recipe: string): Set<string> {
   return new Set(
-    printed
-      .split("\n")
-      .filter((line) => line.startsWith("bunx nx "))
-      .flatMap((line) => line.split(" -t ")[1]?.trim().split(/\s+/) ?? []),
+    nxCommands(recipe).flatMap((command) => command.split(" -t ")[1]?.split(/\s+/) ?? []),
   );
 }
 
@@ -49,19 +54,32 @@ function plannedTasks(printed: string): Record<string, unknown> {
   return tasks;
 }
 
+/** Each task `just ci-test` would run here on a change that reaches every project, by its name. */
+function ciTasks(): Record<string, unknown> {
+  const plans = nxCommands("ci-test").map((command) => {
+    const args = command.replace(/ affected --base=\S*/, " run-many").split(/\s+/);
+    const run = Bun.spawnSync([...args, "--graph=stdout"], {
+      cwd: root,
+      env: { ...process.env, NX_DAEMON: "false", NX_NO_CLOUD: "true", NX_TUI: "false" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (run.exitCode !== 0) throw new Error(`${args.join(" ")} failed: ${run.stderr.toString()}`);
+    return plannedTasks(run.stdout.toString());
+  });
+  return Object.assign({}, ...plans);
+}
+
 // The explorer's journeys time its pages for the budgets that follow, and the release journeys
 // build the binary twice against a clock: beside another target either measures the runner.
-test("nothing else runs beside the explorer's journeys and budgets or the release journeys", () => {
-  const args = ["nx", "run-many", "-t", ...targets("ci-test"), "--graph=stdout"];
-  const run = Bun.spawnSync(["bunx", ...args], {
-    cwd: root,
-    env: { ...process.env, NX_DAEMON: "false", NX_NO_CLOUD: "true", NX_TUI: "false" },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (run.exitCode !== 0) throw new Error(`${args.join(" ")} failed: ${run.stderr.toString()}`);
-  const alone = Object.entries(plannedTasks(run.stdout.toString()))
+// Those journeys record the budgets' telemetry on Linux alone, so only there are they checked;
+// the component package's budgets are checked on every platform.
+test("the explorer's budgets run on Linux alone, and nothing else runs beside what measures", () => {
+  const tasks = ciTasks();
+  const alone = Object.entries(tasks)
     .filter(([, task]) => isRecord(task) && task.parallelism === false)
     .map(([name]) => name);
-  expect(alone.sort()).toEqual(["explorer-e2e:budgets", "explorer-e2e:e2e", "release-e2e:e2e"]);
+  const measured = process.platform === "linux" ? ["explorer-e2e:budgets"] : [];
+  expect(alone.sort()).toEqual([...measured, "explorer-e2e:e2e", "release-e2e:e2e"]);
+  expect(Object.keys(tasks)).toContain("ui:budgets");
 });
