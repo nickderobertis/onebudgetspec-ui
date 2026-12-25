@@ -979,6 +979,17 @@ struct Watched {
     reads: Arc<AtomicUsize>,
 }
 
+impl Watched {
+    fn over(cache: HostCache) -> Self {
+        Self {
+            cache: Arc::new(cache),
+            reading: Arc::new(AtomicUsize::new(0)),
+            most: Arc::new(AtomicUsize::new(0)),
+            reads: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+}
+
 impl Cache for Watched {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, CacheError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
@@ -1009,18 +1020,58 @@ impl Cache for Watched {
     }
 }
 
+/// A question of one unit is answered the same whichever way its cache is read: the host cache a
+/// budget at a time, or a cache of another kind a whole value at a time. Asked first of an empty
+/// host cache it fetches the unit once, and the questions after it, of one unit or of every
+/// one, find that held.
+#[tokio::test]
+async fn one_units_questions_answer_alike_from_the_host_cache_and_another() {
+    let fixture = Fixture::new();
+    let host = || HostCache::new(fixture.root.path().join("cache"));
+    let api = |builder: onebudgetspec_ui::BudgetApiBuilder| {
+        let sources = fixture.sources(&[]);
+        builder.config(sources).build().unwrap().router()
+    };
+    let from_host = api(BudgetApi::builder().cache(host()));
+    let from_another = api(BudgetApi::builder().cache(Watched::over(host())));
+
+    let site = SITE.replace('/', "%2F");
+    let one_unit = [
+        format!("/list?unit={site}&until={UNTIL}"),
+        format!("/tree?unit={site}&until={UNTIL}"),
+        format!("/budget?unit={site}&file=pages%2Fhome%2Fbudgets.yaml&id=lcp-ms&until={UNTIL}"),
+        format!("/shifts?unit={site}&until={UNTIL}"),
+    ];
+    let first = get(&from_host, &one_unit[0]).await;
+    assert!(!first["rows"].as_array().unwrap().is_empty(), "{first}");
+    let fetched = fixture.asked();
+    assert!(!fetched.is_empty(), "an empty cache answered unasked");
+    for uri in &one_unit {
+        assert_same(
+            &settled(get(&from_host, uri).await),
+            &settled(get(&from_another, uri).await),
+            uri,
+        );
+    }
+    assert_eq!(fixture.asked(), fetched, "a held unit was fetched again");
+
+    let every = get(&from_host, &format!("/units?until={UNTIL}")).await;
+    let site_totals = every["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|unit| unit["unit"] == SITE)
+        .unwrap_or_else(|| panic!("no {SITE} in {every}"));
+    assert_eq!(site_totals["totals"], first["totals"]);
+}
+
 /// Questions a page sends together, and a refresh beside them, read histories one at a time,
 /// so the server holds one question's histories however many arrive at once; each still gets
 /// its answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn questions_asked_together_read_one_at_a_time() {
     let fixture = Fixture::new();
-    let watched = Watched {
-        cache: Arc::new(HostCache::new(fixture.root.path().join("cache"))),
-        reading: Arc::new(AtomicUsize::new(0)),
-        most: Arc::new(AtomicUsize::new(0)),
-        reads: Arc::new(AtomicUsize::new(0)),
-    };
+    let watched = Watched::over(HostCache::new(fixture.root.path().join("cache")));
     let api = BudgetApi::builder()
         .config(fixture.sources(&[]))
         .cache(watched.clone())
@@ -1063,12 +1114,7 @@ async fn questions_asked_together_read_one_at_a_time() {
 
 /// The host cache watched, filled, and an API over it that looks whenever it is asked to.
 async fn watched_api(fixture: &Fixture) -> (Watched, BudgetApi) {
-    let watched = Watched {
-        cache: Arc::new(HostCache::new(fixture.root.path().join("cache"))),
-        reading: Arc::new(AtomicUsize::new(0)),
-        most: Arc::new(AtomicUsize::new(0)),
-        reads: Arc::new(AtomicUsize::new(0)),
-    };
+    let watched = Watched::over(HostCache::new(fixture.root.path().join("cache")));
     let api = BudgetApi::builder()
         .config(fixture.sources(&[]))
         .cache(watched.clone())

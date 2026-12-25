@@ -30,10 +30,11 @@
 //! newer results: refreshes of one unit never run at once, and one asked for within
 //! [`QUIET`] of the last sends nothing remote.
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
 use std::num::NonZeroU32;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -231,9 +232,27 @@ type Units = Arc<dyn Fn() -> Vec<UnitSource> + Send + Sync>;
 pub struct BudgetApiBuilder {
     sources: Option<Sources>,
     provider: Option<Box<dyn Provider>>,
-    cache: Option<Box<dyn Cache>>,
+    cache: Option<AnyCache>,
     units: Option<Units>,
     quiet: Duration,
+}
+
+/// A cache, and where it keeps its files when it is onebudgetspec's host cache.
+struct AnyCache {
+    cache: Box<dyn Cache>,
+    host: Option<PathBuf>,
+}
+
+impl AnyCache {
+    fn new(cache: impl Cache + 'static) -> Self {
+        let host = (&cache as &dyn Any)
+            .downcast_ref::<HostCache>()
+            .map(|host| host.directory().to_owned());
+        Self {
+            cache: Box::new(cache),
+            host,
+        }
+    }
 }
 
 impl fmt::Debug for BudgetApiBuilder {
@@ -262,7 +281,7 @@ impl BudgetApiBuilder {
 
     /// Keep answers in `cache` in place of the one the settings name.
     pub fn cache(mut self, cache: impl Cache + 'static) -> Self {
-        self.cache = Some(Box::new(cache));
+        self.cache = Some(AnyCache::new(cache));
         self
     }
 
@@ -295,8 +314,11 @@ impl BudgetApiBuilder {
         let configuration = config::resolve(&sources)
             .map_err(|error| ApiError::new(ErrorCode::Settings, error.to_string()))?;
         let setup = configuration.history().clone();
-        let provider = self.provider.unwrap_or_else(|| default_provider(&setup));
-        let cache = match self.cache {
+        let provider: Arc<dyn Provider> = self
+            .provider
+            .unwrap_or_else(|| default_provider(&setup))
+            .into();
+        let AnyCache { cache, host } = match self.cache {
             Some(cache) => cache,
             None => default_cache(&setup, &sources)?,
         };
@@ -305,9 +327,14 @@ impl BudgetApiBuilder {
             cache,
             asking: asking.clone(),
         };
-        let store = Store::new(Shared(provider), cache)
-            .with_fold_limit(setup.checkpoints.fold_limit())
-            .with_notice(|line| eprintln!("onebudgetspec-ui: {line}"));
+        let settled = |store: Store| {
+            store
+                .with_fold_limit(setup.checkpoints.fold_limit())
+                .with_notice(|line| eprintln!("onebudgetspec-ui: {line}"))
+        };
+        let store = settled(Store::new(Shared(Arc::clone(&provider)), cache));
+        let one_unit =
+            host.map(|directory| settled(Store::new(Shared(provider), HostCache::new(directory))));
         let units = if let Some(units) = self.units {
             units
         } else {
@@ -319,6 +346,7 @@ impl BudgetApiBuilder {
         Ok(BudgetApi {
             inner: Arc::new(Inner {
                 store,
+                one_unit,
                 sources,
                 setup,
                 units,
@@ -343,12 +371,12 @@ fn default_provider(setup: &HistorySetup) -> Box<dyn Provider> {
 }
 
 /// The cache the settings name: the host's shared directory, or a cache program.
-fn default_cache(setup: &HistorySetup, sources: &Sources) -> Result<Box<dyn Cache>, ApiError> {
+fn default_cache(setup: &HistorySetup, sources: &Sources) -> Result<AnyCache, ApiError> {
     match &setup.cache {
-        CacheChoice::Program { command } => Ok(Box::new(ProgramCache::new(command.clone()))),
+        CacheChoice::Program { command } => Ok(AnyCache::new(ProgramCache::new(command.clone()))),
         // `Host`, and a kind of cache this version does not know, which it reads as the host's.
         _ => HostCache::default_directory(&sources.environment)
-            .map(|directory| Box::new(HostCache::new(directory)) as Box<dyn Cache>)
+            .map(|directory| AnyCache::new(HostCache::new(directory)))
             .ok_or_else(|| {
                 ApiError::new(
                     ErrorCode::Settings,
@@ -380,6 +408,29 @@ impl Asking {
     }
 }
 
+/// How many units' histories a question reads.
+#[derive(Clone, Copy)]
+enum Asks {
+    OneUnit,
+    SeveralUnits,
+}
+
+impl Asks {
+    /// What a question naming `named` reads, where naming none asks for every one of `known`.
+    fn of(named: &[String], known: &[Unit]) -> Self {
+        let count = if named.is_empty() {
+            known.len()
+        } else {
+            named.len()
+        };
+        if count == 1 {
+            Self::OneUnit
+        } else {
+            Self::SeveralUnits
+        }
+    }
+}
+
 /// Sets a question's mark when dropped, as its future is when its client hangs up.
 struct Waiting(GivenUp);
 
@@ -396,8 +447,8 @@ struct AskedCache {
     asking: Asking,
 }
 
-/// A boxed provider, as the store takes one.
-struct Shared<T: ?Sized>(Box<T>);
+/// The provider, as each store takes it.
+struct Shared<T: ?Sized>(Arc<T>);
 
 impl Provider for Shared<dyn Provider> {
     fn workspace(&self, directory: &Path) -> Result<Workspace, ProviderError> {
@@ -464,7 +515,14 @@ impl fmt::Debug for BudgetApi {
 }
 
 struct Inner {
+    /// What looks and questions over several units read through: its cache stops a question
+    /// given up on at the next unit it reads.
     store: Store,
+    /// What a question of one unit reads through where the cache is the host's: onebudgetspec
+    /// reads a budget's part of a derived file at a time only from a [`HostCache`] it is handed
+    /// itself, not one behind [`AskedCache`], from which it gets the whole file. Such a question
+    /// reads that file once, so it would have no later read to stop at.
+    one_unit: Option<Store>,
     sources: Sources,
     setup: HistorySetup,
     units: Units,
@@ -565,9 +623,10 @@ impl BudgetApi {
     /// When a unit is not one answered for, the window or cursor is refused, a setting is
     /// invalid, or the cache or provider fails.
     pub async fn list(&self, query: ListQuery) -> Result<HistoryList, ApiError> {
-        self.known(&query.units)?;
+        let asks = Asks::of(&query.units, &self.known(&query.units)?);
         window(query.since, query.until)?;
-        self.ask(move |reader| history::list(reader, &query)).await
+        self.ask(asks, move |reader| history::list(reader, &query))
+            .await
     }
 
     /// `GET /tree`.
@@ -577,7 +636,8 @@ impl BudgetApi {
     pub async fn tree(&self, query: TreeQuery) -> Result<HistoryTree, ApiError> {
         self.known(std::slice::from_ref(&query.unit))?;
         window(query.since, query.until)?;
-        self.ask(move |reader| history::tree(reader, &query)).await
+        self.ask(Asks::OneUnit, move |reader| history::tree(reader, &query))
+            .await
     }
 
     /// `GET /budget`.
@@ -588,7 +648,7 @@ impl BudgetApi {
     pub async fn budget(&self, query: BudgetQuery) -> Result<HistoryBudget, ApiError> {
         self.known(std::slice::from_ref(&query.unit))?;
         window(query.since, query.until)?;
-        self.ask(move |reader| history::budget(reader, &query))
+        self.ask(Asks::OneUnit, move |reader| history::budget(reader, &query))
             .await
     }
 
@@ -597,9 +657,9 @@ impl BudgetApi {
     /// # Errors
     /// As [`BudgetApi::list`].
     pub async fn shifts(&self, query: ShiftsQuery) -> Result<HistoryShifts, ApiError> {
-        self.known(&query.units)?;
+        let asks = Asks::of(&query.units, &self.known(&query.units)?);
         window(query.since, query.until)?;
-        self.ask(move |reader| history::shifts(reader, &query))
+        self.ask(asks, move |reader| history::shifts(reader, &query))
             .await
     }
 
@@ -611,7 +671,9 @@ impl BudgetApi {
         let units = self.known(std::slice::from_ref(&query.unit))?;
         let (unit, reference) = (query.unit.clone(), query.change.reference.clone());
         let answer = self
-            .ask(move |reader| history::query::change(reader, &query))
+            .ask(Asks::OneUnit, move |reader| {
+                history::query::change(reader, &query)
+            })
             .await?;
         // Asking for the base branch's own newest result lists nothing, so it is not kept.
         if !units
@@ -734,6 +796,7 @@ impl BudgetApi {
     /// Answer with `question` on a thread that may block, reading through the store.
     async fn ask<T: Send + 'static>(
         &self,
+        asks: Asks,
         question: impl FnOnce(&Reader<'_>) -> Result<T, QueryError> + Send + 'static,
     ) -> Result<T, ApiError> {
         // Held by the blocking work itself, so a request given up on still waits for it.
@@ -746,7 +809,11 @@ impl BudgetApi {
             inner.asking.turn(Some(given_up));
             let mut setup = inner.setup.clone();
             setup.repositories = (inner.units)();
-            let reader = Reader::new(&inner.store, &inner.sources, &setup);
+            let store = match asks {
+                Asks::OneUnit => inner.one_unit.as_ref().unwrap_or(&inner.store),
+                Asks::SeveralUnits => &inner.store,
+            };
+            let reader = Reader::new(store, &inner.sources, &setup);
             question(&reader).map_err(ApiError::from)
         })
         .await
