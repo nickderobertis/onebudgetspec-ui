@@ -1292,22 +1292,22 @@ async fn refreshes_that_overlap_look_once() {
     assert_eq!(first.charged.max(second.charged), alone.charged);
 }
 
-/// The lists asked of a window once its rows are judged: every filter, order and page, of one
-/// unit, of the other and of both.
+/// Lists of one window: every filter, order and page, of one unit, of the other and of both.
 fn lists() -> Vec<String> {
     let (site, shop) = (SITE.replace('/', "%2F"), SHOP.replace('/', "%2F"));
     [
         String::new(),
-        "&limit=3".into(),
-        "&limit=3&cursor=3".into(),
-        "&sort=name".into(),
-        "&sort=name&limit=2&cursor=1".into(),
         "&search=ms".into(),
-        "&label=lab&search=lcp&state=worse&state=better".into(),
-        "&state=worse&limit=1".into(),
-        "&search=no-budget-is-called-this".into(),
         format!("&unit={site}"),
+        format!("&unit={site}&limit=3"),
+        format!("&unit={site}&limit=3&cursor=3"),
+        format!("&unit={site}&sort=name"),
+        format!("&unit={site}&sort=name&limit=2&cursor=1"),
+        format!("&unit={site}&label=lab&search=lcp&state=worse&state=better"),
+        format!("&unit={site}&state=worse&limit=1"),
+        format!("&unit={site}&search=no-budget-is-called-this"),
         format!("&unit={shop}"),
+        format!("&unit={site}&search=ms"),
         format!("&unit={shop}&unit={site}&limit=4"),
         format!("&unit={site}&path=pages"),
         format!("&unit={site}&path=pages&sort=name&search=ms"),
@@ -1346,27 +1346,18 @@ async fn assert_lists_as_unjudged(fixture: &Fixture, warm: &Router, window: &str
     }
 }
 
-/// The rows one list judged answer the lists after it as judging them anew does, whichever unit
-/// they were judged for first, and without reading any unit's history again.
+/// The rows a unit's list judged answer the lists of it after that as judging them anew does,
+/// without reading its history again, and never a list of another unit or window.
 #[tokio::test]
-async fn lists_after_the_first_answer_from_its_rows_alone_and_name_no_other_unit() {
+async fn a_units_later_lists_answer_from_its_judged_rows_alone_and_no_other_units_do() {
     let fixture = Fixture::new();
-    let window = format!("until={UNTIL}");
     let warm = fixture.api().router();
-    get(&warm, &format!("/list?{window}")).await;
+    let window = format!("until={UNTIL}");
     assert_lists_as_unjudged(&fixture, &warm, &window).await;
+    assert_lists_as_unjudged(&fixture, &warm, "until=2026-01-03T00:00:00Z").await;
 
-    // Judged for one unit first, the other's rows are its own and both together are both's.
-    let one_first = fixture.api().router();
-    let shop = format!("/list?{window}&unit={}", SHOP.replace('/', "%2F"));
-    get(&one_first, &shop).await;
-    assert_lists_as_unjudged(&fixture, &one_first, &window).await;
-
-    // Another window is judged anew, and so is the first when it is asked for again.
-    let earlier = "until=2026-01-03T00:00:00Z";
-    assert_lists_as_unjudged(&fixture, &warm, earlier).await;
-    get(&warm, &format!("/list?{window}")).await;
-
+    let site = format!("&unit={}", SITE.replace('/', "%2F"));
+    get(&warm, &format!("/list?{window}{site}")).await;
     // Each unit's derived history gone, only an answer that reads it writes it again.
     let values = fixture.root.path().join("cache/layout-1/values");
     let derived = || -> Vec<PathBuf> {
@@ -1380,15 +1371,18 @@ async fn lists_after_the_first_answer_from_its_rows_alone_and_name_no_other_unit
     for path in derived() {
         std::fs::remove_file(path).unwrap();
     }
+    let mut asked = 0;
     for question in lists() {
-        // A unit named twice is onebudgetspec's own question to answer.
-        if question.matches(&SHOP.replace('/', "%2F")).count() < 2 {
+        if question.contains(&site) && question.matches("unit=").count() == 1 {
             get(&warm, &format!("/list?{window}{question}")).await;
+            asked += 1;
         }
     }
+    assert!(asked > 5, "{asked}");
     assert_eq!(derived(), Vec::<PathBuf>::new());
-    get(&warm, &format!("/list?{earlier}")).await;
-    assert_eq!(derived().len(), 2);
+    let shop = SHOP.replace('/', "%2F");
+    get(&warm, &format!("/list?{window}&unit={shop}")).await;
+    assert_eq!(derived().len(), 1);
 }
 
 /// Judged rows never outlive the history they were judged from: newer results this API's own
@@ -1406,31 +1400,41 @@ async fn a_history_that_changed_is_judged_again() {
     };
     let (own, another) = (api(), api());
     let window = "since=2025-12-20&until=2026-02-01T00:00:00Z";
-    let uri = format!("/list?{window}&limit=1000");
+    let uri = format!(
+        "/list?{window}&limit=1000&unit={}",
+        SITE.replace('/', "%2F")
+    );
     let before = get(&own.router(), &uri).await;
     let runs = |list: &Value| list["units"][0]["runs"].clone();
     let refreshed_at = |list: &Value| list["units"][0]["refreshed_at"].clone();
 
-    let unchanged = own.refresh(&[]).await.unwrap();
+    let unchanged = own.refresh(&[SITE.to_owned()]).await.unwrap();
     assert!(unchanged.changed.is_empty(), "{unchanged:?}");
     let looked = get(&own.router(), &uri).await;
     assert_eq!(looked["rows"], before["rows"]);
     assert_ne!(refreshed_at(&looked), refreshed_at(&before));
 
     fixture.advance("later-1");
-    assert_eq!(own.refresh(&[]).await.unwrap().changed, [SITE]);
+    assert_eq!(
+        own.refresh(&[SITE.to_owned()]).await.unwrap().changed,
+        [SITE]
+    );
     let after = get(&own.router(), &uri).await;
     assert_ne!(runs(&after), runs(&before));
     assert_lists_as_unjudged(&fixture, &own.router(), window).await;
 
     fixture.advance("later-2");
-    assert_eq!(another.refresh(&[]).await.unwrap().changed, [SITE]);
+    assert_eq!(
+        another.refresh(&[SITE.to_owned()]).await.unwrap().changed,
+        [SITE]
+    );
     assert_ne!(runs(&get(&own.router(), &uri).await), runs(&after));
     assert_lists_as_unjudged(&fixture, &own.router(), window).await;
 }
 
 /// Judged rows never outlive the settings they were judged by, though the project file where the
-/// server stands states the same setting, which no repository is judged by.
+/// server stands states the same setting, which no repository is judged by. The shop's saved
+/// results state none of their own.
 #[tokio::test]
 async fn settings_that_changed_judge_again() {
     let fixture = Fixture::with_settings("analysis: {min_noise_ratio: 3}\n");
@@ -1444,7 +1448,10 @@ async fn settings_that_changed_judge_again() {
         .unwrap();
     };
     let window = format!("until={UNTIL}");
-    let uri = format!("/list?{window}&limit=1000");
+    let uri = format!(
+        "/list?{window}&limit=1000&unit={}",
+        SHOP.replace('/', "%2F")
+    );
     let warm = fixture.api().router();
     state(3);
     let before = get(&warm, &uri).await;

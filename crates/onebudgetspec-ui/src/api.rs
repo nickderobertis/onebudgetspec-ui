@@ -30,10 +30,10 @@
 //! newer results: refreshes of one unit never run at once, and one asked for within
 //! [`QUIET`] of the last sends nothing remote.
 //!
-//! Over the host cache, the rows the last list judged are kept in this process and answer the
-//! lists after it of the same window, until a history, the settings or the units change. A
-//! question that names no end is answered up to when they were judged, at most 10 minutes ago,
-//! as its `window` says.
+//! Over the host cache, the rows the last list of one unit judged are kept in this process and
+//! answer the lists of it after that over the same window, until its history or the settings
+//! change. Such a question naming no end is answered up to when they were judged, at most 10
+//! minutes ago, as its `window` says.
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -506,9 +506,8 @@ struct Inner {
     /// What questions and looks read through: the host cache itself, a file's part at a time,
     /// else a cache that stops a question given up on at the next unit it reads.
     store: Store,
-    /// The rows the last list judged, where the cache is the host's: only there does it cost
-    /// next to nothing to tell that they still stand. A list given up on there ends its work,
-    /// and its rows are kept for the next.
+    /// The rows the last list of one unit judged, where the cache is the host's: only there does
+    /// it cost next to nothing to tell that they still stand.
     judged: Option<Judged>,
     sources: Sources,
     setup: HistorySetup,
@@ -694,15 +693,8 @@ impl BudgetApi {
     pub async fn change(&self, query: ChangeRowsQuery) -> Result<HistoryChange, ApiError> {
         let units = self.known(std::slice::from_ref(&query.unit))?;
         let (unit, reference) = (query.unit.clone(), query.change.reference.clone());
-        let inner = Arc::clone(&self.inner);
         let answer = self
-            .ask(move |reader| {
-                // A change's result is large: it and the rows judged are never held together.
-                if let Some(judged) = &inner.judged {
-                    judged.let_go();
-                }
-                history::query::change(reader, &query)
-            })
+            .ask(move |reader| history::query::change(reader, &query))
             .await?;
         // Asking for the base branch's own newest result lists nothing, so it is not kept.
         if !units
