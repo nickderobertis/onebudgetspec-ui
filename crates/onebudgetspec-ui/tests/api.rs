@@ -694,7 +694,10 @@ async fn a_refresh_looks_for_the_results_of_a_change_beside_a_rolling_history() 
     let of_site = format!("/change?unit={}", SITE.replace('/', "%2F"));
     let (status, _) = ask(&router, "GET", &format!("{of_site}&ref=%20"), "").await;
     assert!(status.is_client_error(), "{status}");
-    get(&router, &format!("{of_site}&ref=main&commit={LANDED}")).await;
+    get(&router, &format!("{of_site}&ref=main")).await;
+    let mark = fixture.asked().len();
+    api.refresh(&site).await.unwrap();
+    assert_eq!(since(mark), ["entries budget-history-rolling"]);
 
     let asked = format!("{of_site}&ref=feature%2Ftwelve");
     let change = get(&router, &asked).await;
