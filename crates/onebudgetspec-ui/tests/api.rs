@@ -26,6 +26,7 @@ use onebudgetspec_core::history::provider::{
 use onebudgetspec_core::history::{
     ChangeQuery, ChangeRowsQuery, DEFAULT_RESULTS_ARTIFACT, ListQuery, Unit,
 };
+use onebudgetspec_core::{Direction, judge};
 use onebudgetspec_ui::{BudgetApi, ErrorCode};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -198,6 +199,29 @@ impl Fixture {
         let files = site.join("files/results-again");
         std::fs::create_dir_all(&files).unwrap();
         std::fs::write(files.join("budget-run.json"), run.to_string()).unwrap();
+    }
+
+    /// Have the saved change measure `actual` for the higher-is-better budget `id`, still
+    /// within its limit.
+    fn measure_on_the_change(&self, id: &str, actual: f64) {
+        let saved = self
+            .root
+            .path()
+            .join("host/site/files/results-pull-12/budget-run.json");
+        let mut run: Value = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+        let result = run["results"]["results"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|result| result["id"] == id)
+            .unwrap();
+        let threshold = result["threshold"].as_f64().unwrap();
+        let (verdict, headroom, percent) = judge(Direction::Min, threshold, actual);
+        result["actual"] = json!(actual);
+        result["verdict"] = json!(verdict);
+        result["headroom"] = json!(headroom);
+        result["headroom_percent"] = json!(percent);
+        std::fs::write(saved, run.to_string()).unwrap();
     }
 
     /// What the provider was asked so far, each request as its `op` and artifact or key.
@@ -441,6 +465,29 @@ async fn every_route_mounted_or_not_answers_as_the_command_line_does() {
             .await
         )
     );
+}
+
+/// A change worsening a lower-is-better and a higher-is-better budget places both on the worse
+/// side of their baselines: `/change` answers a positive `position` whatever the direction.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_places_a_worse_budget_of_either_direction_past_its_baseline() {
+    let fixture = Fixture::new();
+    // The saved change already slows `tbt-ms`; it now draws fewer frames too.
+    fixture.measure_on_the_change("frame-rate", 45.0);
+    let router = fixture.api().router();
+    let site = SITE.replace('/', "%2F");
+    let route = format!("/change?unit={site}&ref=pull%2F12&head={PULL_HEAD}&state=worse");
+    let change = get(&router, &route).await;
+    for (id, direction) in [("tbt-ms", "max"), ("frame-rate", "min")] {
+        let row = change["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap_or_else(|| panic!("{id} is not worse: {change}"));
+        assert_eq!(row["direction"], direction, "{row}");
+        assert!(row["position"].as_f64().unwrap() > 1.0, "{row}");
+    }
 }
 
 /// An unknown unit, a bad cursor and a malformed query each give the documented error.

@@ -202,6 +202,16 @@ fn site() -> Scenario {
         site.budgets
             .push(budget(id, file, &[label], mean, noise, unit));
     }
+    // Both worse at stage 0's newest commit alone, one in each direction: too new for a step.
+    let mut inp = budget("inp-ms", home, &["lab"], 160.0, 2.0, "ms");
+    inp.events.push(Event::Shift { at: 199, by: 12.0 });
+    inp.events.push(Event::Fix { at: 200 });
+    let mut hits = budget("cache-hit-percent", home, &["field"], 90.0, 0.5, "percent");
+    hits.direction = Direction::Min;
+    hits.threshold = 40.0;
+    hits.events.push(Event::Shift { at: 199, by: -12.0 });
+    hits.events.push(Event::Fix { at: 200 });
+    site.budgets.extend([inp, hits]);
     site
 }
 
@@ -629,7 +639,8 @@ impl RollingPushes {
 }
 
 /// Every stage of `repository`, the repository's number being `number`. Only the archives a
-/// reader downloads are held: a result a history covers, and a rolling entry neither newest at
+/// reader downloads are held: a result a history covers (but the newest of [`Saves::Updates`] at
+/// stage 0, which a change is asked about by), and a rolling entry neither newest at
 /// a stage nor holding the checkpoint of one that is, are listed as GitHub lists them alone.
 fn stages(repository: &Repository, number: u64) -> Result<Vec<Held>, Failure> {
     let mut artifacts = Artifacts::default();
@@ -686,7 +697,7 @@ fn stages(repository: &Repository, number: u64) -> Result<Vec<Held>, Failure> {
             let bytes = serde_json::to_vec(run)?;
             let listed = base(id, DEFAULT_RESULTS_ARTIFACT, bytes.len(), commit);
             artifacts.list(DEFAULT_RESULTS_ARTIFACT, listed);
-            if stage > 0 && repository.saves == Saves::Updates {
+            if repository.saves == Saves::Updates && (stage > 0 || at + 1 == *commits) {
                 artifacts
                     .files
                     .insert(id, vec![(RUN_FILE.to_owned(), bytes)]);

@@ -3,7 +3,7 @@
 // expectation is the released `onebudgetspec`'s own answer over the same cache, or the API's.
 import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 import { holdsChart, holdsWindow } from "../support/chart";
-import { isStory, type Row } from "../support/documents";
+import { isChange, isStory, type Row } from "../support/documents";
 import { Explorer, keys, open, present, scrolledRows, since } from "../support/journey";
 
 // llmlint: ignore-file[e2e_uses_accessible_selectors] A person acts here by role and name; what stays a selector reads one figure out of a row, tile or folder that holds several, both layouts of a row being in the page at once, by the part names and budget keys the library publishes for it.
@@ -462,4 +462,42 @@ test("one budget's page draws its values, its steps with their expected ranges, 
     isStory,
   );
   await holdsChart(page, story);
+});
+
+test("a change that worsened a lower-is-better and a higher-is-better budget is served and drawn on the worse side of both", async ({
+  page,
+}) => {
+  const home = "pages/home/budgets.yaml";
+  const story = await explorer.api(
+    `budget?unit=${part(SITE)}&file=${part(home)}&id=inp-ms&since=${since(explorer.corpus.until)}`,
+    isStory,
+  );
+  const newest = present(story.points.at(-1)?.commit, "newest measured commit").sha;
+  // A change's document states no schema version, so it is not read as the versioned ones are.
+  const answer = await page.request.get(
+    `${explorer.url}/api/change?unit=${part(SITE)}&ref=${part("pull/9")}&commit=${newest}&state=worse`,
+  );
+  const change: unknown = await answer.json();
+  if (!isChange(change)) throw new Error(`/change answered ${JSON.stringify(change)}`);
+  for (const [id, direction] of [
+    ["inp-ms", "max"],
+    ["cache-hit-percent", "min"],
+  ] as const) {
+    const row = present(
+      change.rows.find((each) => each.id === id),
+      `worse ${id} in the change`,
+    );
+    expect(row.direction).toBe(direction);
+    expect(row.position, `${id} in the change`).toBeGreaterThan(1);
+
+    await open(page, explorer, `#/budget/${part(SITE)}/${part(home)}/${id}`);
+    const strip = main(page).getByRole("img", { name: /toward worse from its baseline/ });
+    await expect(strip).toHaveCount(1);
+    // Worse is to the right of the baseline whatever the direction, well past the dot's radius.
+    const centre = async (mark: string) => {
+      const box = present(await strip.locator(`[data-part=${mark}]`).boundingBox(), mark);
+      return box.x + box.width / 2;
+    };
+    expect((await centre("value")) - (await centre("baseline")), id).toBeGreaterThan(8);
+  }
 });

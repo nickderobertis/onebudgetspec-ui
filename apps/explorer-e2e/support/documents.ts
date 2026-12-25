@@ -88,5 +88,10 @@ export const isStory = holding({
 });
 export type Story = Checked<typeof isStory>;
 
+/** Whether `value` is one change's document. */
+export const isChange = holding({
+  rows: each(holding({ id: text, direction: text, state: text, position: maybe(figure) })),
+});
+
 /** Whether `value` is what a look answers: the repositories whose history changed. */
 export const isRefreshed = holding({ changed: each(text) });
