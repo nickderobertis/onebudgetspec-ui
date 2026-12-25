@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 
 pub mod api;
+mod judged;
 mod page;
 mod serve;
 

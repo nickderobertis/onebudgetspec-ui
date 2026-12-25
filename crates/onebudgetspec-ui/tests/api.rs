@@ -1291,3 +1291,165 @@ async fn refreshes_that_overlap_look_once() {
     assert_eq!(first.requests.max(second.requests), alone.requests);
     assert_eq!(first.charged.max(second.charged), alone.charged);
 }
+
+/// The lists asked of a window once its rows are judged: every filter, order and page, of one
+/// unit, of the other and of both.
+fn lists() -> Vec<String> {
+    let (site, shop) = (SITE.replace('/', "%2F"), SHOP.replace('/', "%2F"));
+    [
+        String::new(),
+        "&limit=3".into(),
+        "&limit=3&cursor=3".into(),
+        "&sort=name".into(),
+        "&sort=name&limit=2&cursor=1".into(),
+        "&search=ms".into(),
+        "&label=lab&search=lcp&state=worse&state=better".into(),
+        "&state=worse&limit=1".into(),
+        "&search=no-budget-is-called-this".into(),
+        format!("&unit={site}"),
+        format!("&unit={shop}"),
+        format!("&unit={shop}&unit={site}&limit=4"),
+        format!("&unit={site}&path=pages"),
+        format!("&unit={site}&path=pages&sort=name&search=ms"),
+        format!("&unit={shop}&unit={shop}"),
+    ]
+    .into()
+}
+
+/// Every one of [`lists`] answered by `warm` as by an API that keeps no judged row, its cache not
+/// being the host's own, over the same files, each naming only the units asked about.
+async fn assert_lists_as_unjudged(fixture: &Fixture, warm: &Router, window: &str) {
+    let unjudged = BudgetApi::builder()
+        .config(fixture.sources(&[]))
+        .cache(Watched::over(HostCache::new(
+            fixture.root.path().join("cache"),
+        )))
+        .build()
+        .unwrap()
+        .router();
+    for question in lists() {
+        let uri = format!("/list?{window}{question}");
+        let answer = settled(get(warm, &uri).await);
+        assert_same(&answer, &settled(get(&unjudged, &uri).await), &uri);
+        let named: BTreeSet<&str> = [SITE, SHOP]
+            .into_iter()
+            .filter(|unit| {
+                !question.contains("unit=") || question.contains(&unit.replace('/', "%2F"))
+            })
+            .collect();
+        for row in answer["rows"].as_array().unwrap() {
+            assert!(
+                named.contains(row["unit"].as_str().unwrap()),
+                "{uri}: {row}"
+            );
+        }
+    }
+}
+
+/// The rows one list judged answer the lists after it as judging them anew does, whichever unit
+/// they were judged for first, and without reading any unit's history again.
+#[tokio::test]
+async fn lists_after_the_first_answer_from_its_rows_alone_and_name_no_other_unit() {
+    let fixture = Fixture::new();
+    let window = format!("until={UNTIL}");
+    let warm = fixture.api().router();
+    get(&warm, &format!("/list?{window}")).await;
+    assert_lists_as_unjudged(&fixture, &warm, &window).await;
+
+    // Judged for one unit first, the other's rows are its own and both together are both's.
+    let one_first = fixture.api().router();
+    let shop = format!("/list?{window}&unit={}", SHOP.replace('/', "%2F"));
+    get(&one_first, &shop).await;
+    assert_lists_as_unjudged(&fixture, &one_first, &window).await;
+
+    // Another window is judged anew, and so is the first when it is asked for again.
+    let earlier = "until=2026-01-03T00:00:00Z";
+    assert_lists_as_unjudged(&fixture, &warm, earlier).await;
+    get(&warm, &format!("/list?{window}")).await;
+
+    // Each unit's derived history gone, only an answer that reads it writes it again.
+    let values = fixture.root.path().join("cache/layout-1/values");
+    let derived = || -> Vec<PathBuf> {
+        std::fs::read_dir(&values)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.to_string_lossy().contains("derived"))
+            .collect()
+    };
+    assert_eq!(derived().len(), 2);
+    for path in derived() {
+        std::fs::remove_file(path).unwrap();
+    }
+    for question in lists() {
+        // A unit named twice is onebudgetspec's own question to answer.
+        if question.matches(&SHOP.replace('/', "%2F")).count() < 2 {
+            get(&warm, &format!("/list?{window}{question}")).await;
+        }
+    }
+    assert_eq!(derived(), Vec::<PathBuf>::new());
+    get(&warm, &format!("/list?{earlier}")).await;
+    assert_eq!(derived().len(), 2);
+}
+
+/// Judged rows never outlive the history they were judged from: newer results this API's own
+/// look found, or another program's over the same cache, are in the next list, while a look that
+/// found nothing leaves the rows standing and says when it was made.
+#[tokio::test]
+async fn a_history_that_changed_is_judged_again() {
+    let fixture = Fixture::new();
+    let api = || {
+        BudgetApi::builder()
+            .config(fixture.sources(&[]))
+            .quiet(Duration::ZERO)
+            .build()
+            .unwrap()
+    };
+    let (own, another) = (api(), api());
+    let window = "since=2025-12-20&until=2026-02-01T00:00:00Z";
+    let uri = format!("/list?{window}&limit=1000");
+    let before = get(&own.router(), &uri).await;
+    let runs = |list: &Value| list["units"][0]["runs"].clone();
+    let refreshed_at = |list: &Value| list["units"][0]["refreshed_at"].clone();
+
+    let unchanged = own.refresh(&[]).await.unwrap();
+    assert!(unchanged.changed.is_empty(), "{unchanged:?}");
+    let looked = get(&own.router(), &uri).await;
+    assert_eq!(looked["rows"], before["rows"]);
+    assert_ne!(refreshed_at(&looked), refreshed_at(&before));
+
+    fixture.advance("later-1");
+    assert_eq!(own.refresh(&[]).await.unwrap().changed, [SITE]);
+    let after = get(&own.router(), &uri).await;
+    assert_ne!(runs(&after), runs(&before));
+    assert_lists_as_unjudged(&fixture, &own.router(), window).await;
+
+    fixture.advance("later-2");
+    assert_eq!(another.refresh(&[]).await.unwrap().changed, [SITE]);
+    assert_ne!(runs(&get(&own.router(), &uri).await), runs(&after));
+    assert_lists_as_unjudged(&fixture, &own.router(), window).await;
+}
+
+/// Judged rows never outlive the settings they were judged by, though the project file where the
+/// server stands states the same setting, which no repository is judged by.
+#[tokio::test]
+async fn settings_that_changed_judge_again() {
+    let fixture = Fixture::with_settings("analysis: {min_noise_ratio: 3}\n");
+    let user = fixture.root.path().join("xdg/onebudgetspec");
+    std::fs::create_dir_all(&user).unwrap();
+    let state = |ratio: u32| {
+        std::fs::write(
+            user.join("config.yaml"),
+            format!("analysis: {{min_noise_ratio: {ratio}}}\n"),
+        )
+        .unwrap();
+    };
+    let window = format!("until={UNTIL}");
+    let uri = format!("/list?{window}&limit=1000");
+    let warm = fixture.api().router();
+    state(3);
+    let before = get(&warm, &uri).await;
+    state(50);
+    let after = get(&warm, &uri).await;
+    assert_ne!(after["rows"], before["rows"]);
+    assert_lists_as_unjudged(&fixture, &warm, &window).await;
+}

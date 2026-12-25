@@ -29,6 +29,11 @@
 //! unit the cache has never held, which fetches it once. Only [`BudgetApi::refresh`] looks for
 //! newer results: refreshes of one unit never run at once, and one asked for within
 //! [`QUIET`] of the last sends nothing remote.
+//!
+//! Over the host cache, the rows the last list judged are kept in this process and answer the
+//! lists after it of the same window, until a history, the settings or the units change. A
+//! question that names no end is answered up to when they were judged, at most 10 minutes ago,
+//! as its `window` says.
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -63,6 +68,8 @@ use onebudgetspec_core::history::{
 };
 use onebudgetspec_plugin_onevcs::OnevcsProvider;
 use serde::{Deserialize, Serialize};
+
+use crate::judged::Judged;
 
 /// One unit the API answers for: a repository, its base branch and where its measurements
 /// are saved, as onebudgetspec's configuration names one.
@@ -332,9 +339,13 @@ impl BudgetApiBuilder {
                 .with_fold_limit(setup.checkpoints.fold_limit())
                 .with_notice(|line| eprintln!("onebudgetspec-ui: {line}"))
         };
-        let store = settled(Store::new(Shared(Arc::clone(&provider)), cache));
-        let one_unit =
-            host.map(|directory| settled(Store::new(Shared(provider), HostCache::new(directory))));
+        // onebudgetspec reads a budget's part of a file at a time only from a [`HostCache`] it is
+        // handed itself, not one behind [`AskedCache`], from which it gets every file whole.
+        let judged = host.is_some().then(Judged::default);
+        let store = settled(match host {
+            Some(directory) => Store::new(Shared(provider), HostCache::new(directory)),
+            None => Store::new(Shared(provider), cache),
+        });
         let units = if let Some(units) = self.units {
             units
         } else {
@@ -346,7 +357,7 @@ impl BudgetApiBuilder {
         Ok(BudgetApi {
             inner: Arc::new(Inner {
                 store,
-                one_unit,
+                judged,
                 sources,
                 setup,
                 units,
@@ -405,29 +416,6 @@ impl Asking {
         asking
             .as_ref()
             .is_some_and(|given_up| given_up.load(Ordering::Relaxed))
-    }
-}
-
-/// How many units' histories a question reads.
-#[derive(Clone, Copy)]
-enum Asks {
-    OneUnit,
-    SeveralUnits,
-}
-
-impl Asks {
-    /// What a question naming `named` reads, where naming none asks for every one of `known`.
-    fn of(named: &[String], known: &[Unit]) -> Self {
-        let count = if named.is_empty() {
-            known.len()
-        } else {
-            named.len()
-        };
-        if count == 1 {
-            Self::OneUnit
-        } else {
-            Self::SeveralUnits
-        }
     }
 }
 
@@ -515,14 +503,13 @@ impl fmt::Debug for BudgetApi {
 }
 
 struct Inner {
-    /// What looks and questions over several units read through: its cache stops a question
-    /// given up on at the next unit it reads.
+    /// What questions and looks read through: the host cache itself, a file's part at a time,
+    /// else a cache that stops a question given up on at the next unit it reads.
     store: Store,
-    /// What a question of one unit reads through where the cache is the host's: onebudgetspec
-    /// reads a budget's part of a derived file at a time only from a [`HostCache`] it is handed
-    /// itself, not one behind [`AskedCache`], from which it gets the whole file. Such a question
-    /// reads that file once, so it would have no later read to stop at.
-    one_unit: Option<Store>,
+    /// The rows the last list judged, where the cache is the host's: only there does it cost
+    /// next to nothing to tell that they still stand. A list given up on there ends its work,
+    /// and its rows are kept for the next.
+    judged: Option<Judged>,
     sources: Sources,
     setup: HistorySetup,
     units: Units,
@@ -623,10 +610,48 @@ impl BudgetApi {
     /// When a unit is not one answered for, the window or cursor is refused, a setting is
     /// invalid, or the cache or provider fails.
     pub async fn list(&self, query: ListQuery) -> Result<HistoryList, ApiError> {
-        let asks = Asks::of(&query.units, &self.known(&query.units)?);
+        let known = self.known(&query.units)?;
         window(query.since, query.until)?;
-        self.ask(asks, move |reader| history::list(reader, &query))
-            .await
+        let units: Vec<Unit> = if query.units.is_empty() {
+            known
+        } else {
+            query
+                .units
+                .iter()
+                .filter_map(|name| known.iter().find(|unit| unit.repository == *name))
+                .cloned()
+                .collect()
+        };
+        if self.inner.judged.is_none() {
+            return self.ask(move |reader| history::list(reader, &query)).await;
+        }
+        // Rows judged already are answered from without a turn: no history is read for them.
+        let inner = Arc::clone(&self.inner);
+        let (kept, query, units) =
+            tokio::task::spawn_blocking(move || (inner.kept(&units, &query), query, units))
+                .await
+                .map_err(|e| stopped(&e))?;
+        if let Some(answer) = kept {
+            return Ok(answer);
+        }
+        let inner = Arc::clone(&self.inner);
+        self.ask(move |reader| {
+            // The question whose turn was before this one may have judged them.
+            if let Some(answer) = inner.kept(&units, &query) {
+                return Ok(answer);
+            }
+            let judged = match &inner.judged {
+                Some(judged) => {
+                    judged.judge(&inner.store, reader, &inner.sources, &units, &query)?
+                }
+                None => None,
+            };
+            match judged {
+                Some(answer) => Ok(answer),
+                None => history::list(reader, &query),
+            }
+        })
+        .await
     }
 
     /// `GET /tree`.
@@ -636,8 +661,7 @@ impl BudgetApi {
     pub async fn tree(&self, query: TreeQuery) -> Result<HistoryTree, ApiError> {
         self.known(std::slice::from_ref(&query.unit))?;
         window(query.since, query.until)?;
-        self.ask(Asks::OneUnit, move |reader| history::tree(reader, &query))
-            .await
+        self.ask(move |reader| history::tree(reader, &query)).await
     }
 
     /// `GET /budget`.
@@ -648,7 +672,7 @@ impl BudgetApi {
     pub async fn budget(&self, query: BudgetQuery) -> Result<HistoryBudget, ApiError> {
         self.known(std::slice::from_ref(&query.unit))?;
         window(query.since, query.until)?;
-        self.ask(Asks::OneUnit, move |reader| history::budget(reader, &query))
+        self.ask(move |reader| history::budget(reader, &query))
             .await
     }
 
@@ -657,9 +681,9 @@ impl BudgetApi {
     /// # Errors
     /// As [`BudgetApi::list`].
     pub async fn shifts(&self, query: ShiftsQuery) -> Result<HistoryShifts, ApiError> {
-        let asks = Asks::of(&query.units, &self.known(&query.units)?);
+        self.known(&query.units)?;
         window(query.since, query.until)?;
-        self.ask(asks, move |reader| history::shifts(reader, &query))
+        self.ask(move |reader| history::shifts(reader, &query))
             .await
     }
 
@@ -670,8 +694,13 @@ impl BudgetApi {
     pub async fn change(&self, query: ChangeRowsQuery) -> Result<HistoryChange, ApiError> {
         let units = self.known(std::slice::from_ref(&query.unit))?;
         let (unit, reference) = (query.unit.clone(), query.change.reference.clone());
+        let inner = Arc::clone(&self.inner);
         let answer = self
-            .ask(Asks::OneUnit, move |reader| {
+            .ask(move |reader| {
+                // A change's result is large: it and the rows judged are never held together.
+                if let Some(judged) = &inner.judged {
+                    judged.let_go();
+                }
                 history::query::change(reader, &query)
             })
             .await?;
@@ -796,7 +825,6 @@ impl BudgetApi {
     /// Answer with `question` on a thread that may block, reading through the store.
     async fn ask<T: Send + 'static>(
         &self,
-        asks: Asks,
         question: impl FnOnce(&Reader<'_>) -> Result<T, QueryError> + Send + 'static,
     ) -> Result<T, ApiError> {
         // Held by the blocking work itself, so a request given up on still waits for it.
@@ -809,11 +837,7 @@ impl BudgetApi {
             inner.asking.turn(Some(given_up));
             let mut setup = inner.setup.clone();
             setup.repositories = (inner.units)();
-            let store = match asks {
-                Asks::OneUnit => inner.one_unit.as_ref().unwrap_or(&inner.store),
-                Asks::SeveralUnits => &inner.store,
-            };
-            let reader = Reader::new(store, &inner.sources, &setup);
+            let reader = Reader::new(&inner.store, &inner.sources, &setup);
             question(&reader).map_err(ApiError::from)
         })
         .await
@@ -834,6 +858,33 @@ impl Inner {
         self.changes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// `query`'s answer over `units` from the rows judged last, where they hold it.
+    fn kept(&self, units: &[Unit], query: &ListQuery) -> Option<HistoryList> {
+        self.judged
+            .as_ref()?
+            .answer(&self.store, &self.sources, units, query)
+    }
+
+    /// [`Inner::look_now`], and what it found said of the rows judged before it. A look that
+    /// failed says nothing: the rows stand only if it left the cache as they were judged from.
+    fn look(
+        &self,
+        unit: &Unit,
+        remembered: Option<HeldMark>,
+    ) -> Result<(bool, Option<HeldMark>), ApiError> {
+        let Some(judged) = &self.judged else {
+            return self.look_now(unit, remembered);
+        };
+        let looked = || {
+            history::refreshed_at(&self.store, unit)
+                .map_err(|error| ApiError::new(ErrorCode::History, error.reason))
+        };
+        let before = looked()?;
+        let (found_newer, held) = self.look_now(unit, remembered)?;
+        judged.looked(unit, found_newer, before, looked()?);
+        Ok((found_newer, held))
+    }
+
     /// One look at `unit`: whether it found newer results, and for a unit saved in a folder,
     /// what its history holds now. `remembered` is what a folder's history held at the last
     /// look, when known; otherwise what it holds is read first.
@@ -842,7 +893,7 @@ impl Inner {
     /// uncharged, and charges for one that found something and for each download: a look the
     /// host charged for found newer results, and one it did not found none, with nothing read.
     /// Looks run one at a time, so what the store counts during one is that look's.
-    fn look(
+    fn look_now(
         &self,
         unit: &Unit,
         remembered: Option<HeldMark>,
