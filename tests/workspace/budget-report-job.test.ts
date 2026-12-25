@@ -25,10 +25,11 @@ import { dirname, join } from "node:path";
 import { readWorkflow, root } from "./workflow-contract";
 
 const ACTION = "nickderobertis/onebudgetspec-github-action@";
-// The selection below mirrors this release's README ("What runs"): its default `budget-files`
-// glob, the directories it never reads, its own telemetry reader (run after the checks), and
-// the inputs that leave a budget unenforced. The first test fails when ci.yml moves to another
-// release or passes an input this selection does not read, until both are re-read together.
+// The selection below mirrors the v1 README ("What runs"): its default `budget-files` glob, the
+// directories it never reads, its own telemetry reader (run after the checks), and the inputs
+// that leave a budget unenforced. The first test fails when ci.yml names another reference or
+// passes an input this selection does not read; a 1.x release that moves the tag fails nothing.
+// llmlint: ignore[contracts_have_one_source_or_a_drift_gate] ci.yml follows the action's moving v1 tag by decision, so its releases need no change here; a 1.x release that changed what the report runs would show in the budgets job itself, which runs that release.
 const MIRRORED = `${ACTION}v1`;
 const READ_INPUTS = [
   "token",
