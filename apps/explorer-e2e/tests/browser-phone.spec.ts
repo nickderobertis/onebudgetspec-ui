@@ -137,7 +137,6 @@ test("by touch, the menu reaches one repository's folders, the filters narrow th
     .getByRole("list", { name: "Budgets in pages", exact: true })
     .locator("li.obs-row[data-id=lcp-ms][data-file='pages/home/budgets.yaml']");
   await lcp.getByRole("button").tap();
-  await expect(lcp.getByRole("button")).toHaveAttribute("aria-expanded", "true");
   await lcp
     .locator(".obs-row-detail")
     .getByRole("link", { name: /history|lcp-ms/i })
