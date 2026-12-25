@@ -212,7 +212,9 @@ test("every page of the explorer over an export grouped by page", async () => {
     hrefOf({ page: "budget", unit: "site-wide", file: "shared/budgets.yaml", id: "old-metric" }),
   );
   await until(() => text(container).includes("No longer declared"), "showed a removed budget");
-  expect(text(container)).toContain("it was worse then");
+  // Its removal ended its regression, so the page calls it neither worse nor not worse.
+  expect(text(container)).not.toMatch(/worse then/);
+  expect(container.querySelector(".obs-budget-page")?.getAttribute("data-state")).toBe("normal");
   await go(
     hrefOf({
       page: "budget",

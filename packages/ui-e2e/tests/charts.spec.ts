@@ -550,7 +550,7 @@ test.describe("a budget no longer declared", () => {
     },
   ];
   for (const route of removedRoutes) {
-    test(`opens from its address over ${route.name}, says so with the commit and that it was worse`, async ({
+    test(`opens from its address over ${route.name}, says so with the commit, its regression ended`, async ({
       page,
     }) => {
       const known = story("shared/budgets.yaml", "old-metric");
@@ -563,10 +563,9 @@ test.describe("a budget no longer declared", () => {
       const notice = page.locator(".obs-removed");
       await expect(notice).toContainText("No longer declared");
       await expect(notice.locator(`a[href="${commit.url}"]`)).toHaveCount(1);
-      await expect(notice).toContainText(
-        known.row.regression?.state === "open" ? "it was worse then" : "it was not worse then",
-      );
-      expect(known.row.regression?.state).toBe("open");
+      await expect(notice).not.toContainText("worse then");
+      expect(known.row.state).toBe("normal");
+      expect(known.row.regression ?? null).toBeNull();
       await expect(page.locator("[data-part=stretch]").first()).toBeVisible();
       // It is in no list or count.
       await page.goto(route.url().replace(/#.*$/, "#/"));

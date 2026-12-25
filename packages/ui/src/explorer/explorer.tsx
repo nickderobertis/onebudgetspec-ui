@@ -851,11 +851,6 @@ function BudgetPage({
               />
             </>
           ) : null}
-          {row.regression?.state === "open" ? (
-            <span>; it was worse then ({formatChange(row)})</span>
-          ) : (
-            <span>; it was not worse then</span>
-          )}
         </p>
       ) : null}
       <div className="obs-budget-headline">
@@ -935,12 +930,6 @@ function BudgetPage({
         </p>
       </Fold>
     </article>
-  );
-}
-
-function formatChange(row: BudgetRow): string {
-  return (
-    changeText(row) ?? (row.regression ? formatAmount(row.regression.amount, row.measure_unit) : "")
   );
 }
 
