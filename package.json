@@ -11,8 +11,8 @@
   ],
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
-    "@onebudgetspec/cli": "0.4.1",
-    "@onebudgetspec/sdk": "0.4.1",
+    "@onebudgetspec/cli": "0.4.3",
+    "@onebudgetspec/sdk": "0.4.3",
     "@types/bun": "1.5.0",
     "@types/node": "26.6.12",
     "github-actionlint": "1.7.12",

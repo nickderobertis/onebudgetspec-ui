@@ -62,7 +62,7 @@
     "tsdown": "0.23.11"
   },
   "dependencies": {
-    "@onebudgetspec/sdk": "0.4.1",
+    "@onebudgetspec/sdk": "0.4.3",
     "@visx/axis": "4.0.0",
     "@visx/group": "4.0.0",
     "@visx/scale": "4.0.0",
