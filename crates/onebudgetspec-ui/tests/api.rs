@@ -1292,6 +1292,9 @@ async fn refreshes_that_overlap_look_once() {
     assert_eq!(first.charged.max(second.charged), alone.charged);
 }
 
+/// The changed budgets an overview lists beneath its open regressions.
+const OTHER_CHANGES: &str = "&state=fixed&state=accepted&state=better&limit=25";
+
 /// Lists of one window: every filter, order and page, of one unit, of the other and of both.
 fn lists() -> Vec<String> {
     let (site, shop) = (SITE.replace('/', "%2F"), SHOP.replace('/', "%2F"));
@@ -1312,6 +1315,15 @@ fn lists() -> Vec<String> {
         format!("&unit={site}&path=pages"),
         format!("&unit={site}&path=pages&sort=name&search=ms"),
         format!("&unit={shop}&unit={shop}"),
+        "&state=worse&limit=2".into(),
+        "&state=worse&limit=2&cursor=2".into(),
+        OTHER_CHANGES.into(),
+        format!("{OTHER_CHANGES}&state=worse&state=better"),
+        format!("&unit={shop}&unit={site}&state=worse"),
+        format!("&unit={shop}&unit={shop}&state=better"),
+        "&state=worse&search=ms".into(),
+        "&state=worse&state=normal".into(),
+        "&state=better&sort=name".into(),
     ]
     .into()
 }
@@ -1347,7 +1359,8 @@ async fn assert_lists_as_unjudged(fixture: &Fixture, warm: &Router, window: &str
 }
 
 /// The rows a unit's list judged answer the lists of it after that as judging them anew does,
-/// without reading its history again, and never a list of another unit or window.
+/// without reading its history again, and never a list of another unit or window. So do the
+/// changed ones an overview's list judged of several units.
 #[tokio::test]
 async fn a_units_later_lists_answer_from_its_judged_rows_alone_and_no_other_units_do() {
     let fixture = Fixture::new();
@@ -1358,6 +1371,7 @@ async fn a_units_later_lists_answer_from_its_judged_rows_alone_and_no_other_unit
 
     let site = format!("&unit={}", SITE.replace('/', "%2F"));
     get(&warm, &format!("/list?{window}{site}")).await;
+    get(&warm, &format!("/list?{window}&state=worse&limit=12")).await;
     // Each unit's derived history gone, only an answer that reads it writes it again.
     let values = fixture.root.path().join("cache/layout-1/values");
     let derived = || -> Vec<PathBuf> {
@@ -1379,6 +1393,8 @@ async fn a_units_later_lists_answer_from_its_judged_rows_alone_and_no_other_unit
         }
     }
     assert!(asked > 5, "{asked}");
+    // An overview's second list is of the changed budgets its first one judged.
+    get(&warm, &format!("/list?{window}{OTHER_CHANGES}")).await;
     assert_eq!(derived(), Vec::<PathBuf>::new());
     let shop = SHOP.replace('/', "%2F");
     get(&warm, &format!("/list?{window}&unit={shop}")).await;

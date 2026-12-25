@@ -30,9 +30,10 @@
 //! newer results: refreshes of one unit never run at once, and one asked for within
 //! [`QUIET`] of the last sends nothing remote.
 //!
-//! Over the host cache, the rows the last list of one unit judged are kept in this process and
-//! answer the lists of it after that over the same window, until its history or the settings
-//! change. Such a question naming no end is answered up to when they were judged, at most 10
+//! Over the host cache, the rows the last list of one unit judged are kept in this process, as
+//! are the first changed ones of the last list of several, and answer the lists of the same
+//! units after that over the same window, until a history of theirs or the settings change. Such
+//! a question naming no end is answered up to when they were judged, at most 10
 //! minutes ago, as its `window` says.
 
 use std::any::Any;
@@ -506,8 +507,8 @@ struct Inner {
     /// What questions and looks read through: the host cache itself, a file's part at a time,
     /// else a cache that stops a question given up on at the next unit it reads.
     store: Store,
-    /// The rows the last list of one unit judged, where the cache is the host's: only there does
-    /// it cost next to nothing to tell that they still stand.
+    /// The rows the last lists judged, where the cache is the host's: only there does it cost
+    /// next to nothing to tell that they still stand.
     judged: Option<Judged>,
     sources: Sources,
     setup: HistorySetup,
