@@ -35,6 +35,20 @@ test("the lint job runs `just lint` and each test job `just ci-test`", () => {
   }
 });
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Each task of the plan `nx --graph=stdout` printed, by its name. */
+function plannedTasks(printed: string): Record<string, unknown> {
+  const document: unknown = JSON.parse(printed);
+  const plan = isRecord(document) ? document.tasks : undefined;
+  const tasks = isRecord(plan) ? plan.tasks : undefined;
+  if (!isRecord(tasks) || Object.keys(tasks).length === 0) {
+    throw new Error("nx --graph=stdout is not the shape this test reads; check the nx version");
+  }
+  return tasks;
+}
+
 // The explorer's journeys time its pages for the budgets that follow, and the release journeys
 // build the binary twice against a clock: beside another target either measures the runner.
 test("nothing else runs beside the explorer's journeys and budgets or the release journeys", () => {
@@ -46,8 +60,8 @@ test("nothing else runs beside the explorer's journeys and budgets or the releas
     stderr: "pipe",
   });
   if (run.exitCode !== 0) throw new Error(`${args.join(" ")} failed: ${run.stderr.toString()}`);
-  const planned: Record<string, { parallelism?: boolean }> = JSON.parse(run.stdout.toString()).tasks
-    .tasks;
-  const alone = Object.keys(planned).filter((task) => planned[task]?.parallelism === false);
+  const alone = Object.entries(plannedTasks(run.stdout.toString()))
+    .filter(([, task]) => isRecord(task) && task.parallelism === false)
+    .map(([name]) => name);
   expect(alone.sort()).toEqual(["explorer-e2e:budgets", "explorer-e2e:e2e", "release-e2e:e2e"]);
 });
