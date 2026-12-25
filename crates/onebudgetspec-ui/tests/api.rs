@@ -60,14 +60,17 @@ impl Fixture {
         for name in ["cache", "home", "xdg"] {
             std::fs::create_dir_all(root.path().join(name)).unwrap();
         }
-        // llmlint: ignore[shared_internals_are_a_project_not_a_reach_in] A fixture, not implementation: this project's inputs name it, so a change to it selects these tests, and an edge on `ui` would run them on every component's change.
-        let provider = workspace().join("packages/ui/test/fixtures/provider.mjs");
         let settings = format!(
             "provider: {}\ncache: {{from: host}}\nrepositories:\n  - repository: {SITE}\n  - repository: {SHOP}\n{extra}",
-            json!(["node", provider, root.path().join("host")])
+            json!(provider_command(root.path()))
         );
         std::fs::write(root.path().join("onebudgetspec.yaml"), settings).unwrap();
         Self { root }
+    }
+
+    /// The fixture's provider, for a test to wrap.
+    fn provider(&self) -> ProgramProvider {
+        ProgramProvider::new(Program::new(provider_command(self.root.path())).unwrap())
     }
 
     fn environment(&self) -> Vec<(String, String)> {
@@ -234,6 +237,14 @@ impl Fixture {
             .unwrap_or_else(|error| panic!("onebudgetspec {args:?}: {error}: {stderr}"));
         (output.status.code().unwrap(), answer, stderr)
     }
+}
+
+/// The stand-in provider's command line over the host in `root`.
+fn provider_command(root: &Path) -> Vec<String> {
+    // llmlint: ignore[shared_internals_are_a_project_not_a_reach_in] A fixture, not implementation: this project's inputs name it, so a change to it selects these tests, and an edge on `ui` would run them on every component's change.
+    let provider = workspace().join("packages/ui/test/fixtures/provider.mjs");
+    let paths = [provider, root.join("host")].map(|path| path.display().to_string());
+    std::iter::once("node".to_owned()).chain(paths).collect()
 }
 
 fn copy(from: &Path, to: &Path) {
@@ -597,19 +608,9 @@ impl Provider for CutShort {
 async fn a_history_whose_listing_stopped_short_is_unavailable() {
     let fixture = Fixture::new();
     fixture.push_twice_without_a_checkpoint();
-    let command = vec![
-        "node".into(),
-        workspace()
-            .join("packages/ui/test/fixtures/provider.mjs")
-            .display()
-            .to_string(),
-        fixture.root.path().join("host").display().to_string(),
-    ];
     let api = BudgetApi::builder()
         .config(fixture.sources(&[]))
-        .provider(CutShort(ProgramProvider::new(
-            Program::new(command).unwrap(),
-        )))
+        .provider(CutShort(fixture.provider()))
         .build()
         .unwrap();
     let router = api.router();
@@ -749,18 +750,12 @@ impl Provider for ResultsRefused {
 async fn a_refresh_that_could_not_list_a_changes_results_says_what_changed_once_it_can() {
     let fixture = Fixture::new();
     fixture.roll_the_newest_push();
-    let provider = workspace().join("packages/ui/test/fixtures/provider.mjs");
     let host = fixture.root.path().join("host");
-    let command = vec![
-        "node".into(),
-        provider.display().to_string(),
-        host.display().to_string(),
-    ];
     let refusing = Arc::new(AtomicBool::new(false));
     let api = BudgetApi::builder()
         .config(fixture.sources(&[]))
         .provider(ResultsRefused {
-            provider: ProgramProvider::new(Program::new(command).unwrap()),
+            provider: fixture.provider(),
             refusing: Arc::clone(&refusing),
         })
         .quiet(Duration::ZERO)
@@ -928,17 +923,10 @@ async fn the_builder_takes_units_settings_and_a_provider() {
     // A provider and a cache given to the builder are the ones asked; with no repository
     // configured, the provider names the working directory's.
     let unconfigured = Fixture::new();
-    let provider = workspace().join("packages/ui/test/fixtures/provider.mjs");
     std::fs::write(unconfigured.root.path().join("onebudgetspec.yaml"), "{}\n").unwrap();
-    let program = Program::new(vec![
-        "node".into(),
-        provider.display().to_string(),
-        unconfigured.root.path().join("host").display().to_string(),
-    ])
-    .unwrap();
     let given = BudgetApi::builder()
         .config(unconfigured.sources(&[]))
-        .provider(ProgramProvider::new(program))
+        .provider(unconfigured.provider())
         .cache(HostCache::new(unconfigured.root.path().join("cache")))
         .build()
         .unwrap();

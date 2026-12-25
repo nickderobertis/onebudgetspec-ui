@@ -431,13 +431,20 @@ struct Inner {
     changes: Mutex<HashMap<String, AskedChange>>,
 }
 
-/// A repository's change last asked about.
+/// The first change asked about of a repository: any one makes a look list every change's results.
 struct AskedChange {
     // llmlint: ignore[invalid_states_unrepresentable] As onebudgetspec's own `ChangeQuery` holds it, a `String`, which refuses a blank one itself.
     reference: String,
-    /// Whether a look found newer base results and then failed to list the change's, so that no
-    /// refresh has said the repository changed yet.
-    unsaid: bool,
+    newer_base: NewerBase,
+}
+
+/// Whether refreshes have said what looks at the base history found.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NewerBase {
+    Said,
+    /// A look found newer results and then failed to list the change's, so its refresh failed
+    /// and none has said the repository changed yet.
+    Unsaid,
 }
 
 /// What the API remembers of a unit's last look.
@@ -557,10 +564,9 @@ impl BudgetApi {
         self.inner
             .changes()
             .entry(query.unit.clone())
-            .and_modify(|asked| asked.reference.clone_from(&query.change.reference))
             .or_insert_with(|| AskedChange {
                 reference: query.change.reference.clone(),
-                unsaid: false,
+                newer_base: NewerBase::Said,
             });
         self.ask(move |reader| history::query::change(reader, &query))
             .await
@@ -723,7 +729,7 @@ impl Inner {
         let spent = self.store.spent();
         history::refresh(&self.store, std::slice::from_ref(unit)).map_err(failed)?;
         let charged = || self.store.spent().since(spent).charged();
-        let mut unsaid = false;
+        let mut before_this = NewerBase::Said;
         let asked = self
             .changes()
             .get(&unit.repository)
@@ -733,14 +739,18 @@ impl Inner {
             // next question about the change reads the cache.
             let listed = history::held_branch_head(&self.store, unit, &reference);
             if let Some(asked) = self.changes().get_mut(&unit.repository) {
-                unsaid = asked.unsaid;
-                asked.unsaid = listed.is_err() && (unsaid || charged() > 0);
+                before_this = asked.newer_base;
+                asked.newer_base = match &listed {
+                    Err(_) if charged() > 0 => NewerBase::Unsaid,
+                    Err(_) => before_this,
+                    Ok(_) => NewerBase::Said,
+                };
             }
             listed.map_err(failed)?;
         }
         let charged = charged();
         match before {
-            None => Ok((charged > 0 || unsaid, None)),
+            None => Ok((charged > 0 || before_this == NewerBase::Unsaid, None)),
             Some(before) => {
                 let after = self.mark(unit)?;
                 Ok((before != after, Some(after)))
