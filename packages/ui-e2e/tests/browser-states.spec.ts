@@ -19,6 +19,7 @@ import {
   handDocuments,
   keyOf,
   openGallery,
+  reachEverything,
   SITE_PART,
   serveChanged,
 } from "../support/gallery";
@@ -114,17 +115,23 @@ test("every component that shows a value shows the date and time it was measured
   page,
 }) => {
   await openGallery(page, consumer, "view=explorer&source=static");
-  // The first page of the top changes is in before any row is read; an unmeasured budget there
-  // has no value, and says so without a time.
-  const rows = page.getByRole("list", { name: "Top changes" }).getByRole("listitem");
-  await expect(rows).toHaveCount(25);
+  await reachEverything(page);
+  // The open regressions, then every other change once reached; an unmeasured budget, listed
+  // apart, has no value, and says so without a time.
   const notMeasured = page.getByRole("img", { name: "Not measured" });
-  const unmeasured = rows.filter({ has: notMeasured });
+  const unmeasured = page
+    .getByRole("list", { name: "Not measured" })
+    .getByRole("listitem")
+    .filter({ has: notMeasured });
   await expect(unmeasured).toHaveCount(1);
   await expect(unmeasured.getByText("No result").filter({ visible: true })).toHaveCount(1);
   await expect(unmeasured.getByText(TIME)).toHaveCount(0);
+  const rows = page
+    .getByRole("list", { name: /^(Open regressions|Top changes)$/ })
+    .getByRole("listitem");
+  await rows.last().scrollIntoViewIfNeeded();
   const measured = await rows.filter({ hasNot: notMeasured }).all();
-  expect(measured.length).toBeGreaterThanOrEqual(15);
+  expect(measured.length).toBeGreaterThanOrEqual(8);
   for (const row of measured.slice(0, 15)) {
     await expect(row.getByText(TIME).filter({ visible: true }).first()).toBeVisible();
     // Its trend and its range strip, each named with the time; a strip with no baseline yet
@@ -279,6 +286,7 @@ test("unmeasured budgets are counted and listed, each with its reason in a toolt
   page,
 }) => {
   await openGallery(page, consumer, "view=explorer&source=static");
+  await reachEverything(page);
   await expect(page.locator("[data-total=unmeasured] .obs-tile-count")).toHaveText("1");
   const section = page.getByRole("region", { name: /^Not measured/ });
   await expect(section.locator("li.obs-row")).toHaveCount(1);

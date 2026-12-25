@@ -4,6 +4,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { cpSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { testInstallNpm } from "../../scripts/release.mjs";
+import { tarMember } from "../../scripts/release-artifacts.mjs";
 import { root, run, type Staged, scratch, stage } from "./support";
 
 let release: Staged;
@@ -36,6 +37,17 @@ test("the staged npm package, wheel, installed binary and crate are all the rele
     stdout: "verify-staged-release: npm package, wheel, binary and crate are all 1.2.3\n",
     stderr: "",
   });
+});
+
+// `cargo package` builds a crate with no page too, as one that says it was not built, so only
+// the staged crate's own members show that `cargo install` would serve the explorer.
+test("the staged crate carries the explorer page and every asset that page loads", () => {
+  const member = (path: string) =>
+    tarMember(release.crate, (name: string) => name === `onebudgetspec-ui-1.2.3/page/${path}`);
+  const index = member("index.html");
+  const assets = [...index.matchAll(/(?:src|href)="\.\/([^"]+)"/g)].map(([, path = ""]) => path);
+  expect(assets.map((path) => path.replace(/^.*\./, "")).sort()).toEqual(["css", "js"]);
+  for (const path of assets) expect(member(path).length).toBeGreaterThan(0);
 });
 
 test("an npm package staged at another version fails, naming the npm package alone", () => {

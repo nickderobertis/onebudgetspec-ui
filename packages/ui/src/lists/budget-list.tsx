@@ -1,4 +1,13 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { RangeStrip } from "../charts/range-strip";
 import { TrendSpark } from "../charts/trend-spark";
 import { useBudgetPages } from "../data/provider";
@@ -12,6 +21,7 @@ import {
   type RenderLink,
   useUiSettings,
 } from "../shared/ui";
+import { unavailableReason } from "../shared/unavailable";
 import { Hint } from "./hint";
 import {
   changeText,
@@ -24,6 +34,7 @@ import {
   suspectsUnavailable,
   verdictText,
 } from "./parts";
+import { UnavailableMark } from "./unavailable";
 
 /** The parts of a {@link BudgetList} a consumer can class. */
 export type BudgetListPart =
@@ -60,6 +71,55 @@ function inView(element: Element): boolean {
   );
 }
 
+/** Calls `forward` as the `bottom` sentinel nears the view and `backward` as the `top` one does,
+ * and again where one is in view still once the rows on the page move. */
+function useReadOn({
+  top,
+  bottom,
+  backward,
+  forward,
+  count,
+  start,
+  answer,
+}: {
+  top: RefObject<HTMLLIElement | null>;
+  bottom: RefObject<HTMLLIElement | null>;
+  backward: () => void;
+  forward: () => void;
+  /** How many rows are read, where those on the page start, and the answer they are from: a
+   * change of any moves the rows. Newer results can replace as many rows as were there. */
+  count: number;
+  start: number;
+  answer: unknown;
+}): void {
+  const move = useRef({ backward, forward });
+  move.current = { backward, forward };
+  const watch = useCallback(
+    (once: boolean) => {
+      if (typeof IntersectionObserver === "undefined") return;
+      const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          // A notification can arrive after the rows it was taken over have moved the sentinel
+          // away, so it reads on only when the sentinel is in view still.
+          if (!entry.isIntersecting || !inView(entry.target)) continue;
+          if (entry.target === bottom.current) move.current.forward();
+          if (entry.target === top.current) move.current.backward();
+        }
+        if (once) observer.disconnect();
+      });
+      if (bottom.current) observer.observe(bottom.current);
+      if (top.current) observer.observe(top.current);
+      return () => observer.disconnect();
+    },
+    [top, bottom],
+  );
+  useEffect(() => watch(false), [watch]);
+  // A sentinel already in view when more arrives, or when the rows on the page move, reads on:
+  // an observer only says when a sentinel enters or leaves the view.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check whenever the rows move
+  useEffect(() => watch(true), [watch, count, start, answer]);
+}
+
 /** The height a row is taken to have where it is not drawn. */
 const ROW_ESTIMATE = 72;
 
@@ -93,6 +153,12 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     () => new Map((pages.data?.units ?? []).map((unit) => [unit.unit, unit.label])),
     [pages.data],
   );
+  const missing = (given ? [] : (pages.data?.units ?? [])).flatMap((unit) => {
+    const reason = unavailableReason(unit);
+    const of = props.unitLabels?.[unit.unit] ?? unit.label;
+    return reason === undefined ? [] : [{ unit: unit.unit, label: of, reason }];
+  });
+  const noneAvailable = missing.length > 0 && missing.length === pages.data?.units.length;
   const repeated = useMemo(() => {
     const units = new Map<string, Set<string>>();
     for (const row of rows) {
@@ -103,8 +169,8 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     return new Set([...units].filter(([, seen]) => seen.size > 1).map(([id]) => id));
   }, [rows]);
 
-  const bottom = useRef<HTMLLIElement>(null);
   const top = useRef<HTMLLIElement>(null);
+  const bottom = useRef<HTMLLIElement>(null);
   const forward = () => {
     if (end < rows.length)
       setStart(
@@ -121,42 +187,7 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     const quarter = Math.max(1, Math.floor(maxRendered / 4));
     setStart(Math.max(0, Math.min(start - quarter, passed - quarter)));
   };
-  const forwardRef = useRef(forward);
-  forwardRef.current = forward;
-  const backwardRef = useRef(backward);
-  backwardRef.current = backward;
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        // A notification can arrive after the rows it was taken over have moved the sentinel
-        // away, so it reads on only when the sentinel is in view still.
-        if (!entry.isIntersecting || !inView(entry.target)) continue;
-        if (entry.target === bottom.current) forwardRef.current();
-        if (entry.target === top.current) backwardRef.current();
-      }
-    });
-    if (bottom.current) observer.observe(bottom.current);
-    if (top.current) observer.observe(top.current);
-    return () => observer.disconnect();
-  }, []);
-  // A sentinel already in view when more arrives, or when the rows on the page move, reads on:
-  // an observer only says when a sentinel enters or leaves the view.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-check whenever rows or the window move
-  useEffect(() => {
-    const elements = [bottom.current, top.current].filter((element) => element !== null);
-    if (elements.length === 0 || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting || !inView(entry.target)) continue;
-        if (entry.target === bottom.current) forwardRef.current();
-        if (entry.target === top.current) backwardRef.current();
-      }
-      observer.disconnect();
-    });
-    for (const element of elements) observer.observe(element);
-    return () => observer.disconnect();
-  }, [rows.length, start]);
+  useReadOn({ top, bottom, backward, forward, count: rows.length, start, answer: pages.data });
 
   const moreLeft = end < rows.length || (!given && pages.hasMore);
   return (
@@ -200,7 +231,12 @@ export function BudgetList(props: BudgetListProps): ReactNode {
           style={{ height: Math.max(1, (rows.length - end) * ROW_ESTIMATE) }}
         />
       </ul>
-      {!pages.loading && rows.length === 0 ? (
+      {missing.map(({ unit, label: of, reason }) => (
+        <p key={unit} className="obs-unavailable-unit">
+          {of} <UnavailableMark reason={reason} of={of} />
+        </p>
+      ))}
+      {!pages.loading && rows.length === 0 && !noneAvailable ? (
         <p className={part("obs-empty", "empty", classNames)}>{emptyText}</p>
       ) : null}
       {pages.loading ? <p className="obs-quiet obs-loading">Loading…</p> : null}
@@ -252,6 +288,7 @@ function BudgetListRow({
       data-state={row.state}
       data-id={row.id}
       data-unit={row.unit}
+      data-file={row.file}
     >
       <div className="obs-row-desktop">
         <div className={part("obs-row-name", "name", classNames)}>

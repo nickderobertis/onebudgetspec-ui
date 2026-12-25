@@ -3,6 +3,7 @@ export { compareBudgets, DEFAULT_SORT, sortBudgets } from "./order";
 export {
   BudgetDataProvider,
   type BudgetDataProviderProps,
+  isHistoryUnavailable,
   isNotInExport,
   LOOK_AGAIN_AFTER_MS,
   type Loaded,
@@ -27,6 +28,7 @@ export {
 export {
   type Analysis,
   type AnalysisSetting,
+  type AskOptions,
   type BudgetDataSource,
   type BudgetPoint,
   type BudgetQuery,
@@ -59,6 +61,7 @@ export {
   type Suspects,
   type Totals,
   type TreeQuery,
+  type UnavailableCause,
   type Window,
 } from "./types";
 export { DEFAULT_WINDOW_DAYS, lastDays, windowOf } from "./window";

@@ -13,5 +13,6 @@ export {
 export { CommitList, type CommitListProps } from "./commit-list";
 export { Hint, type HintProps } from "./hint";
 export { StepList, type StepListProps } from "./step-list";
+export { UnavailableMark, type UnavailableMarkProps } from "./unavailable";
 export { WindowPicker, type WindowPickerProps } from "./window-picker";
 export { WorseBadge, type WorseBadgeProps, worseSentence } from "./worse-badge";

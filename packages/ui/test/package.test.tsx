@@ -31,6 +31,7 @@ import {
   WindowPicker,
   WorseBadge,
 } from "../src/index";
+import { registerDocument } from "./dom";
 import { documentsOf, FixtureHistory, PULL, SITE, UNTIL } from "./fixtures/history";
 
 setDefaultTimeout(60_000);
@@ -62,7 +63,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  GlobalRegistrator.register();
+  registerDocument();
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 });
 

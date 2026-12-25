@@ -563,6 +563,11 @@ describe("every document renders through both sources with the same rows in the 
       for (const { source } of sources()) {
         const shifts = await source.shifts({ since: window.since, until: window.until });
         const container = render(<ShiftTimeline shifts={shifts} />);
+        // A unit's name, of any length, stands above its line and never across it.
+        for (const row of container.querySelectorAll(".obs-shift-row")) {
+          const name = Number(row.querySelector("text")?.getAttribute("y"));
+          expect(name).toBeLessThan(Number(row.querySelector("line")?.getAttribute("y1")) - 8);
+        }
         orders.push(
           ids(container, "[data-part=shift]", "data-id").map(
             (id, at) => `${id} ${ids(container, "[data-part=shift]", "data-at")[at]}`,

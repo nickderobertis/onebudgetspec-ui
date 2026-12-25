@@ -8,10 +8,12 @@ exclude = ["onebudgetspec-ui-fixtures"]
 
 [advisories]
 yanked = "deny"
-ignore = []
+ignore = [
+  { id = "RUSTSEC-2026-0543", reason = "an unmaintained notice, no vulnerability: onebudgetspec-core's public history API is chrono's types" },
+]
 
 [licenses]
-allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Unlicense", "ISC", "BSD-3-Clause", "Zlib"]
+allow = ["MIT", "MIT-0", "Apache-2.0", "Unicode-3.0", "Unlicense", "ISC", "BSD-3-Clause", "Zlib"]
 confidence-threshold = 0.9
 # The list is the licences this repository accepts, not the ones today's tree happens to use.
 unused-allowed-license = "allow"

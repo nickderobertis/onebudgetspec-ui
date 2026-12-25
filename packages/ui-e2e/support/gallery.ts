@@ -2,7 +2,7 @@
 // export's own documents, and handing a page real documents with a field added.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import type { HistoryIndex } from "../../ui/src/data/types";
 import { type Consumer, NOW } from "./serve";
 
@@ -87,4 +87,17 @@ export async function scrollsSideways(page: Page): Promise<boolean> {
     const root = document.scrollingElement ?? document.documentElement;
     return root.scrollWidth > root.clientWidth + 1;
   });
+}
+
+/** Scroll the explorer until every section it loads as the reader nears it has loaded, as a
+ * reader scrolling to the end of the page does. */
+export async function reachEverything(page: Page): Promise<void> {
+  await page.getByRole("listitem").first().waitFor();
+  // llmlint: ignore[e2e_uses_accessible_selectors] The marker of a section not loaded yet is hidden from assistive technology on purpose, so it has no role or name.
+  const waiting = page.locator(".obs-not-reached");
+  for (let left = await waiting.count(); left > 0; left = await waiting.count()) {
+    await waiting.first().scrollIntoViewIfNeeded();
+    await expect.poll(() => waiting.count()).toBeLessThan(left);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
 }

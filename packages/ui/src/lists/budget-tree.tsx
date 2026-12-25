@@ -2,6 +2,8 @@ import { type ReactNode, useState } from "react";
 import { useBudgetTree } from "../data/provider";
 import type { HistoryTree, TreeQuery } from "../data/types";
 import { cx, type PartClassNames, part, type RenderLink, useUiSettings } from "../shared/ui";
+import { unavailableReason } from "../shared/unavailable";
+import { UnavailableMark } from "./unavailable";
 import { WorseBadge } from "./worse-badge";
 
 /** The parts of a {@link BudgetTree} a consumer can class. */
@@ -56,6 +58,8 @@ export function BudgetTree(props: BudgetTreeProps): ReactNode {
 
 function Level(props: BudgetTreeProps & { tree: HistoryTree }): ReactNode {
   const { tree, classNames } = props;
+  const reason = unavailableReason(tree);
+  if (reason) return <UnavailableMark reason={reason} of={`the folders of ${tree.unit}`} />;
   if (tree.children.length === 0) return <p className="obs-quiet">No budget matches.</p>;
   return (
     <ul className={part("obs-tree-level", "tree", classNames)}>

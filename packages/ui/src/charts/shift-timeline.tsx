@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { HistoryShifts } from "../data/types";
 import { formatDay, formatSigma, formatTime, shortSha, toneOf } from "../shared/format";
 import { cx, type PartClassNames, part } from "../shared/ui";
+import { unavailableReason } from "../shared/unavailable";
 import { timeOf, timeTick, useWidth } from "./measure";
 
 /** Props of {@link ShiftTimeline}. */
@@ -17,8 +18,11 @@ export interface ShiftTimelineProps {
   classNames?: PartClassNames<"row" | "shift" | "axis">;
 }
 
-const LABEL_WIDTH = 120;
-const ROW = 32;
+/** Room at each end for half a mark, and for half of a date under it. */
+const MARGIN = 24;
+/** A row: its unit's label, which may be any length, above its line. */
+const ROW = 44;
+const LINE = 12;
 
 /** Each shift of a window at its time, in its unit's row, larger the further it moved. Worse
  * and better shifts carry their verdict's colour. */
@@ -31,10 +35,16 @@ export function ShiftTimeline({
   const [ref, width] = useWidth<HTMLDivElement>(640);
   const units = shifts.units.map((unit) => unit.unit);
   for (const shift of shifts.shifts) if (!units.includes(shift.unit)) units.push(shift.unit);
+  const reasons = new Map(
+    shifts.units.flatMap((unit) => {
+      const reason = unavailableReason(unit);
+      return reason === undefined ? [] : [[unit.unit, reason] as const];
+    }),
+  );
   const height = units.length * ROW + 28;
   const x = scaleTime<number>({
     domain: [new Date(shifts.window.since), new Date(shifts.window.until)],
-    range: [LABEL_WIDTH, Math.max(LABEL_WIDTH + 40, width - 12)],
+    range: [MARGIN, Math.max(MARGIN + 40, width - MARGIN)],
   });
   const largest = Math.max(1, ...shifts.shifts.map((shift) => Math.min(shift.noise_ratio, 50)));
   const radius = scaleLinear<number>({ domain: [0, largest], range: [3, 9] });
@@ -45,7 +55,7 @@ export function ShiftTimeline({
         height={height}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
-        aria-label={`${shifts.shifts.length} ${shifts.shifts.length === 1 ? "shift" : "shifts"} from ${formatTime(shifts.window.since)} to ${formatTime(shifts.window.until)}`}
+        aria-label={`${shifts.shifts.length} ${shifts.shifts.length === 1 ? "shift" : "shifts"} from ${formatTime(shifts.window.since)} to ${formatTime(shifts.window.until)}${reasons.size > 0 ? `; history unavailable for ${[...reasons.keys()].map((unit) => labels[unit] ?? unit).join(", ")}` : ""}`}
       >
         {units.map((unit, row) => (
           <Group
@@ -54,14 +64,21 @@ export function ShiftTimeline({
             className={part("obs-shift-row", "row", classNames)}
             data-unit={unit}
           >
-            <text className="obs-chart-label" x={0} y={4}>
+            <text className="obs-chart-label" x={0} y={-6}>
               {labels[unit] ?? unit}
             </text>
-            <Line
-              from={{ x: LABEL_WIDTH, y: 0 }}
-              to={{ x: width - 12, y: 0 }}
-              className="obs-chart-grid"
-            />
+            {reasons.has(unit) ? (
+              <text className="obs-chart-label" x={0} y={LINE + 4} data-part="unavailable">
+                History unavailable
+                <title>{reasons.get(unit)}</title>
+              </text>
+            ) : (
+              <Line
+                from={{ x: 0, y: LINE }}
+                to={{ x: width, y: LINE }}
+                className="obs-chart-grid"
+              />
+            )}
             {shifts.shifts
               .filter((shift) => shift.unit === unit)
               .map((shift) => (
@@ -76,7 +93,7 @@ export function ShiftTimeline({
                   data-at={shift.at}
                   data-id={shift.id}
                   cx={x(new Date(timeOf(shift.at)))}
-                  cy={0}
+                  cy={LINE}
                   r={radius(Math.min(shift.noise_ratio, 50))}
                 >
                   <title>
@@ -89,7 +106,7 @@ export function ShiftTimeline({
         <AxisBottom
           top={units.length * ROW}
           scale={x}
-          numTicks={Math.max(2, Math.floor((width - LABEL_WIDTH) / 110))}
+          numTicks={Math.max(2, Math.floor((width - 2 * MARGIN) / 110))}
           tickFormat={(value) => formatDay(value instanceof Date ? value.getTime() : Number(value))}
           axisClassName={part("obs-axis", "axis", classNames)}
           tickLabelProps={(value) => timeTick(value, "obs-chart-label")}

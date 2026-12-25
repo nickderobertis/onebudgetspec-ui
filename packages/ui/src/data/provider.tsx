@@ -10,6 +10,7 @@ import {
 } from "react";
 import { BudgetUiSettingsProvider, type RenderCommitExtra, type RenderLink } from "../shared/ui";
 import type {
+  AskOptions,
   BudgetDataSource,
   BudgetQuery,
   ChangeQuery,
@@ -47,7 +48,63 @@ interface Held {
   autoRefresh: boolean;
   /** The units on screen, each by how many views show it. */
   onScreen: Map<string, number>;
-  cache: Map<string, Promise<unknown>>;
+  cache: Answers;
+}
+
+/** The answers held and asked for, by question. */
+type Answers = Map<string, Answer>;
+
+interface Answer {
+  promise: Promise<unknown>;
+  /** How many views wait for it or show it. */
+  views: number;
+  /** Withdraws the question; absent once it is answered. */
+  withdraw: (() => void) | undefined;
+}
+
+/** The answer to `key`, asked with `ask` unless it is held or on its way, and `leave`, which each
+ * view calls once it no longer wants it: a question every view left before its answer came is
+ * withdrawn, and asked anew when next wanted. */
+function answerTo<T>(
+  cache: Answers,
+  key: string,
+  ask: (options: AskOptions) => Promise<T>,
+): { promise: Promise<T>; leave: () => void } {
+  let answer = cache.get(key);
+  if (!answer) {
+    const controller = new AbortController();
+    const asked: Answer = {
+      promise: ask({ signal: controller.signal }),
+      views: 0,
+      withdraw: () => controller.abort(),
+    };
+    answer = asked;
+    cache.set(key, asked);
+    const forget = () => {
+      if (cache.get(key) === asked) cache.delete(key);
+    };
+    asked.promise.then(() => {
+      asked.withdraw = undefined;
+    }, forget);
+  }
+  const held = answer;
+  held.views += 1;
+  let left = false;
+  return {
+    // A key names its kind, so what is held under it is this question's answer.
+    promise: held.promise as Promise<T>,
+    leave: () => {
+      if (left) return;
+      left = true;
+      held.views -= 1;
+      // Not until the views now drawing have asked: one of them may want the same answer.
+      setTimeout(() => {
+        if (held.views > 0 || !held.withdraw) return;
+        if (cache.get(key) === held) cache.delete(key);
+        held.withdraw();
+      }, 0);
+    },
+  };
 }
 
 const DataContext = createContext<Held | undefined>(undefined);
@@ -90,7 +147,7 @@ export function BudgetDataProvider({
   const [looking, setLooking] = useState(false);
   const [lookError, setLookError] = useState<Error | undefined>(undefined);
   const onScreen = useRef(new Map<string, number>()).current;
-  const cache = useRef(new Map<string, Promise<unknown>>()).current;
+  const cache = useRef<Answers>(new Map()).current;
   const lastLookRef = useRef<number | undefined>(undefined);
 
   const refresh = useCallback(
@@ -252,9 +309,10 @@ export function useBudgetRefresh(): {
 /**
  * Marks `units` as on screen while the calling view is mounted, and, when the provider looks on
  * its own, looks for their newer results once as the view opens. `key` names the page, so a
- * new page looks again.
+ * new page looks again. `shown`, when given, holds the look back until it is true: a page that
+ * passes whether its cached answer is drawn shows that first, then looks for newer.
  */
-export function useLookOnOpen(units: readonly string[], key: string): void {
+export function useLookOnOpen(units: readonly string[], key: string, shown = true): void {
   const { onScreen, autoRefresh, canRefresh, refresh } = useHeld();
   const joined = units.join("\n");
   useEffect(() => {
@@ -270,9 +328,9 @@ export function useLookOnOpen(units: readonly string[], key: string): void {
   }, [joined, onScreen]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` names the page, and a new page is what looks again
   useEffect(() => {
-    if (!autoRefresh || !canRefresh) return;
+    if (!autoRefresh || !canRefresh || !shown) return;
     refresh(joined ? { units: joined.split("\n") } : {}).catch(() => undefined);
-  }, [key, autoRefresh, canRefresh, refresh, joined]);
+  }, [key, autoRefresh, canRefresh, refresh, joined, shown]);
 }
 
 /** What a hook answers: the document once read, the error a read gave, and whether it reads. */
@@ -284,16 +342,16 @@ export interface Loaded<T> {
 
 /** Ask `ask` once per distinct question and per version of the units it names, sharing the
  * answer between every view asking the same. */
-function useAsked<T>(
+function useAsked<Q extends object, T>(
   kind: string,
-  query: object | undefined,
+  query: Q | undefined,
   units: readonly string[] | undefined,
-  ask: (source: BudgetDataSource) => Promise<T>,
+  ask: (source: BudgetDataSource, query: Q, options: AskOptions) => Promise<T>,
 ): Loaded<T> {
-  const held = useHeldFor(query !== undefined);
+  const { versions, source, cache } = useHeldFor(query !== undefined);
   const version = units?.length
-    ? units.map((unit) => held.versions[unit] ?? 0).join(",")
-    : String(Object.values(held.versions).reduce((sum, each) => sum + each, 0));
+    ? units.map((unit) => versions[unit] ?? 0).join(",")
+    : String(Object.values(versions).reduce((sum, each) => sum + each, 0));
   const key = query === undefined ? undefined : `${kind} ${JSON.stringify(query)} v${version}`;
   const [state, setState] = useState<{
     key: string | undefined;
@@ -304,19 +362,14 @@ function useAsked<T>(
     data: undefined,
     error: undefined,
   });
-  const askRef = useRef(ask);
-  askRef.current = ask;
+  const question = useRef({ ask, query });
+  question.current = { ask, query };
   useEffect(() => {
     // Without a provider nothing is asked, so a key always comes with a source.
-    if (key === undefined || !held.source) return;
+    const { ask, query } = question.current;
+    if (key === undefined || query === undefined || !source) return;
     let current = true;
-    // A key names its kind, so what the cache holds under it is this hook's answer.
-    let promise = held.cache.get(key) as Promise<T> | undefined;
-    if (!promise) {
-      promise = askRef.current(held.source);
-      held.cache.set(key, promise);
-      promise.catch(() => held.cache.delete(key));
-    }
+    const { promise, leave } = answerTo(cache, key, (options) => ask(source, query, options));
     promise.then(
       (data) => current && setState({ key, data, error: undefined }),
       (error: unknown) =>
@@ -329,8 +382,9 @@ function useAsked<T>(
     );
     return () => {
       current = false;
+      leave();
     };
-  }, [key, held.cache, held.source]);
+  }, [key, cache, source]);
   const fresh = state.key === key;
   return {
     data: state.data,
@@ -339,22 +393,21 @@ function useAsked<T>(
   };
 }
 
-// In each hook below, `asked` is defined whenever a query is, and only then does useAsked
-// call its `ask`, so each cast names what is always there.
-
 /** One page of a list, over the provider's window. `undefined` asks nothing. */
 export function useBudgetList(query: ListQuery | undefined): Loaded<HistoryList> {
   const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
-  return useAsked("list", asked, query?.unit, (source) => source.list(asked as ListQuery));
+  return useAsked("list", asked, query?.unit, (source, question, options) =>
+    source.list(question, options),
+  );
 }
 
 /** One level of a unit's tree, over the provider's window. */
 export function useBudgetTree(query: TreeQuery | undefined): Loaded<HistoryTree> {
   const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
-  return useAsked("tree", asked, query ? [query.unit] : undefined, (source) =>
-    source.tree(asked as TreeQuery),
+  return useAsked("tree", asked, query ? [query.unit] : undefined, (source, question, options) =>
+    source.tree(question, options),
   );
 }
 
@@ -362,8 +415,8 @@ export function useBudgetTree(query: TreeQuery | undefined): Loaded<HistoryTree>
 export function useBudgetStory(query: BudgetQuery | undefined): Loaded<HistoryBudget> {
   const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
-  return useAsked("budget", asked, query ? [query.unit] : undefined, (source) =>
-    source.budget(asked as BudgetQuery),
+  return useAsked("budget", asked, query ? [query.unit] : undefined, (source, question, options) =>
+    source.budget(question, options),
   );
 }
 
@@ -371,17 +424,20 @@ export function useBudgetStory(query: BudgetQuery | undefined): Loaded<HistoryBu
 export function useBudgetShifts(query: ShiftsQuery | undefined): Loaded<HistoryShifts> {
   const { since } = useHeldFor(query !== undefined);
   const asked = query && { since, ...query };
-  return useAsked("shifts", asked, query?.units, (source) => source.shifts(asked as ShiftsQuery));
+  return useAsked("shifts", asked, query?.units, (source, question, options) =>
+    source.shifts(question, options),
+  );
 }
 
 /** One change's result. */
 export function useBudgetChange(query: ChangeQuery | undefined): Loaded<HistoryChange> {
-  return useAsked("change", query, query ? [query.unit] : undefined, (source) =>
-    source.change(query as ChangeQuery),
+  return useAsked("change", query, query ? [query.unit] : undefined, (source, question, options) =>
+    source.change(question, options),
   );
 }
 
-/** Every page of a list read so far, and `more()` to read the next; a new question starts over. */
+/** Every page of a list read so far, and `more()` to read the next; a new question starts over.
+ * The same question asked again, for newer results, keeps what it showed until it is answered. */
 export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList> & {
   rows: HistoryList["rows"];
   more: () => void;
@@ -392,50 +448,68 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
   const version = query?.unit?.length
     ? query.unit.map((unit) => versions[unit] ?? 0).join(",")
     : String(Object.values(versions).reduce((sum, each) => sum + each, 0));
-  const key = asked === undefined ? undefined : `pages ${JSON.stringify(asked)} v${version}`;
+  const list = asked === undefined ? undefined : `pages ${JSON.stringify(asked)}`;
+  const key = list === undefined ? undefined : `${list} v${version}`;
   const [pages, setPages] = useState<{
     key: string | undefined;
+    /** The question `pages` answer, whatever versions of its units they were read at. */
+    list: string | undefined;
     pages: HistoryList[];
+    /** Whether `pages` were read before the versions `key` names. */
+    earlier: boolean;
     error: Error | undefined;
     loading: boolean;
   }>({
     key: undefined,
+    list: undefined,
     pages: [],
+    earlier: false,
     error: undefined,
     loading: false,
   });
   const askedRef = useRef(asked);
   askedRef.current = asked;
+  const leaving = useRef<(() => void)[]>([]);
   const read = useCallback(
-    (cursor: string | undefined, forKey: string) => {
+    (cursor: string | undefined, forKey: string, forList: string) => {
       const question = askedRef.current;
       if (!question || !source) return;
       const pageKey = `${forKey} c${cursor ?? ""}`;
-      // A pages key holds a list's page alone.
-      let promise = cache.get(pageKey) as Promise<HistoryList> | undefined;
-      if (!promise) {
-        promise = source.list(cursor === undefined ? question : { ...question, cursor });
-        cache.set(pageKey, promise);
-        promise.catch(() => cache.delete(pageKey));
-      }
+      const { promise, leave } = answerTo(cache, pageKey, (options) =>
+        source.list(cursor === undefined ? question : { ...question, cursor }, options),
+      );
+      let current = true;
+      leaving.current.push(() => {
+        current = false;
+        leave();
+      });
       setPages((was) =>
         was.key === forKey
           ? { ...was, loading: true }
-          : { key: forKey, pages: [], error: undefined, loading: true },
+          : {
+              key: forKey,
+              list: forList,
+              pages: was.list === forList ? was.pages : [],
+              earlier: was.list === forList,
+              error: undefined,
+              loading: true,
+            },
       );
       promise.then(
         (page) =>
           setPages((was) => {
             if (was.key !== forKey) return was;
-            const known = was.pages.some((each) => each === page);
+            const read = was.earlier ? [] : was.pages;
             return {
               ...was,
-              pages: known ? was.pages : [...was.pages, page],
+              pages: read.includes(page) ? read : [...read, page],
+              earlier: false,
               loading: false,
               error: undefined,
             };
           }),
         (error: unknown) =>
+          current &&
           setPages((was) =>
             was.key === forKey
               ? {
@@ -450,16 +524,24 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
     [cache, source],
   );
   useEffect(() => {
-    if (key !== undefined) read(undefined, key);
-  }, [key, read]);
+    if (key !== undefined && list !== undefined) read(undefined, key, list);
+    return () => {
+      for (const leave of leaving.current.splice(0)) leave();
+    };
+  }, [key, list, read]);
   const fresh = pages.key === key;
-  const loaded = fresh ? pages.pages : [];
+  const loaded = list !== undefined && pages.list === list ? pages.pages : [];
   const last = loaded[loaded.length - 1];
-  const hasMore = last?.next_cursor !== undefined && last.next_cursor !== null;
+  // Earlier pages that stay once their re-read ended are of one that failed: reading on is
+  // reading them again, whether or not they reached the list's end.
+  const again = fresh && pages.earlier && !pages.loading;
+  const cursor = last?.next_cursor ?? undefined;
+  const hasMore = again || cursor !== undefined;
   const more = useCallback(() => {
-    if (!key || !fresh || pages.loading || !last?.next_cursor) return;
-    read(last.next_cursor, key);
-  }, [key, fresh, pages.loading, last, read]);
+    if (!key || !list || !fresh || pages.loading) return;
+    if (again) read(undefined, key, list);
+    else if (cursor !== undefined) read(cursor, key, list);
+  }, [key, list, fresh, pages.loading, again, cursor, read]);
   return {
     data: loaded[0],
     rows: loaded.flatMap((page) => page.rows),
@@ -470,12 +552,18 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
   };
 }
 
+/** Whether `error` is a source's answer that the history of the unit asked about is unavailable;
+ * its message says why. */
+export function isHistoryUnavailable(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "history_unavailable";
+}
+
 /** Whether `error` is a static source's answer that a change is not in its export. */
 export function isNotInExport(error: unknown): boolean {
   return (
     error instanceof Error &&
     // A source from another copy of this package is not an instance of this one's class; its
     // name and code say what it is.
-    (error.name === "NotInExportError" || (error as { code?: string }).code === "not_in_export")
+    (error.name === "NotInExportError" || ("code" in error && error.code === "not_in_export"))
   );
 }

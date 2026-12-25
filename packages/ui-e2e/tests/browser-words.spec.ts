@@ -6,7 +6,13 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { Analysis, HistoryTree } from "../../ui/src/data/types";
 import { WORK } from "../support/consumer";
-import { handDocuments, openGallery, palette, SITE_PART } from "../support/gallery";
+import {
+  handDocuments,
+  openGallery,
+  palette,
+  reachEverything,
+  SITE_PART,
+} from "../support/gallery";
 import { type Consumer, SITE, serveConsumer } from "../support/serve";
 
 let consumer: Consumer;
@@ -162,6 +168,7 @@ test("a fall reads with its sign and its verdict in every list, page and change 
   page,
 }) => {
   await openGallery(page, consumer, "view=explorer&source=static");
+  await reachEverything(page);
   const fps = page.locator("li.obs-row[data-id=frame-rate] .obs-row-desktop");
   await expect(fps.locator(".obs-change")).toHaveText(FPS);
   await expect(fps.locator(".obs-verdict")).toHaveText(/^Worse · \d+\.\dσ$/);
@@ -197,6 +204,7 @@ test("a fall reads with its sign and its verdict in every list, page and change 
   // At phone width the collapsed row says the same.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${consumer.url}/gallery.html?view=explorer&source=static`);
+  await reachEverything(page);
   await expect(page.locator("li.obs-row[data-id=frame-rate] .obs-row-summary")).toHaveText(
     /^−\d+\.\d+ fps \(−\d+%\) worse · \d+\.\dσ$/,
   );

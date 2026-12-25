@@ -1,20 +1,62 @@
-//! The `onebudgetspec-ui` command line: what the binary parses and answers.
+//! Budget history and trends for onebudgetspec: the budget API another Rust server can mount
+//! ([`api::BudgetApi`]), and the `onebudgetspec-ui` command line, whose `serve` answers that
+//! API and the built-in page on one address.
 //!
-//! The binary in `main.rs` is a thin shell over [`run`], so the parsing and the
-//! answers are one tested surface whichever way the crate is reached.
+//! The binary in `main.rs` is a thin shell over [`run`], so the parsing and the answers are
+//! one tested surface whichever way the crate is reached.
 
 use std::ffi::OsString;
+use std::net::SocketAddr;
+use std::path::PathBuf;
 
-use clap::Parser;
+use clap::{Args, Parser, Subcommand};
+
+pub mod api;
+mod judged;
+mod page;
+mod serve;
+
+pub use api::{ApiError, BudgetApi, BudgetApiBuilder, ErrorCode, Refreshed, UnitSource};
 
 /// The version every artifact of one release carries: the crate's, which the wheel
 /// and the npm package are moved to in lockstep.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The address `serve` answers on when not told: this host alone.
+pub const DEFAULT_BIND: &str = "127.0.0.1:8737";
+
 /// Budget history and trends for onebudgetspec.
 #[derive(Debug, Parser)]
 #[command(name = "onebudgetspec-ui", version = VERSION, about, long_about = None)]
-pub struct Cli {}
+pub struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Serve the budget explorer and its API on one address.
+    Serve(ServeArgs),
+}
+
+/// `serve`'s arguments.
+#[derive(Debug, Args)]
+struct ServeArgs {
+    /// The repositories to show, such as `owner/name`; the configured ones when none are
+    /// given, else the working directory's own.
+    // llmlint: ignore[invalid_states_unrepresentable] onebudgetspec owns what names a repository (`Unit::problem`), which `serve` asks before it builds anything; parsing it here too would be a second rule to keep in step.
+    #[arg(value_name = "REPOSITORY")]
+    repositories: Vec<String>,
+    /// Read this settings file in place of the user's and the project's.
+    #[arg(long, value_name = "FILE")]
+    config: Option<PathBuf>,
+    /// Set any onebudgetspec setting, such as `--set analysis.confidence=0.99` (repeatable).
+    #[arg(long = "set", value_name = "PATH=VALUE")]
+    sets: Vec<String>,
+    /// The address to answer on; a port of 0 picks a free one.
+    #[arg(long, value_name = "ADDRESS", default_value = DEFAULT_BIND)]
+    bind: SocketAddr,
+}
 
 /// The standard stream an [`Outcome`]'s text is printed on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +71,8 @@ pub enum Stream {
 /// process exit code.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Outcome {
-    /// The exit code: 0 for success and for `--help`/`--version`, 2 for a usage error.
+    /// The exit code: 0 for success and for `--help`/`--version`, 1 when serving failed,
+    /// 2 for a usage error.
     pub code: i32,
     /// The text to print.
     pub text: String,
@@ -39,20 +82,42 @@ pub struct Outcome {
 
 /// Parse `args` (the program name first) and answer the invocation.
 ///
-/// `--help` and `--version` answer on standard output with code 0; an unknown
-/// argument answers with clap's usage error on standard error and code 2.
+/// `--help` and `--version` answer on standard output with code 0; an unknown argument
+/// answers with clap's usage error on standard error and code 2. `serve` answers until the
+/// process is interrupted or terminated, printing the address it answers on first, and then
+/// answers with code 0, or with code 1 and the reason when it could not serve.
 pub fn run<I, T>(args: I) -> Outcome
 where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
     match Cli::try_parse_from(args) {
-        Ok(Cli {}) => Outcome {
+        Ok(Cli { command: None }) => Outcome {
             code: 0,
             text: format!(
-                "onebudgetspec-ui {VERSION}\nNo command yet: run `onebudgetspec-ui --help`.\n"
+                "onebudgetspec-ui {VERSION}\nServe the explorer with `onebudgetspec-ui serve`; \
+                 `onebudgetspec-ui --help` says more.\n"
             ),
             stream: Stream::Stdout,
+        },
+        Ok(Cli {
+            command: Some(Command::Serve(args)),
+        }) => match serve::serve(serve::Serving {
+            repositories: args.repositories,
+            config: args.config,
+            sets: args.sets,
+            bind: args.bind,
+        }) {
+            Ok(()) => Outcome {
+                code: 0,
+                text: String::new(),
+                stream: Stream::Stderr,
+            },
+            Err(reason) => Outcome {
+                code: 1,
+                text: format!("onebudgetspec-ui: {reason}\n"),
+                stream: Stream::Stderr,
+            },
         },
         Err(error) => Outcome {
             code: error.exit_code(),
@@ -87,9 +152,17 @@ mod tests {
     }
 
     #[test]
-    fn no_arguments_points_at_help() {
+    fn no_arguments_points_at_serve_and_help() {
         let outcome = run(["onebudgetspec-ui"]);
         assert_eq!(outcome.code, 0);
+        assert!(outcome.text.contains("serve"), "{}", outcome.text);
         assert!(outcome.text.contains("--help"), "{}", outcome.text);
+    }
+
+    #[test]
+    fn a_bind_that_is_no_address_is_a_usage_error() {
+        let outcome = run(["onebudgetspec-ui", "serve", "--bind", "here"]);
+        assert_eq!(outcome.code, 2);
+        assert!(outcome.text.contains("--bind"), "{}", outcome.text);
     }
 }

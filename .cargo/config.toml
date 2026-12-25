@@ -9,6 +9,13 @@
 [build]
 target-dir = "target"
 
+# The binary's allocator on Linux: freed memory goes back to the system after a second, from a
+# thread of its own, so `serve` holds what it needs rather than ten seconds of what it freed.
+# An arm64 kernel's pages may be 64 KiB whatever the build machine's are.
+[env]
+JEMALLOC_SYS_WITH_MALLOC_CONF = "background_thread:true,dirty_decay_ms:1000"
+AARCH64_UNKNOWN_LINUX_GNU_JEMALLOC_SYS_WITH_LG_PAGE = "16"
+
 # Line tables only for dev and test builds (`test` inherits `dev`): backtraces and
 # coverage keep file:line, and the full debuginfo cargo writes by default
 # (`debug = 2`) stays off the disk. `release` is untouched.

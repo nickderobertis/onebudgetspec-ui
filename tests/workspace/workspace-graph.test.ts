@@ -1,5 +1,6 @@
 // The four projects stand in one Nx graph, and a change inside one selects that project and
-// the projects depending on it — never the tests of a project that does not depend on it.
+// the projects depending on it — never the tests of a project that does not depend on it. The
+// source scan (tests/source-scan) reads every project's source, so each change selects it.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
@@ -89,8 +90,8 @@ test("the four projects are in the graph at their roots", () => {
   });
 });
 
-test("the edges run explorer-e2e -> explorer -> ui, the CLI journeys -> the crate, and the release journeys -> what they stage and read", () => {
-  expect(edges("explorer-e2e")).toEqual(["explorer"]);
+test("the edges run explorer-e2e -> explorer -> ui and the crate, the CLI journeys -> the crate, and the release journeys -> what they stage and read", () => {
+  expect(edges("explorer-e2e")).toEqual(["explorer", "onebudgetspec-ui"]);
   expect(edges("explorer")).toEqual(["ui"]);
   expect(edges("ui")).toEqual([]);
   expect(edges("onebudgetspec-ui")).toEqual([]);
@@ -103,10 +104,12 @@ test.each([
   [
     "crates/onebudgetspec-ui/src/lib.rs",
     [
+      "explorer-e2e",
       "onebudgetspec-ui",
       "onebudgetspec-ui-coverage",
       "onebudgetspec-ui-e2e",
       "release-e2e",
+      "source-scan",
       "workspace",
     ],
   ],
@@ -114,21 +117,27 @@ test.each([
   // the release journeys test neither, so the CLI journeys never start them.
   [
     "crates/onebudgetspec-ui-e2e/tests/cli.rs",
-    ["onebudgetspec-ui-coverage", "onebudgetspec-ui-e2e", "workspace"],
+    ["onebudgetspec-ui-coverage", "onebudgetspec-ui-e2e", "source-scan", "workspace"],
   ],
   // The root project owns the manifests and scripts the release and workspace suites read.
   [
     "scripts/release.mjs",
-    ["onebudgetspec-ui-coverage", "onebudgetspec-ui-root", "release-e2e", "workspace"],
+    [
+      "onebudgetspec-ui-coverage",
+      "onebudgetspec-ui-root",
+      "release-e2e",
+      "source-scan",
+      "workspace",
+    ],
   ],
   // The browser journeys of packages/ui-e2e drive the library's build, so it is theirs too.
   [
     "packages/ui/src/root.tsx",
-    ["explorer", "explorer-e2e", "release-e2e", "ui", "ui-e2e", "workspace"],
+    ["explorer", "explorer-e2e", "release-e2e", "source-scan", "ui", "ui-e2e", "workspace"],
   ],
-  ["packages/ui-e2e/tests/consumer.spec.ts", ["ui-e2e"]],
-  ["apps/explorer/src/app.tsx", ["explorer", "explorer-e2e"]],
-  ["apps/explorer-e2e/tests/explorer.spec.ts", ["explorer-e2e"]],
+  ["packages/ui-e2e/tests/consumer.spec.ts", ["source-scan", "ui-e2e"]],
+  ["apps/explorer/src/app.tsx", ["explorer", "explorer-e2e", "source-scan"]],
+  ["apps/explorer-e2e/tests/explorer.spec.ts", ["explorer-e2e", "source-scan"]],
 ])("a change to %s selects exactly %p", (file, expected) => {
   expect(affected(file)).toEqual(expected);
 });

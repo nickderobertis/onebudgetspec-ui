@@ -9,6 +9,19 @@ import { createStaticSource } from "../../ui/src/data/static";
 import { documentsOf } from "../../ui/test/fixtures/history";
 import { type Consumer, NOW, PULL, SITE, serveConsumer } from "../support/serve";
 
+declare global {
+  interface Window {
+    /** What the consumer app's `explorer.html` publishes: its source, and each question asked of it. */
+    consumer: {
+      source: {
+        list: (q: object) => Promise<{ rows: { id: string; path: string[]; file: string }[] }>;
+        change: (q: object) => Promise<unknown>;
+      };
+      calls: { method: string; query: { path?: string } }[];
+    };
+  }
+}
+
 /** The start of the window every page asks for at first: seven days before its clock. */
 const SINCE = new Date(NOW.getTime() - 7 * 24 * 3_600_000).toISOString().replace(".000Z", "Z");
 /** The export the consumer serves, read in this process by the same static source. */
@@ -59,7 +72,7 @@ test.describe("a consumer with its own tokens and no stylesheet, grouped by page
   }) => {
     await open(page, "static.html");
     const list = page.getByRole("list", { name: "Every page's budgets" });
-    await expect(list.locator("li.obs-row").first()).toBeVisible();
+    await expect(list.getByRole("listitem").first()).toBeVisible();
     // Named as pages: every row says which page it is of.
     const where = await list.locator(".obs-row-desktop .obs-where").allTextContents();
     expect(where.length).toBeGreaterThan(70);
@@ -119,11 +132,7 @@ test.describe("a consumer with its own tokens and no stylesheet, grouped by page
     // The document the consumer was given is the command line's, regrouped by page.
     const given = await page.evaluate(
       async ({ unit, ref, head }) => {
-        const { source } = (
-          window as unknown as {
-            consumer: { source: { change: (q: unknown) => Promise<unknown> } };
-          }
-        ).consumer;
+        const { source } = window.consumer;
         return source.change({ unit, ref, head, limit: 200 });
       },
       { unit: SITE, ...PULL },
@@ -182,11 +191,7 @@ async function treeCalls(
   page: Page,
 ): Promise<{ path?: string; search?: string; label?: string[] }[]> {
   return page.evaluate(() =>
-    (
-      window as unknown as { consumer: { calls: { method: string; query: { path?: string } }[] } }
-    ).consumer.calls
-      .filter((call) => call.method === "tree")
-      .map((call) => call.query),
+    window.consumer.calls.filter((call) => call.method === "tree").map((call) => call.query),
   );
 }
 
@@ -196,14 +201,21 @@ test.describe("the whole experience from the published library, over the export"
   }) => {
     await open(page, "explorer.html");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("All pages");
-    // Lists open on the biggest change, and can be put in alphabetical order.
-    const top = mainList(page, "Top changes");
-    await expect(top.locator("li.obs-row").first()).toBeVisible();
+    // The open regressions come first, the biggest change first, and can be put in
+    // alphabetical order.
+    const top = mainList(page, "Open regressions");
+    await expect(top.getByRole("listitem").first()).toBeVisible();
     const ranked = await rowIds(top);
-    expect(ranked.slice(0, 3)).toEqual(["requests", "tbt-ms", "cls"]);
+    const worse = await page.evaluate(async () => {
+      const { source } = window.consumer;
+      return (await source.list({ state: ["worse"], limit: 1000 })).rows.map((row) => row.id);
+    });
+    expect(ranked).toEqual(worse.slice(0, ranked.length));
     await page.getByRole("button", { name: "A–Z" }).click();
     await expect(page.getByRole("button", { name: "A–Z" })).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(async () => (await rowIds(top))[0]).toBe("broken-ms");
+    await expect
+      .poll(async () => (await rowIds(top))[0])
+      .toBe([...worse].sort((a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1))[0]);
     const named = await rowIds(top);
     expect(named).toEqual(
       [...named].sort((a, b) =>
@@ -230,7 +242,7 @@ test.describe("the whole experience from the published library, over the export"
     await expect(page).toHaveURL(/#\/unit\/page%2Fdocs\/guide%2Fdeep$/);
     // The folder's count is its rows.
     const deep = page.getByRole("main").getByRole("list", { name: "Budgets in guide/deep" });
-    await expect(deep.locator("li.obs-row").first()).toBeVisible();
+    await expect(deep.getByRole("listitem").first()).toBeVisible();
     const count = await tree
       .locator("li.obs-tree-node[data-path='guide/deep'] > .obs-tree-row .obs-tree-count")
       .first()
@@ -272,7 +284,11 @@ test.describe("the whole experience from the published library, over the export"
         await page.getByRole("searchbox", { name: "Search budgets" }).fill("metric");
         await page.getByRole("searchbox", { name: "Search budgets" }).press("Enter");
       },
-      async () => page.getByRole("combobox", { name: "Label" }).selectOption("field"),
+      async () => {
+        // The labels are read once a person reaches for the filter.
+        await page.getByRole("combobox", { name: "Label" }).focus();
+        await page.getByRole("combobox", { name: "Label" }).selectOption("field");
+      },
     ]) {
       await narrow();
       const top = mainList(page, "Top changes of docs page");
@@ -288,17 +304,7 @@ test.describe("the whole experience from the published library, over the export"
         label: await page.getByRole("combobox", { name: "Label" }).inputValue(),
       };
       const expected = await page.evaluate(async (f) => {
-        const { source } = (
-          window as unknown as {
-            consumer: {
-              source: {
-                list: (
-                  q: unknown,
-                ) => Promise<{ rows: { id: string; path: string[]; file: string }[] }>;
-              };
-            };
-          }
-        ).consumer;
+        const { source } = window.consumer;
         return source.list({
           unit: ["page/docs"],
           limit: 1000,
@@ -342,6 +348,7 @@ test.describe("the whole experience over live data", () => {
       const box = page.getByRole("searchbox", { name: "Search budgets" });
       await box.fill(search);
       await box.press("Enter");
+      await page.getByRole("combobox", { name: "Label" }).focus();
       await page.getByRole("combobox", { name: "Label" }).selectOption(label);
       const filter = { ...(search ? { search } : {}), ...(label ? { label: [label] } : {}) };
       const args = [

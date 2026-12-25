@@ -20,7 +20,18 @@
           "runtime": "node -p process.platform"
         },
         "{workspaceRoot}/.github/ci-tool-versions",
-        "{workspaceRoot}/rust-toolchain.toml"
+        "{workspaceRoot}/rust-toolchain.toml",
+        {
+          "dependentTasksOutputFiles": "**/*"
+        }
+      ],
+      "dependsOn": [
+        {
+          "projects": [
+            "explorer"
+          ],
+          "target": "build"
+        }
       ]
     },
     "test": {
@@ -33,7 +44,15 @@
       "outputs": [
         "{workspaceRoot}/target/coverage-units/onebudgetspec-ui.lcov"
       ],
-      "cache": true
+      "cache": true,
+      "dependsOn": [
+        {
+          "projects": [
+            "explorer"
+          ],
+          "target": "build"
+        }
+      ]
     },
     "lint": {
       "command": "cargo fmt -p onebudgetspec-ui --check && cargo clippy --locked -p onebudgetspec-ui --all-targets -- -D warnings && node scripts/check-boundaries.mjs onebudgetspec-ui",
@@ -51,11 +70,27 @@
     },
     "test-compile": {
       "command": "bash scripts/coverage-unit.sh --cargo -- nextest run --no-run --locked -p onebudgetspec-ui",
-      "cache": false
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": [
+            "explorer"
+          ],
+          "target": "build"
+        }
+      ]
     },
     "coverage-build": {
       "command": "bash scripts/coverage-unit.sh --cargo -- build --locked -p onebudgetspec-ui",
-      "cache": false
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": [
+            "explorer"
+          ],
+          "target": "build"
+        }
+      ]
     }
   },
   "namedInputs": {
@@ -93,7 +128,13 @@
       },
       {
         "env": "COVERAGE_UNIT_IGNORE_REGEX"
-      }
+      },
+      {
+        "dependentTasksOutputFiles": "**/*"
+      },
+      "{workspaceRoot}/packages/ui/test/fixtures/host/**/*",
+      "{workspaceRoot}/packages/ui/test/fixtures/provider.mjs",
+      "{workspaceRoot}/README.md"
     ]
   }
 }

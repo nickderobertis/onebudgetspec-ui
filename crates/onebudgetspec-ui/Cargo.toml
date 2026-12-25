@@ -12,7 +12,7 @@ repository.workspace = true
 homepage.workspace = true
 # What crates.io receives: the sources, the manifest and the README.
 # The wheel's pyproject.toml and the tests stay out.
-include = ["/src/**/*.rs", "/Cargo.toml", "/README.md"]
+include = ["/src/**/*.rs", "/build.rs", "/page/**/*", "/Cargo.toml", "/README.md"]
 
 [[bin]]
 name = "onebudgetspec-ui"
@@ -20,10 +20,28 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+# The history questions and their documents, the settings and the cache: onebudgetspec's own.
+# The widest requirement its tests prove; onepipeline-ui links it beside its own pin.
+onebudgetspec-core = "0.4.3"
+# The default provider, linked: version control and GitHub reached through onevcs alone.
+onebudgetspec-plugin-onevcs = "0.5.0"
+axum = { version = "0.8.4", default-features = false, features = ["http1", "json", "query", "tokio"] }
+tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+form_urlencoded = "1.2"
+chrono = { version = "0.4.41", default-features = false, features = ["std", "clock"] }
+
+# The binary's allocator on Linux (src/main.rs), configured in .cargo/config.toml.
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+tikv-jemallocator = { version = "0.6", features = ["background_threads"] }
 
 [dev-dependencies]
 assert_cmd.workspace = true
 predicates.workspace = true
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tempfile = "3"
 
 [lints]
 workspace = true

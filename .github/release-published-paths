@@ -4,6 +4,8 @@ Cargo.toml
 bun.lock
 crates/onebudgetspec-ui//Cargo.toml
 crates/onebudgetspec-ui//README.md
+crates/onebudgetspec-ui//build.rs
+crates/onebudgetspec-ui//page/**/*
 crates/onebudgetspec-ui//src/**/*.rs
 crates/onebudgetspec-ui/Cargo.toml
 crates/onebudgetspec-ui/build.rs

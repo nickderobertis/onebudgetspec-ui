@@ -206,6 +206,15 @@
   margin-left: var(--obs-space-1);
 }
 
+.obs-unavailable {
+  align-self: flex-start;
+  color: var(--obs-color-text-quiet);
+}
+
+.obs-unavailable-unit {
+  margin: 0 0 var(--obs-space-2);
+}
+
 .obs-hint {
   position: relative;
   display: inline-flex;
@@ -1001,4 +1010,9 @@
   .obs-commit-summary {
     max-width: 18ch;
   }
+}
+
+/* Where a section stands until the reader nears it: tall enough to be reached by scrolling. */
+.obs-not-reached {
+  min-height: 8rem;
 }

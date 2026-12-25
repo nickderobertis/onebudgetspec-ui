@@ -30,6 +30,10 @@ default:
 install-js:
     @bun install --frozen-lockfile --silent
 
+# The browser the explorer's journeys drive: what `bootstrap` installs last.
+install-browser:
+    @cd apps/explorer-e2e && out="$(bunx playwright install {{ if env("CI", "") != "" { if os() == "linux" { "--with-deps " } else { "" } } else { "" } }}chromium 2>&1)" || { printf '%s\n' "$out" >&2; echo "install-browser: Playwright could not install Chromium (above); fix what it reports (on Linux CI its system libraries need sudo), then rerun just install-browser" >&2; exit 1; }
+
 # Set up the project from a clean clone: each ecosystem's own workspace install — one
 # lockfile per ecosystem, not one per project — then the pinned Python tools the wheel is
 # built with and the browser the explorer's journeys drive. On a Linux CI runner the browser's
@@ -41,7 +45,7 @@ bootstrap:
     @{{ quote(just_executable()) }} install-js
     @cargo fetch --locked --quiet
     @node scripts/python-tools.mjs
-    @cd apps/explorer-e2e && out="$(bunx playwright install {{ if env("CI", "") != "" { if os() == "linux" { "--with-deps " } else { "" } } else { "" } }}chromium 2>&1)" || { printf '%s\n' "$out" >&2; echo "bootstrap: Playwright could not install Chromium (above); fix what it reports (on Linux CI its system libraries need sudo), then rerun just bootstrap" >&2; exit 1; }
+    @{{ quote(just_executable()) }} install-browser
 
 # Full quality gate. Defaults to the AFFECTED tier: every target that this change
 # can reach, and nothing else — the tier development and review run. `just check
@@ -83,8 +87,11 @@ supply-chain:
 # supply chain run once, in the `lint` job, not again per platform. On Linux a Rust
 # repository's `coverage` target merges each crate's cached LCOV report and enforces the floor
 # (96 on the LCOV basis, references/languages/rust.md); other platforms measure no coverage.
+# The explorer's budgets run on Linux alone too: they read telemetry its measured journeys
+# record there and nowhere else (apps/explorer-e2e/playwright.config.ts).
 ci-test:
-    bunx nx affected --base={{base}} -t test build e2e budgets budgets-host {{ if os() == "linux" { "coverage" } else { "" } }}
+    bunx nx affected --base={{base}} -t test build e2e budgets-host {{ if os() == "linux" { "budgets coverage" } else { "" } }}
+    {{ if os() == "linux" { "" } else { "bunx nx affected --base=" + base + " --exclude=explorer-e2e -t budgets" } }}
 # llmlint: ignore-end[external_service_suite_stays_out_of_the_affected_tier]
 
 # What each leg of a Rust repository's .github/workflows/rust-cache-warm.yml runs on a push to
@@ -204,6 +211,11 @@ lint-llm-diff base="origin/main" *args:
 # budget's command measures.
 budget-report-prep: install-js
     @out="$(bunx nx run ui:build 2>&1)" || { printf '%s\n' "$out" >&2; echo "budget-report-prep: the ui build failed (above); fix it, then rerun just budget-report-prep" >&2; exit 1; }
+
+# Record the telemetry the explorer's budgets read, where no journey has: a budget command in a
+# checkout the `e2e` target never ran in, such as ci.yml's `budgets` job, runs it for itself.
+explorer-telemetry: install-browser
+    @out="$(bunx nx run explorer-e2e:e2e 2>&1)" || { printf '%s\n' "$out" >&2; echo "explorer-telemetry: the explorer's journeys failed (above); fix what they report, then rerun just explorer-telemetry" >&2; exit 1; }
 
 # The onebudgetspec budgets `check` runs at its tier: every domain's budget
 # targets, then the root `budgets.yaml` (references/tools/onebudgetspec.md) —

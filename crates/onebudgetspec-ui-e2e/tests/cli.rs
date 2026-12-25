@@ -44,11 +44,12 @@ fn an_unknown_flag_fails_with_usage_on_stderr() {
 }
 
 #[test]
-fn no_arguments_points_at_help() {
+fn no_arguments_points_at_serve_and_help() {
     binary()
         .assert()
         .success()
-        .stdout(predicate::str::contains("run `onebudgetspec-ui --help`"));
+        .stdout(predicate::str::contains("onebudgetspec-ui serve"))
+        .stdout(predicate::str::contains("onebudgetspec-ui --help"));
 }
 
 /// The binary as a plain process, for a test that hands it its own stdout.

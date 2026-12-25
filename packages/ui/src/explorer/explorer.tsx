@@ -1,10 +1,21 @@
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { HistoryChart } from "../charts/history-chart";
 import { RangeStrip } from "../charts/range-strip";
 import { ShiftTimeline } from "../charts/shift-timeline";
 import {
   BudgetDataProvider,
+  isHistoryUnavailable,
   useBudgetList,
+  useBudgetPages,
   useBudgetRefresh,
   useBudgetShifts,
   useBudgetSource,
@@ -18,7 +29,6 @@ import type {
   BudgetRow,
   BudgetSort,
   HistoryBudget,
-  HistoryList,
   ListedUnit,
   Regression,
 } from "../data/types";
@@ -41,6 +51,7 @@ import {
   verdictText,
 } from "../lists/parts";
 import { StepList } from "../lists/step-list";
+import { UnavailableMark } from "../lists/unavailable";
 import { WindowPicker } from "../lists/window-picker";
 import { WorseBadge } from "../lists/worse-badge";
 import {
@@ -59,6 +70,7 @@ import {
   type RenderLink,
   useUiSettings,
 } from "../shared/ui";
+import { unavailableReason } from "../shared/unavailable";
 import { SortControl } from "../sort/sort-control";
 import { hrefOf, type Route, routeOf } from "./route";
 
@@ -151,10 +163,12 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
     ...(filters.search ? { search: filters.search } : {}),
     ...(filters.label.length ? { label: filters.label } : {}),
   };
-  const overview = useBudgetList({ ...filter, limit: 1 });
+  // The first page of the open regressions names every unit and its totals too, so one question
+  // serves the navigation on every page and the overview's totals and list.
+  const overview = useBudgetPages(worseQueryOf(filter, filters.sort));
   const units = overview.data?.units ?? [];
   const labels = useMemo(() => new Map(units.map((unit) => [unit.unit, unit.label])), [units]);
-  const labelsSeen = useKnownLabels(overview.data);
+  const labelsSeen = useKnownLabels();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new route is what closes the phone menu
   useEffect(() => setMenu(false), [hrefOf(route)]);
   const routeUnit = route.page === "overview" ? undefined : route.unit;
@@ -193,7 +207,12 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
           aria-label={`${title} navigation`}
         >
           <p className="obs-explorer-name">{title}</p>
-          <Filtering filters={filters} setFilters={setFilters} labels={labelsSeen} />
+          <Filtering
+            filters={filters}
+            setFilters={setFilters}
+            labels={labelsSeen.labels}
+            wantLabels={labelsSeen.want}
+          />
           <a
             className={cx("obs-nav-item", route.page === "overview" && "obs-current")}
             href={hrefOf({ page: "overview" })}
@@ -219,17 +238,25 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
                 >
                   <span>{unit.label}</span>
                   <WorseBadge count={unit.totals.worse} />
-                  <span className="obs-count">{unit.totals.budgets.toLocaleString("en-US")}</span>
+                  {unavailableReason(unit) ? (
+                    <span className="obs-count" title={unavailableReason(unit)}>
+                      Unavailable
+                    </span>
+                  ) : (
+                    <span className="obs-count">{unit.totals.budgets.toLocaleString("en-US")}</span>
+                  )}
                 </a>
                 {routeUnit === unit.unit ? (
-                  <BudgetTree
-                    unit={unit.unit}
-                    label={filters.label}
-                    search={filters.search || undefined}
-                    selected={route.page === "unit" ? route.path : undefined}
-                    hrefFor={(path) => hrefOf({ page: "unit", unit: unit.unit, path })}
-                    title={`Folders of ${unit.label}`}
-                  />
+                  <AfterMain>
+                    <BudgetTree
+                      unit={unit.unit}
+                      label={filters.label}
+                      search={filters.search || undefined}
+                      selected={route.page === "unit" ? route.path : undefined}
+                      hrefFor={(path) => hrefOf({ page: "unit", unit: unit.unit, path })}
+                      title={`Folders of ${unit.label}`}
+                    />
+                  </AfterMain>
                 ) : null}
               </li>
             ))}
@@ -270,41 +297,61 @@ function Explorer(props: BudgetExplorerProps): ReactNode {
   );
 }
 
+/** `children`, from the turn after the main area asked for what it shows. The navigation stands
+ * before it on the page, so its own question would otherwise be asked, and answered, first. */
+function AfterMain({ children }: { children: ReactNode }): ReactNode {
+  const [asked, setAsked] = useState(false);
+  useEffect(() => setAsked(true), []);
+  return asked ? children : null;
+}
+
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** The labels of every row read so far, so the label filter offers them. */
-function useKnownLabels(list: HistoryList | undefined): string[] {
+/** The labels of every budget, read once a person reaches for the label filter: `want()` asks
+ * for them, so a page opened never pays for a read of every row it does not show. */
+function useKnownLabels(): { labels: string[]; want: () => void } {
   const [known, setKnown] = useState<string[]>([]);
+  const [wanted, setWanted] = useState(false);
   const source = useBudgetSource();
   const { since } = useBudgetWindow();
   useEffect(() => {
-    let current = true;
-    // One read of every row's labels, a page of the largest size, as the filter's choices.
-    source
-      .list({ since, limit: 1000, sort: "name" })
-      .then((all) => {
-        if (!current) return;
-        setKnown([...new Set(all.rows.flatMap((row) => row.labels))].sort());
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
+    if (!wanted) return;
+    const reading = new AbortController();
+    // Every row's labels, in pages of the largest size, offered as each page is read.
+    const read = async () => {
+      const found = new Set<string>();
+      let cursor: string | null | undefined;
+      do {
+        const page = await source.list(
+          { since, limit: 1000, sort: "name", ...(cursor ? { cursor } : {}) },
+          { signal: reading.signal },
+        );
+        if (reading.signal.aborted) return;
+        for (const label of page.rows.flatMap((row) => row.labels)) found.add(label);
+        setKnown([...found].sort());
+        cursor = page.next_cursor;
+      } while (cursor);
     };
-  }, [source, since]);
-  void list;
-  return known;
+    // A page refused leaves the labels read before it to choose from.
+    read().catch(() => undefined);
+    return () => reading.abort();
+  }, [source, since, wanted]);
+  const want = useCallback(() => setWanted(true), []);
+  return { labels: known, want };
 }
 
 function Filtering({
   filters,
   setFilters,
   labels,
+  wantLabels,
 }: {
   filters: Filters;
   setFilters: (next: Filters) => void;
   labels: string[];
+  wantLabels: () => void;
 }): ReactNode {
   const searchId = useId();
   const labelId = useId();
@@ -339,6 +386,8 @@ function Filtering({
         id={labelId}
         className="obs-select"
         value={filters.label[0] ?? ""}
+        onFocus={wantLabels}
+        onPointerDown={wantLabels}
         onChange={(event) =>
           setFilters({ ...filters, label: event.target.value ? [event.target.value] : [] })
         }
@@ -370,7 +419,11 @@ function RefreshControl({ units }: { units: string[] }): ReactNode {
       <span className="obs-quiet obs-last-look" role="status">
         {lastLook ? `Last looked ${formatTime(lastLook.toISOString())}` : "Not looked yet"}
       </span>
-      {error ? <span className="obs-error">{error.message}</span> : null}
+      {error ? (
+        <span role="alert" className="obs-error">
+          {error.message}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -428,46 +481,139 @@ function OverviewPage({
     ...(filters.search ? { search: filters.search } : {}),
     ...(filters.label.length ? { label: filters.label } : {}),
   };
-  const totals = useBudgetList({ ...filter, limit: 1 });
+  const worseQuery = worseQueryOf(filter, filters.sort);
+  // The navigation and the list below ask the same, so this reads their answer rather than
+  // asking again. What is below it waits until it is drawn, so only what the first screen shows
+  // is asked first, and newer results are looked for once the cached ones are shown.
+  const totals = useBudgetPages(worseQuery);
+  const drawn = totals.data !== undefined;
   useLookOnOpen(
     units.map((unit) => unit.unit),
     "overview",
+    drawn,
   );
-  const shifts = useBudgetShifts({});
   const unitLabels = Object.fromEntries(labels);
+  const worse = totals.data?.totals.worse;
   return (
     <>
       {totals.data ? (
         <BudgetTotals totals={totals.data.totals} label="Totals of every budget" />
       ) : null}
       <Section
-        title="Top changes"
-        count={totals.data ? `of ${counted(totals.data.totals.budgets, "budget")}` : undefined}
-        hint={`Every budget, the biggest change against its own noise first, across every ${unitNoun}.`}
+        title="Open regressions"
+        count={worse === undefined ? undefined : worse.toLocaleString("en-US")}
+        hint={`Every open regression across every ${unitNoun}, however long ago it opened, the biggest against its own noise first.`}
         classNames={classNames}
         actions={
           <SortControl value={filters.sort} onChange={(sort) => setFilters({ ...filters, sort })} />
         }
       >
         <BudgetList
-          query={{ ...filter, sort: filters.sort, limit: 25 }}
+          query={worseQuery}
           hrefFor={budgetHref}
           unitLabels={unitLabels}
-          label="Top changes"
+          label="Open regressions"
+          emptyText="No budget is worse."
         />
       </Section>
-      {shifts.data ? (
+      <WhenReached after={drawn}>
         <Section
-          title="When budgets shifted"
-          hint="Each dot is one lasting shift, larger the further it moved against its noise."
+          title="Top changes"
+          count={totals.data ? `of ${counted(totals.data.totals.budgets, "budget")}` : undefined}
+          hint={`Every other change in the window, fixes and improvements among them, the biggest against its own noise first, across every ${unitNoun}.`}
           classNames={classNames}
         >
-          <ShiftTimeline shifts={shifts.data} labels={unitLabels} />
+          <BudgetList
+            query={{ ...filter, state: [...OTHER_CHANGES], sort: filters.sort, limit: 25 }}
+            hrefFor={budgetHref}
+            unitLabels={unitLabels}
+            label="Top changes"
+            emptyText="Nothing else changed in the window."
+          />
         </Section>
-      ) : null}
-      <NotMeasured filter={filter} unitLabels={unitLabels} classNames={classNames} />
+      </WhenReached>
+      <WhenReached after={drawn}>
+        <Shifts unitLabels={unitLabels} classNames={classNames} />
+      </WhenReached>
+      <WhenReached after={drawn}>
+        <NotMeasured filter={filter} unitLabels={unitLabels} classNames={classNames} />
+      </WhenReached>
     </>
   );
+}
+
+/** The rows a page of the overview's open regressions holds: what a desktop's first screen shows
+ * and a little more, so that no row past it is drawn before that screen is. The rest is read as
+ * the reader nears its end. */
+const FIRST_SCREEN_ROWS = 12;
+
+/** The first screen's question: every open regression passing `filter`, in `sort`'s order. */
+function worseQueryOf(filter: { search?: string; label?: string[] }, sort: BudgetSort) {
+  return { ...filter, state: ["worse" as const], sort, limit: FIRST_SCREEN_ROWS };
+}
+
+/** The states of a change other than an open regression. */
+const OTHER_CHANGES = ["fixed", "accepted", "better"] as const;
+
+function Shifts({
+  unitLabels,
+  classNames,
+}: {
+  unitLabels: Record<string, string>;
+  classNames: PartClassNames<ExplorerPart> | undefined;
+}): ReactNode {
+  const shifts = useBudgetShifts({});
+  if (!shifts.data) return null;
+  return (
+    <Section
+      title="When budgets shifted"
+      hint="Each dot is one lasting shift, larger the further it moved against its noise."
+      classNames={classNames}
+    >
+      <ShiftTimeline shifts={shifts.data} labels={unitLabels} />
+    </Section>
+  );
+}
+
+/** Whether the reader has neared `marker`'s element since `after` held: at once where nothing can
+ * tell, as in a document with no layout. */
+function useReached(marker: RefObject<HTMLElement | null>, after: boolean): boolean {
+  const [reached, setReached] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const element = marker.current;
+    if (reached || !after || !element) return;
+    // A marker with no height stands in a document with no layout, which cannot say.
+    if (element.getBoundingClientRect().height === 0) {
+      setReached(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setReached(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px 0px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [marker, reached, after]);
+  return reached;
+}
+
+/** Its children once the reader nears them, so a page first asks only for what it shows; `after`
+ * holds them back until what stands above them is drawn, so that it is where it will stay. */
+function WhenReached({
+  children,
+  after = true,
+}: {
+  children: ReactNode;
+  after?: boolean;
+}): ReactNode {
+  const marker = useRef<HTMLDivElement>(null);
+  if (useReached(marker, after)) return children;
+  return <div ref={marker} className="obs-not-reached" aria-hidden="true" />;
 }
 
 function NotMeasured({
@@ -521,10 +667,24 @@ function UnitPage({
     ...(filters.search ? { search: filters.search } : {}),
     ...(filters.label.length ? { label: filters.label } : {}),
   };
-  useLookOnOpen([route.unit], `unit ${route.unit}`);
-  const whole = useBudgetList({ ...filter, unit: [route.unit], limit: 1 });
+  const topQuery = { ...filter, unit: [route.unit], sort: filters.sort, limit: 10 };
+  // The top changes' first page carries the unit's totals, so the list below answers both.
+  const whole = useBudgetPages(topQuery);
+  useLookOnOpen([route.unit], `unit ${route.unit}`, whole.data !== undefined);
   const unitLabels = Object.fromEntries(labels);
   const analyses = useAnalyses(route.unit, unit?.analysis);
+  const listed = whole.data?.units[0] ?? unit;
+  const reason = listed && unavailableReason(listed);
+  if (reason) {
+    return (
+      <div className="obs-unit-facts">
+        <UnavailableMark reason={reason} of={listed.label} />
+        {listed.refreshed_at ? (
+          <span className="obs-quiet">refreshed {formatTime(listed.refreshed_at)}</span>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <>
       <div className="obs-unit-facts">
@@ -558,7 +718,7 @@ function UnitPage({
         }
       >
         <BudgetList
-          query={{ ...filter, unit: [route.unit], sort: filters.sort, limit: 10 }}
+          query={topQuery}
           hrefFor={budgetHref}
           unitLabels={unitLabels}
           label={`Top changes of ${unit?.label ?? route.unit}`}
@@ -584,12 +744,14 @@ function UnitPage({
           />
         </Section>
       ) : null}
-      <NotMeasured
-        filter={filter}
-        unit={route.unit}
-        unitLabels={unitLabels}
-        classNames={classNames}
-      />
+      <WhenReached after={whole.data !== undefined}>
+        <NotMeasured
+          filter={filter}
+          unit={route.unit}
+          unitLabels={unitLabels}
+          classNames={classNames}
+        />
+      </WhenReached>
     </>
   );
 }
@@ -639,12 +801,18 @@ function BudgetPage({
   labels: Map<string, string>;
   classNames: PartClassNames<ExplorerPart> | undefined;
 }): ReactNode {
-  useLookOnOpen([route.unit], `budget ${route.unit} ${route.file} ${route.id}`);
   const story = useBudgetStory({ unit: route.unit, file: route.file, id: route.id });
+  useLookOnOpen(
+    [route.unit],
+    `budget ${route.unit} ${route.file} ${route.id}`,
+    story.data !== undefined || story.error !== undefined,
+  );
   const settings = useUiSettings();
   const wide = useWide();
   if (story.error)
-    return (
+    return isHistoryUnavailable(story.error) ? (
+      <UnavailableMark reason={story.error.message} of={labels.get(route.unit) ?? route.unit} />
+    ) : (
       <p role="alert" className="obs-error">
         {story.error.message}
       </p>
@@ -665,8 +833,9 @@ function BudgetPage({
   return (
     <article className="obs-budget-page" data-state={row.state}>
       <p className="obs-quiet obs-breadcrumb">
-        <a href={hrefOf({ page: "unit", unit: route.unit })}>{unitLabel}</a> / {row.path.join("/")}{" "}
-        / {row.file.split("/").pop()}
+        <a href={hrefOf({ page: "unit", unit: route.unit })}>{unitLabel}</a>
+        {/* A budgets file at the top of its unit is in no folder. */}
+        {row.path.length > 0 ? ` / ${row.path.join("/")}` : ""} / {row.file.split("/").pop()}
       </p>
       {row.removed ? (
         <p className="obs-removed">

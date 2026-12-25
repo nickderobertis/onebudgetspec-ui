@@ -31,7 +31,7 @@
 //
 // One line per phase on success. Exit codes: 0 done; 1 a step failed; 2 usage.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hostPython, installPythonToolsOnce, TOOLS_VENV, venvScript } from "./python-tools.mjs";
@@ -314,6 +314,30 @@ export function testInstallWheel(source, version, options) {
   }
 }
 
+/**
+ * Build the explorer page the binary embeds and place it in the crate's `page/`, which its
+ * build script embeds and `cargo package` carries, so the wheel and the crate each serve it.
+ */
+function buildPage(ctx) {
+  run("just", ["install-js"], {
+    cwd: ctx.root,
+    problem: "the JavaScript workspace could not be installed",
+    next: "run `just install-js` and fix what it reports",
+  });
+  // The project's own build target, uncached: a replayed dist could predate this version.
+  // A production bundle whatever runs this: a test runner sets NODE_ENV=test, which would
+  // bundle React's development build.
+  run("bunx", ["nx", "run", "explorer:build", "--skip-nx-cache", "--output-style=static"], {
+    cwd: ctx.root,
+    env: { NX_DAEMON: "false", NODE_ENV: "production" },
+    problem: "nx could not build the explorer page the binary serves",
+    next: "run `bunx nx run explorer:build` and fix what it reports",
+  });
+  const page = join(ctx.root, "crates", "onebudgetspec-ui", "page");
+  removeDir(page);
+  cpSync(join(ctx.root, "apps", "explorer", "dist"), page, { recursive: true });
+}
+
 function buildNpm(ctx) {
   // Only the JavaScript workspace: `just bootstrap` also fetches crates, the Python tools and
   // a browser, which a release job has no use for and installs from its own steps.
@@ -469,6 +493,7 @@ function stageHostWheel(ctx) {
 async function buildJobPhase(ctx, job, phase) {
   if (phase === "build") {
     setVersion(ctx.root, ctx.version);
+    buildPage(ctx);
     const wheel = buildWheel(ctx, job);
     testInstallWheel(wheel, ctx.version);
     return `staged and test-installed ${wheel}`;
@@ -524,6 +549,7 @@ async function publishJobPhase(ctx, phase) {
     setVersion(ctx.root, ctx.version);
     const tgz = buildNpm(ctx);
     testInstallNpm(tgz, ctx.version);
+    buildPage(ctx);
     buildCrate(ctx);
     stageHostWheel(ctx);
     verifyStaged(ctx.out, ctx.version);

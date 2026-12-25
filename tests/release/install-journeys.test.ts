@@ -52,6 +52,46 @@ test("the installed binary refuses an unknown flag with its usage and exit code 
   expect(refused.stderr).toContain("unexpected argument '--frobnicate'");
 });
 
+test("the installed binary serves the built-in explorer page and the API on one address", async () => {
+  const home = scratch("wheel-serve");
+  const served = Bun.spawn([binary, "serve", "acme/site", "--bind", "127.0.0.1:0"], {
+    cwd: home,
+    env: { PATH: process.env.PATH ?? "", HOME: home, ONEBUDGETSPEC_CACHE_DIR: join(home, "cache") },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  try {
+    const reader = served.stdout.getReader();
+    let said = "";
+    while (!/http:\/\/\S+\//.test(said)) {
+      const { value, done } = await reader.read();
+      if (done)
+        throw new Error(`serve exited before serving: ${await new Response(served.stderr).text()}`);
+      said += new TextDecoder().decode(value);
+    }
+    expect(said).toContain("onebudgetspec-ui: serving 1 repository at http://127.0.0.1:");
+    const address = /(http:\/\/\S+)\//.exec(said)?.[1];
+    expect(address).toBeDefined();
+    const page = await fetch(`${address}/`);
+    expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    const html = await page.text();
+    expect(html).toContain("<title>onebudgetspec explorer</title>");
+    expect(html).not.toContain("The page was not built");
+    const script = /src="\.\/(assets\/[^"]+\.js)"/.exec(html)?.[1];
+    expect(script).toBeDefined();
+    const bundle = await fetch(`${address}/${script}`);
+    expect(bundle.status).toBe(200);
+    expect(await bundle.text()).toContain("onebudgetspec explorer");
+    // The API answers beside it, refusing a repository it does not serve without asking anyone.
+    const refused = await fetch(`${address}/api/list?unit=someone%2Felse`);
+    expect(refused.status).toBe(404);
+    expect(await refused.json()).toMatchObject({ error: { code: "unknown_unit" } });
+  } finally {
+    served.kill("SIGTERM");
+    await served.exited;
+  }
+});
+
 const script = (source: string) => {
   const path = join(consumer, `consumer-${Bun.hash(source)}.mjs`);
   writeFileSync(path, source);

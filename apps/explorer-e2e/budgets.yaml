@@ -1,0 +1,74 @@
+# The budgets the explorer holds itself to, checked by explorer-e2e's `budgets` target from the
+# telemetry its journeys record (budgets/explorer.mjs).
+schema_version: 1
+budgets:
+  - id: explorer-page-ready-seconds
+    measure: reported
+    command:
+      [node, budgets/explorer.mjs, --telemetry, telemetry/explorer-scale.json, --metric, page-ready]
+    unit: seconds
+    direction: max
+    threshold: 1
+    description: >-
+      Time from opening the slowest budget page until its main content is ready to use, in one
+      browser tab on a freshly started server with a filled cache, over 20 repositories holding
+      10,000 budgets, 5,000 of them in one in folders 6 deep, 200 measured commits each, and one
+      change with results for 3,000 budgets. It protects opening the explorer on a whim.
+  - id: explorer-first-hour-github-requests
+    measure: reported
+    command:
+      [
+        node,
+        budgets/explorer.mjs,
+        --telemetry,
+        telemetry/explorer-requests.json,
+        --metric,
+        first-hour-requests,
+      ]
+    unit: requests
+    direction: max
+    threshold: 99
+    description: >-
+      Requests GitHub charges from a server's first start on an empty cache through one hour of
+      use: the all repositories page opened, then looked at every 10 minutes, over 20 repositories
+      that each save the compact file, 200 base commits each, one at each place between two
+      checkpoints, with one new base commit per repository in that hour. It protects the GitHub
+      allowance from repeating settled work.
+  - id: explorer-warm-hour-github-requests
+    measure: reported
+    command:
+      [
+        node,
+        budgets/explorer.mjs,
+        --telemetry,
+        telemetry/explorer-requests.json,
+        --metric,
+        warm-hour-requests,
+      ]
+    unit: requests
+    direction: max
+    threshold: 40
+    description: >-
+      Requests GitHub charges in an hour of use of a server started on a filled cache: the all
+      repositories page opened, then looked at every 10 minutes, over the same 20 repositories,
+      with one new base commit per repository in that hour. It protects the GitHub allowance that
+      a dashboard left in daily use spends.
+  - id: explorer-server-memory-mb
+    measure: reported
+    command:
+      [
+        node,
+        budgets/explorer.mjs,
+        --telemetry,
+        telemetry/explorer-scale.json,
+        --metric,
+        server-memory,
+      ]
+    unit: mib
+    direction: max
+    threshold: 200
+    description: >-
+      Peak resident memory of the `onebudgetspec-ui serve` process from start until every page has
+      been opened once and the pages then reloaded 16 times, each over another window, over the
+      repositories of explorer-page-ready-seconds on a filled cache.
+      It protects another server that carries the API.

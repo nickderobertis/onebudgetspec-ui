@@ -5,10 +5,21 @@
 // no installed packages and no build, runs those steps there, then checks each enforced budget
 // the way the report does: a measurement error (exit 3) or an invalid file (exit 2) fails here,
 // as it fails the required check. Over or within its limit is the budget's verdict, not this
-// test's. The job runs on a push to main as well as on a pull request, and ci.yml's top-level
-// env reads the pull request's SHAs, which are empty on a push, so the steps run under both.
+// test's. The explorer's commands record their telemetry by running its journeys, five minutes
+// from nothing with a release build, which `explorer-e2e:e2e` proves in the same CI job; here the
+// real command and recipe run up to that one call, which a stand-in answers. The job runs on a
+// push to main as well as on a pull request, and ci.yml's top-level env reads the pull request's
+// SHAs, which are empty on a push, so the steps run under both.
 import { afterAll, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readWorkflow, root } from "./workflow-contract";
@@ -45,6 +56,45 @@ function run(command: string[], cwd: string, env: Record<string, string> = {}) {
     status: result.exitCode,
     output: `${result.stdout.toString()}${result.stderr.toString()}`.trim(),
   };
+}
+
+/** A `bunx` in `directory` that answers the explorer's journeys, and the install of their browser,
+ * which `just bootstrap` proves, by writing the telemetry they record; it runs anything else. */
+function journeysStandIn(directory: string): Record<string, string> {
+  const real = Bun.which("bunx");
+  if (!real) throw new Error("bunx is not on PATH; install the bun package.json names");
+  mkdirSync(directory, { recursive: true });
+  const none = { charged: 0, uncharged: 0, count: 0 };
+  const hour = {
+    requests: none,
+    first_load: none,
+    looks_that_found_nothing: none,
+    looks_that_found_a_result: none,
+  };
+  const at = { measured_at: "2026-01-09T06:00:00Z" };
+  const memory = {
+    peak_mib: 1,
+    after_start_mib: 1,
+    after_pages_mib: [],
+    sustained_mib: [1],
+    cache_mib: 1,
+  };
+  const telemetry = {
+    "explorer-scale.json": { ...at, page_ready_seconds: 0.5, pages: [], memory },
+    "explorer-requests.json": { ...at, first_hour: hour, warm_hour: hour },
+  };
+  for (const [name, document] of Object.entries(telemetry)) {
+    writeFileSync(join(directory, name), JSON.stringify(document));
+  }
+  const script = `#!/usr/bin/env bash
+case "$*" in
+  "playwright install"*) ;;
+  "nx run explorer-e2e:e2e") mkdir -p apps/explorer-e2e/telemetry && cp "${directory}"/*.json apps/explorer-e2e/telemetry/ ;;
+  *) exec "${real}" "$@" ;;
+esac
+`;
+  writeFileSync(join(directory, "bunx"), script, { mode: 0o755 });
+  return { PATH: `${directory}:${process.env.PATH ?? ""}` };
 }
 
 /** The budgets job's steps before the report action, and the action's own inputs. */
@@ -156,8 +206,9 @@ test.skipIf(process.platform !== "linux")(
       }
     }
 
+    const journeys = journeysStandIn(join(work, ".stand-in"));
     for (const [file, id] of budgets) {
-      const checked = run(["bunx", "onebudgetspec", "check", file, "--id", id], work);
+      const checked = run(["bunx", "onebudgetspec", "check", file, "--id", id], work, journeys);
       // 0 within, 1 over: either is a measurement. 2 and 3 are the report's errors.
       const measured = checked.status === 0 || checked.status === 1;
       expect({ budget: `${dirname(file)}:${id}`, measured, ...checked }).toMatchObject({

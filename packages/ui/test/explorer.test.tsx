@@ -2,8 +2,9 @@
 // addresses over an export grouped by page, and newer results over a live server running the
 // released command line, found by a page opening, a person returning and a person asking.
 import { afterAll, beforeAll, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { act, type ReactNode } from "react";
-import { createHttpSource } from "../src/data/http";
+import { createServer } from "node:http";
+import { act, type ReactNode, useState } from "react";
+import { createHttpSource, type Fetch } from "../src/data/http";
 import {
   BudgetDataProvider,
   useBudgetRefresh,
@@ -105,10 +106,15 @@ test("every page of the explorer over an export grouped by page", async () => {
     (button) => button.textContent === "A–Z",
   );
   await act(async () => byName?.click());
-  await until(
-    () => container.querySelector("li.obs-row")?.getAttribute("data-id") === "broken-ms",
-    "ordered by name",
-  );
+  // The open regressions come first, now in name order.
+  const worseIds = () =>
+    [...container.querySelectorAll("ul[aria-label='Open regressions'] li.obs-row")].map(
+      (row) => row.getAttribute("data-id") ?? "",
+    );
+  await until(() => {
+    const ids = worseIds();
+    return ids.length > 1 && ids.join() === [...ids].sort((a, b) => a.localeCompare(b)).join();
+  }, "ordered by name");
   const windowPicker = container.querySelector<HTMLSelectElement>(".obs-window select");
   await act(async () => {
     if (windowPicker) {
@@ -139,17 +145,27 @@ test("every page of the explorer over an export grouped by page", async () => {
     set?.call(search, "");
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  const label = container.querySelectorAll<HTMLSelectElement>(".obs-filters select")[0];
-  await act(async () => {
-    if (!label) return;
-    label.value = "lab";
-    label.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  await act(async () => {
-    if (!label) return;
-    label.value = "";
-    label.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  // Opening the label filter reads the labels there are; choosing one narrows every list to it.
+  const label = container.querySelector<HTMLSelectElement>(".obs-filters select");
+  const choices = () => [...(label?.options ?? [])].map((option) => option.value);
+  const rows = () =>
+    [...container.querySelectorAll("ul[aria-label='Open regressions'] li.obs-row")].length;
+  await until(() => rows() > 1, "listed every open regression again");
+  const everyRow = rows();
+  expect(choices()).toEqual([""]);
+  await act(async () => label?.focus());
+  await until(() => choices().includes("lab"), "offered the labels");
+  const choose = (value: string) =>
+    act(async () => {
+      if (!label) return;
+      label.value = value;
+      label.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  await choose("lab");
+  expect(label?.value).toBe("lab");
+  await until(() => rows() < everyRow, "narrowed to the label");
+  await choose("");
+  await until(() => rows() === everyRow, "showed every label again");
 
   // One page's group, at a folder: its tree, its whole top changes and the folder's own list.
   await go(hrefOf({ page: "unit", unit: "page/docs", path: "guide/deep" }));
@@ -226,6 +242,32 @@ test("every page of the explorer over an export grouped by page", async () => {
   );
 });
 
+test("the label filter offers the labels of every budget, however many pages they take to read", async () => {
+  await go("#/");
+  const whole = createStaticSource({ documents });
+  const all = await whole.list({ since: "2026-01-02T09:00:00Z", limit: 1000, sort: "name" });
+  const labels = [...new Set(all.rows.flatMap((row) => row.labels))].sort();
+  const firstPage = new Set(all.rows[0]?.labels);
+  expect(labels.some((label) => !firstPage.has(label))).toBe(true);
+  // This history is shorter than one page of the largest size, so its source gives one row.
+  const container = render(
+    <BudgetExplorer
+      source={{
+        list: (query, options) =>
+          whole.list(query.limit === 1000 ? { ...query, limit: 1 } : query, options),
+        tree: (query, options) => whole.tree(query, options),
+        budget: (query, options) => whole.budget(query, options),
+        shifts: (query, options) => whole.shifts(query, options),
+        change: (query, options) => whole.change(query, options),
+      }}
+    />,
+  );
+  const filter = container.querySelector<HTMLSelectElement>(".obs-filters select");
+  await act(async () => filter?.focus());
+  await until(() => filter?.options.length === labels.length + 1, "offered every label");
+  expect([...(filter?.options ?? [])].map((option) => option.value)).toEqual(["", ...labels]);
+});
+
 test("the explorer at phone width folds its budget's sections", async () => {
   const media = window.matchMedia;
   // The stub overrides only what the page reads and listens to; the rest of the MediaQueryList
@@ -247,6 +289,10 @@ test("the explorer at phone width folds its budget's sections", async () => {
       () => container.querySelectorAll("details.obs-fold").length === 4,
       "showed the folds",
     );
+    // Its file is at the top of the page it is grouped into, so the trail names no folder.
+    expect(container.querySelector(".obs-breadcrumb")?.textContent).toBe(
+      "home page / budgets.yaml",
+    );
     expect(
       [...container.querySelectorAll<HTMLDetailsElement>("details.obs-fold")].every(
         (fold) => !fold.open,
@@ -254,6 +300,74 @@ test("the explorer at phone width folds its budget's sections", async () => {
     ).toBe(true);
   } finally {
     window.matchMedia = media;
+  }
+});
+
+test("the overview asks for the sections below its first screen only once the reader nears them", async () => {
+  // A document here has no layout, so this gives every element a height and says itself which
+  // are near the screen; the browser suites hold the same over a real layout.
+  const watched = new Map<Element, () => void>();
+  class Observer {
+    readonly elements: Element[] = [];
+    constructor(readonly callback: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe(element: Element) {
+      this.elements.push(element);
+      this.callback([{ isIntersecting: false }]);
+      watched.set(element, () => this.callback([{ isIntersecting: true }]));
+    }
+    disconnect() {
+      for (const element of this.elements) watched.delete(element);
+    }
+  }
+  const { IntersectionObserver: was } = globalThis;
+  const measure = HTMLElement.prototype.getBoundingClientRect;
+  Object.assign(globalThis, { IntersectionObserver: Observer });
+  HTMLElement.prototype.getBoundingClientRect = () => new DOMRect(0, 5000, 100, 1);
+  try {
+    await go("#/");
+    const live = createStaticSource({ documents });
+    const asked: string[] = [];
+    const container = render(
+      <BudgetExplorer
+        source={{
+          list: (query, options) => {
+            asked.push(`list ${query.state?.join() ?? "any"}`);
+            return live.list(query, options);
+          },
+          tree: (query, options) => live.tree(query, options),
+          budget: (query, options) => live.budget(query, options),
+          change: (query, options) => live.change(query, options),
+          shifts: (query, options) => {
+            asked.push("shifts");
+            return live.shifts(query, options);
+          },
+        }}
+      />,
+    );
+    const waiting = () => [...container.querySelectorAll(".obs-not-reached")];
+    await until(
+      () => text(container).includes("Open regressions") && waiting().some((at) => watched.has(at)),
+      "showed the first screen",
+    );
+    expect(asked).not.toContain("shifts");
+    expect(asked).not.toContain("list fixed,accepted,better");
+    expect(text(container)).not.toContain("Top changes");
+    await act(async () => {
+      for (const at of waiting()) watched.get(at)?.();
+    });
+    await until(
+      () =>
+        text(container).includes("Top changes") &&
+        text(container).includes("When budgets shifted") &&
+        text(container).includes("Not measured"),
+      "drew the sections reached",
+    );
+    expect(asked).toContain("shifts");
+    expect(asked).toContain("list fixed,accepted,better");
+    expect(waiting()).toEqual([]);
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = measure;
+    Object.assign(globalThis, { IntersectionObserver: was });
   }
 });
 
@@ -304,6 +418,42 @@ test("over a live server, the provider looks when a page opens, when a person re
   expect(container.querySelector("#busy")?.textContent).toBe("false");
 });
 
+test("a later result updates a list where it stands, and a row its reader opened stays open", async () => {
+  const changing = new FixtureHistory();
+  const server = await serveHistory(changing);
+  try {
+    setSystemTime(new Date("2026-01-09T09:00:00Z"));
+    const source = createHttpSource({ baseUrl: `${server.url}/api`, fetch: nativeFetch });
+    await go(hrefOf({ page: "unit", unit: SITE }));
+    const container = render(<BudgetExplorer source={source} autoRefresh={false} />);
+    const row = () =>
+      container.querySelector(
+        `main li.obs-row[data-id="lcp-ms"][data-file="pages/home/budgets.yaml"]`,
+      );
+    const toggle = () => row()?.querySelector<HTMLButtonElement>(".obs-row-toggle");
+    await until(() => text(container).includes("2026-01-09 05:10 UTC"), "listed what is held");
+    await act(async () => toggle()?.click());
+    const opened = row();
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+    changing.later(1);
+    const look = [...container.querySelectorAll("button")].find(
+      (each) => each.textContent === "Look for newer results",
+    );
+    await act(async () => look?.click());
+    await until(
+      () => row()?.textContent?.includes("2026-01-09 06:10 UTC") === true,
+      "listed the later result",
+    );
+    // Compared here rather than by the matcher, which prints both whole documents to differ.
+    expect(row() === opened).toBe(true);
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+  } finally {
+    await go("#/");
+    await server.close();
+    changing.dispose();
+  }
+});
+
 test("with autoRefresh off, the provider looks only when asked, and a failed look keeps what it shows", async () => {
   const failing = createHttpSource({ baseUrl: `${served.url}/api`, fetch: nativeFetch });
   const source = { ...failing, refresh: () => Promise.reject(new Error("the host refused")) };
@@ -337,6 +487,115 @@ test("a static source has no refresh, and the provider asks it for none", async 
   await until(() => container.querySelector("#at")?.textContent !== "loading", "read the budget");
   await act(async () => container.querySelector("button")?.click());
   expect(container.querySelector("#look")?.textContent).toBe("never");
+});
+
+test("leaving a page before it is answered withdraws its questions, and returning asks them anew", async () => {
+  // Every question of the repository's page waits, as behind a slow server, until `slow` ends.
+  const waiting: { route: string; withdrawn: boolean }[] = [];
+  let slow = true;
+  const fetch: Fetch = async (input, init) => {
+    if (slow && !input.includes("/budget?")) {
+      const question = { route: new URL(input).pathname, withdrawn: false };
+      waiting.push(question);
+      await new Promise((_, reject) =>
+        init?.signal?.addEventListener("abort", () => {
+          question.withdrawn = true;
+          reject(new Error("withdrawn"));
+        }),
+      );
+    }
+    return nativeFetch(input, init);
+  };
+  await go(hrefOf({ page: "unit", unit: SITE }));
+  const source = createHttpSource({ baseUrl: `${served.url}/api`, fetch });
+  const container = render(<BudgetExplorer source={source} autoRefresh={false} />);
+  const ofThePage = () =>
+    waiting.filter(({ route }) => route === "/api/list" || route === "/api/tree");
+  await until(() => ofThePage().length >= 2, "asked for the repository's list and tree");
+  expect(waiting.filter((each) => each.withdrawn)).toEqual([]);
+  await go(hrefOf({ page: "budget", unit: SITE, file: "pages/home/budgets.yaml", id: "lcp-ms" }));
+  await until(
+    () => container.querySelector("[data-part=point]") !== null,
+    "showed the budget while the page left was unanswered",
+  );
+  expect(waiting.some(({ route, withdrawn }) => route === "/api/list" && withdrawn)).toBe(true);
+  slow = false;
+  await go(hrefOf({ page: "unit", unit: SITE }));
+  await until(
+    () => container.querySelector(`ul[aria-label="Top changes of ${SITE}"] li.obs-row`) !== null,
+    "showed the repository once returned to",
+  );
+  expect(container.querySelector("[role=alert]")).toBeNull();
+});
+
+/** A server that answers nothing, and what each request it holds was asked and whether its
+ * client has hung up. */
+async function holdingServer() {
+  const held: { path: string; hungUp: boolean }[] = [];
+  const server = createServer((request, response) => {
+    const entry = { path: new URL(request.url ?? "/", "http://held").pathname, hungUp: false };
+    held.push(entry);
+    response.on("close", () => {
+      entry.hungUp = true;
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("it listens on no port");
+  return {
+    held,
+    url: `http://127.0.0.1:${address.port}`,
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+/** A view of one budget, while it is shown. */
+function OneBudget(): ReactNode {
+  useBudgetStory({ unit: SITE, file: "pages/home/budgets.yaml", id: "lcp-ms" });
+  return null;
+}
+
+/** Two views of the same budget, and a button that closes one. */
+function TwoViews(): ReactNode {
+  const [views, setViews] = useState(["first", "second"]);
+  return (
+    <div>
+      <button type="button" onClick={() => setViews(views.slice(1))}>
+        Close one
+      </button>
+      {views.map((view) => (
+        <OneBudget key={view} />
+      ))}
+    </div>
+  );
+}
+
+test("a question two views share stays with the server until the last of them leaves, which hangs up", async () => {
+  const server = await holdingServer();
+  try {
+    const container = render(
+      <BudgetDataProvider
+        source={createHttpSource({ baseUrl: `${server.url}/api`, fetch: nativeFetch })}
+        autoRefresh={false}
+      >
+        <TwoViews />
+      </BudgetDataProvider>,
+    );
+    await until(() => server.held.length > 0, "asked the server");
+    const closeOne = () => act(async () => container.querySelector("button")?.click());
+    await closeOne();
+    // Long past the turn in which a question nobody wants is withdrawn.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(server.held).toEqual([{ path: "/api/budget", hungUp: false }]);
+    await closeOne();
+    await until(() => server.held[0]?.hungUp === true, "hung up once nobody waited");
+    expect(server.held).toHaveLength(1);
+  } finally {
+    server.close();
+  }
 });
 
 test("the explorer over live data looks when asked and says when a look failed", async () => {

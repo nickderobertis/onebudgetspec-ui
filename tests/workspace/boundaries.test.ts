@@ -24,6 +24,7 @@ test.each([
   "explorer",
   "explorer-e2e",
   "release-e2e",
+  "source-scan",
   "workspace",
 ])("%s is within its boundaries", (project) => {
   expect(check(project)).toEqual({ status: 0, stderr: "" });

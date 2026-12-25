@@ -44,6 +44,9 @@ export type Analysis = HistoryTree["analysis"];
 export type AnalysisSetting = Analysis["confidence"];
 /** One unit a list answered for. */
 export type ListedUnit = HistoryList["units"][number];
+/** What a document says of a unit whose history cannot be given whole: one of the two is set, and
+ * the document then holds nothing of that unit. Neither is set where its history is available. */
+export type UnavailableCause = Pick<ListedUnit, "past_fold_limit" | "listing_incomplete">;
 /** One measurement of a budget. */
 export type BudgetPoint = HistoryBudget["points"][number];
 /** One baseline step of a budget's story. */
@@ -137,13 +140,20 @@ export interface RefreshQuery {
   units?: string[];
 }
 
+/** How a question is asked. */
+export interface AskOptions {
+  /** Aborted once no view waits for the answer any more, as when a person leaves the page that
+   * asked: a source that can withdraw the question should, so the next page's is answered sooner. */
+  signal?: AbortSignal;
+}
+
 /** Where budget history comes from: a live server, exported files or documents in memory. */
 export interface BudgetDataSource {
-  list(q: ListQuery): Promise<HistoryList>;
-  tree(q: TreeQuery): Promise<HistoryTree>;
-  budget(q: BudgetQuery): Promise<HistoryBudget>;
-  shifts(q: ShiftsQuery): Promise<HistoryShifts>;
-  change(q: ChangeQuery): Promise<HistoryChange>;
+  list(q: ListQuery, options?: AskOptions): Promise<HistoryList>;
+  tree(q: TreeQuery, options?: AskOptions): Promise<HistoryTree>;
+  budget(q: BudgetQuery, options?: AskOptions): Promise<HistoryBudget>;
+  shifts(q: ShiftsQuery, options?: AskOptions): Promise<HistoryShifts>;
+  change(q: ChangeQuery, options?: AskOptions): Promise<HistoryChange>;
   /** Look for newer results; absent when the data is static. */
   refresh?(q: RefreshQuery): Promise<{ changed: string[] }>;
 }

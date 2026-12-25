@@ -4,6 +4,7 @@
 // the command line's own JSON.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
+  appendFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -166,6 +167,34 @@ export class FixtureHistory {
     const site = join(this.host, "site");
     rmSync(site, { recursive: true, force: true });
     cpSync(join(this.host, `later-${n}`), site, { recursive: true });
+  }
+
+  /** The site as it stands once two more base pushes saved their results and no compact file,
+   * read by settings that fold one: more than a reader folds, so its history is unavailable. */
+  pastFoldLimit(): void {
+    const site = join(this.host, "site");
+    const commits = join(this.host, "later-2", "commits.json");
+    const results = join(site, "artifacts", "budget-results.json");
+    // Both files are the generator's own, in the provider's shapes.
+    const newest = JSON.parse(readFileSync(commits, "utf8")) as {
+      sha: string;
+      committed_at: string;
+    }[];
+    const pushed = newest.slice(0, 2).map(({ sha, committed_at }) => ({
+      key: `results-${sha}`,
+      ref: "main",
+      head_sha: sha,
+      created_at: committed_at,
+    }));
+    cpSync(commits, join(site, "commits.json"));
+    writeFileSync(
+      results,
+      JSON.stringify([...pushed, ...JSON.parse(readFileSync(results, "utf8"))]),
+    );
+    appendFileSync(
+      join(this.root, "onebudgetspec.yaml"),
+      "checkpoints: {every: 1, fold_limit: 1}\n",
+    );
   }
 
   /** Every request the provider received, by its op. */

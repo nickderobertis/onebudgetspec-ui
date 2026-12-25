@@ -86,7 +86,9 @@
       },
       {
         "env": "COVERAGE_UNIT_IGNORE_REGEX"
-      }
+      },
+      "{workspaceRoot}/packages/ui/test/fixtures/host/**/*",
+      "{workspaceRoot}/packages/ui/test/fixtures/provider.mjs"
     ]
   }
 }

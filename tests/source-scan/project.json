@@ -1,0 +1,63 @@
+{
+  "name": "source-scan",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "tests/source-scan",
+  "tags": ["scope:repo", "type:tooling"],
+  "implicitDependencies": [
+    "explorer",
+    "explorer-e2e",
+    "onebudgetspec-ui",
+    "onebudgetspec-ui-e2e",
+    "onebudgetspec-ui-root",
+    "release-e2e",
+    "report-job",
+    "ui",
+    "ui-e2e",
+    "workspace"
+  ],
+  "targets": {
+    "test": {
+      "command": "bun test",
+      "options": {
+        "cwd": "tests/source-scan"
+      },
+      "cache": true,
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ],
+      "outputs": []
+    },
+    "lint": {
+      "command": "bunx biome check --error-on-warnings tests/source-scan && node scripts/check-boundaries.mjs source-scan",
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml",
+        "{workspaceRoot}/scripts/check-boundaries.mjs"
+      ]
+    },
+    "format": {
+      "command": "bunx biome check --write tests/source-scan"
+    },
+    "typecheck": {
+      "command": "bunx tsc --noEmit -p tests/source-scan/tsconfig.json",
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    }
+  },
+  "namedInputs": {
+    "testInputs": ["cargoTestInputs", "{projectRoot}/**/*"]
+  }
+}
