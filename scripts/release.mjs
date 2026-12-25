@@ -27,7 +27,8 @@
 //
 // ONEBUDGETSPEC_UI_REGISTRY_NPM, ONEBUDGETSPEC_UI_REGISTRY_PYPI and
 // ONEBUDGETSPEC_UI_REGISTRY_CRATES replace the origin each registry's release document is read
-// from, for the suite's local server; uploads and installs always go to the real registries.
+// from, for the suite's local server. Uploads and installs go where npm, pip, maturin and cargo
+// are configured to send them: the real registries, unless the suite's own settings say otherwise.
 //
 // One line per phase on success. Exit codes: 0 done; 1 a step failed; 2 usage.
 import { spawnSync } from "node:child_process";
@@ -437,10 +438,8 @@ export function testInstallNpm(source, version) {
 }
 
 // `cargo package` verifies what it packs by building those sources alone, which is the build
-// `cargo install` runs, so a crate that would not install fails this phase. The binary those
-// sources make is run by the install journeys from the wheel, which maturin builds from the
-// same crate. A committed `cargo install` journey would compile the crate once more, minutes
-// per run, to reach no path these do not, so none exists.
+// `cargo install` runs, so a crate that would not install fails this phase. On Linux the install
+// journeys then run `cargo install` on the published crate, reusing what this build compiled.
 function buildCrate(ctx) {
   run("cargo", ["package", "--locked", "--allow-dirty", "-p", CRATE_NAME], {
     cwd: ctx.root,
@@ -485,11 +484,11 @@ function stageHostWheel(ctx) {
 }
 
 // The uploads (maturin, npm and cargo publish, gh release upload) and the installs back from
-// the registries need this repository's publishing credentials and the real registries, so no
-// committed test runs them: a journey would publish for real. Their proof is release.yml's own
-// `verify` phase. What the phases read from the registries before deciding is held by the
-// local-registry tests in tests/release/refusals.test.ts, and the build phases by the staged
-// release and install journeys there.
+// the registries are run by tests/release/published.ts against stand-in registries and a
+// stand-in gh, since a journey against the real ones would publish for real; the real ones are
+// proved by release.yml's own `verify` phase. What the phases read from the registries before
+// deciding is held by the local-registry tests in tests/release/refusals.test.ts, and the build
+// phases by the staged release and install journeys there.
 async function buildJobPhase(ctx, job, phase) {
   if (phase === "build") {
     setVersion(ctx.root, ctx.version);

@@ -2,7 +2,7 @@
 // on this host's platform build job, then `just release publish build` — from a scratch copy
 // of this checkout moved to a test version, so the checkout the suite runs in is never
 // rewritten and a version that is not the tree's is exercised.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -35,6 +35,34 @@ export function run(command: string, args: string[], cwd = root, env = {}): Ran 
     shell,
   });
   return { status: done.status, stdout: done.stdout ?? "", stderr: done.stderr ?? "" };
+}
+
+/** {@link run} without blocking, so a stand-in server in this process answers the command. */
+export async function runAsync(
+  command: string,
+  args: string[],
+  cwd = root,
+  env: Record<string, string> = {},
+): Promise<Ran> {
+  const shell = WINDOWS && ["npm", "just"].includes(command);
+  const child = spawn(command, shell ? forCmd(args, `${command} could not run`) : args, {
+    cwd,
+    env: { ...process.env, ...env },
+    shell,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const ended = new Promise<number | null>((done, failed) => {
+    child.on("error", failed);
+    child.on("close", done);
+  });
+  const said = ["", ""];
+  [child.stdout, child.stderr].forEach((stream, at) => {
+    stream.setEncoding("utf8").on("data", (chunk: string) => {
+      said[at] += chunk;
+    });
+  });
+  const status = await ended;
+  return { status, stdout: said[0] ?? "", stderr: said[1] ?? "" };
 }
 
 export function ok(ran: Ran, what: string): string {

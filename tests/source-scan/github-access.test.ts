@@ -27,6 +27,7 @@ const MAY: Record<string, string> = {
   "scripts/set-version.mjs": "tells a person how to restore what it wrote",
   "scripts/setup-llmlint.sh": "finds the checkout to install the linter in",
   "tests/release/forge.ts": "is the release tests' stand-in for GitHub",
+  "tests/release/main-history.ts": "drives a release in a clone",
   "tests/release/release-plz.test.ts": "drives a release in a clone",
   "tests/release/support.ts": "copies the tracked tree for the release tests",
   "tests/workspace/budget-report-job.test.ts": "runs the budget report over a scratch checkout",
