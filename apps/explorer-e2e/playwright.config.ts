@@ -2,7 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 // Every journey starts its own GitHub stand-in and its own `onebudgetspec-ui serve`, each on a
 // port the system chooses, so two checkouts on one host never answer each other's browser.
-// The scale journeys time pages and read a server's memory, so they run alone, after the rest.
+// The scale journeys time pages and read a server's memory, so they run alone: each measured
+// project waits for the one before, since projects side by side share the machine's workers.
 const linux = process.platform === "linux";
 
 export default defineConfig({
@@ -24,9 +25,15 @@ export default defineConfig({
         },
         { name: "phone", testMatch: /phone/, use: { ...devices["Pixel 7"] } },
         {
-          name: "measured",
-          testMatch: [/scale/, /requests/],
+          name: "requests",
+          testMatch: /requests/,
           dependencies: ["desktop", "phone"],
+          use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+        },
+        {
+          name: "scale",
+          testMatch: /scale/,
+          dependencies: ["requests"],
           use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
         },
       ]
