@@ -18,10 +18,12 @@ import {
   workflowSteps,
 } from "./main-history";
 import { SECRETS, StandInRegistries } from "./registries";
-import { ok, root, runAsync, stage } from "./support";
+import { BUILD_ENV, ok, runAsync, type Staged, stage, stagedIn } from "./support";
 
 export interface Published {
   version: string;
+  /** The files the build phases staged, which outlive `stop`. */
+  staged: Staged;
   /** What pip, npm and cargo are asked to install, under `env`. */
   wheel: string[];
   npm: string;
@@ -79,7 +81,7 @@ async function releaseFromMain(): Promise<Published> {
       ...registries.environment(),
       PATH: clone.env.PATH ?? "",
       RELEASE_E2E_GH_LOG: clone.ghLog,
-      CARGO_TARGET_DIR: join(root, "target", "release-journey"),
+      ...BUILD_ENV,
     };
     await runReleaseJob(job, tag, clone.work, env);
     for (const other of Object.keys(BUILD_JOBS).filter((name) => name !== job)) {
@@ -91,6 +93,8 @@ async function releaseFromMain(): Promise<Published> {
     await runReleaseJob("publish", tag, clone.work, env);
     return {
       version,
+      // Where scripts/release.mjs stages without --out, as release.yml runs it.
+      staged: stagedIn(join(clone.work, "target", "release-stage"), version),
       wheel: [`onebudgetspec-ui-cli==${version}`],
       npm: `@onebudgetspec/ui@${version}`,
       env,
@@ -107,10 +111,21 @@ async function releaseFromMain(): Promise<Published> {
   }
 }
 
-/** The release the install journeys install from; `stop` its servers once they are done. */
-export async function publishRelease(): Promise<Published> {
+async function makeRelease(): Promise<Published> {
   if (LINUX) return releaseFromMain();
   const version = "1.2.3";
-  const { wheel, npm } = stage(version);
-  return { version, wheel: ["--no-index", wheel], npm, env: {}, stop: () => {} };
+  const staged = stage(version);
+  const { wheel, npm } = staged;
+  return { version, staged, wheel: ["--no-index", wheel], npm, env: {}, stop: () => {} };
+}
+
+let release: Promise<Published> | undefined;
+
+/**
+ * The one release the suite makes, whichever file asks first; the rest share it. The install
+ * journeys `stop` its servers once they have installed from them.
+ */
+export function publishRelease(): Promise<Published> {
+  release ??= makeRelease();
+  return release;
 }

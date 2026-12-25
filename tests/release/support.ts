@@ -104,6 +104,30 @@ const only = (dir: string, suffix: string) => {
   return join(dir, name);
 };
 
+/** The artifacts at `version` that the build phases of the release jobs staged in `dir`. */
+export const stagedIn = (dir: string, version: string): Staged => ({
+  version,
+  dir,
+  npm: only(join(dir, "npm"), ".tgz"),
+  wheel: only(join(dir, "wheels"), ".whl"),
+  crate: only(join(dir, "crate"), ".crate"),
+});
+
+/**
+ * How every staging builds. In the checkout's own target/, so verifying the packaged crate, and
+ * installing it, reuse the dependencies `cargo build` compiled there, which CI restores, rather
+ * than compiling the whole graph again. That leaves target/debug's binary at a test version
+ * until the next `cargo build`, which each project that runs one starts with.
+ *
+ * The wheel's binary is built unoptimised, for a fraction of the compiling: optimising changes
+ * no version, page or option these journeys read, and release.yml's build phase installs and
+ * runs the optimised wheel before it uploads it.
+ */
+export const BUILD_ENV = {
+  CARGO_TARGET_DIR: join(root, "target"),
+  CARGO_PROFILE_RELEASE_OPT_LEVEL: "0",
+};
+
 const stagings = new Map<string, Staged>();
 
 /** Stage every artifact at `version` with the release jobs' own commands, once per version. */
@@ -114,22 +138,14 @@ export function stage(version: string): Staged {
   if (!job) throw new Error(`no release build job builds on ${process.platform}-${process.arch}`);
   const checkout = copyCheckout();
   const dir = scratch(`stage-${version}`);
-  // One target directory for every copy, so a second version recompiles only the crate.
-  const env = { CARGO_TARGET_DIR: join(root, "target", "release-journey") };
   for (const [releaseJob, phase] of [
     [job, "build"],
     ["publish", "build"],
   ] as const) {
     const args = ["release", releaseJob, phase, "--tag", `v${version}`, "--root", checkout];
-    ok(run("just", [...args, "--out", dir], root, env), `just ${args.join(" ")}`);
+    ok(run("just", [...args, "--out", dir], root, BUILD_ENV), `just ${args.join(" ")}`);
   }
-  const staged = {
-    version,
-    dir,
-    npm: only(join(dir, "npm"), ".tgz"),
-    wheel: only(join(dir, "wheels"), ".whl"),
-    crate: only(join(dir, "crate"), ".crate"),
-  };
+  const staged = stagedIn(dir, version);
   stagings.set(version, staged);
   return staged;
 }
