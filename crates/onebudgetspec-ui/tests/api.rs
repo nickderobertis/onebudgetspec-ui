@@ -130,6 +130,86 @@ impl Fixture {
         std::fs::write(listed, json!(results).to_string()).unwrap();
     }
 
+    /// Save the site's newest base push as its rolling entry, written by the released
+    /// `onebudgetspec history roll` as a base push's own job writes it.
+    fn roll_the_newest_push(&self) {
+        let site = self.root.path().join("host/site");
+        let read = |name: &str| -> Value {
+            serde_json::from_slice(&std::fs::read(site.join(name)).unwrap()).unwrap()
+        };
+        let newest = read("commits.json")[0].clone();
+        let sha = newest["sha"].as_str().unwrap();
+        // The push's own run: the saved change's, had it been measured on the base commit.
+        let mut run = read("files/results-pull-12/budget-run.json");
+        run["head_sha"] = newest["sha"].clone();
+        run["run_id"] = json!("base-run");
+        let own = self.root.path().join("own-run.json");
+        std::fs::write(&own, run.to_string()).unwrap();
+        let entry = site.join("files/rolling-newest");
+        // Its own cache: a push runs in CI, not beside the reader.
+        let cache = self.root.path().join("ci-cache").display().to_string();
+        let output = Command::new(onebudgetspec())
+            .args(["history", "roll", "--unit", SITE, "--run"])
+            .arg(&own)
+            .arg("--out")
+            .arg(&entry)
+            .current_dir(self.root.path())
+            .envs(self.environment())
+            .env("ONEBUDGETSPEC_CACHE_DIR", cache)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "history roll: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        std::fs::write(
+            site.join("artifacts/budget-history-rolling.json"),
+            json!([{
+                "key": "rolling-newest", "ref": "main", "head_sha": sha,
+                "created_at": newest["committed_at"],
+            }])
+            .to_string(),
+        )
+        .unwrap();
+    }
+
+    /// Save another result of the change `feature/twelve`, on the head `head`.
+    fn save_a_result_of_the_change(&self, head: &str) {
+        let site = self.root.path().join("host/site");
+        let listed = site.join("artifacts/budget-results.json");
+        let mut results: Vec<Value> =
+            serde_json::from_slice(&std::fs::read(&listed).unwrap()).unwrap();
+        results.insert(
+            0,
+            json!({
+                "key": "results-again", "ref": "feature/twelve", "head_sha": head,
+                "created_at": "2026-01-09T08:00:00Z",
+            }),
+        );
+        std::fs::write(listed, json!(results).to_string()).unwrap();
+        let saved = site.join("files/results-pull-12/budget-run.json");
+        let mut run: Value = serde_json::from_slice(&std::fs::read(saved).unwrap()).unwrap();
+        run["head_sha"] = json!(head);
+        let files = site.join("files/results-again");
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::write(files.join("budget-run.json"), run.to_string()).unwrap();
+    }
+
+    /// What the provider was asked so far, each request as its `op` and artifact or key.
+    fn asked(&self) -> Vec<String> {
+        std::fs::read_to_string(self.root.path().join("host/requests.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter_map(|line| {
+                let what = [&line["artifact"], &line["key"]];
+                let what = what.into_iter().find_map(Value::as_str).unwrap_or_default();
+                Some(format!("{} {what}", line["op"].as_str()?))
+            })
+            .collect()
+    }
+
     /// The released command line's JSON answer to `args`, over this fixture's cache.
     fn cli(&self, args: &[&str]) -> Value {
         let (code, answer, stderr) = self.cli_ending(args);
@@ -585,6 +665,55 @@ async fn a_refresh_reports_what_changed_and_keeps_quiet_after_a_look() {
     let (status, body) = ask(&router, "POST", "/refresh", "").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["changed"], json!([]), "{body}");
+}
+
+/// A repository whose base pushes save rolling entries is read from one listing, which holds no
+/// change's result: once a change of it is asked about, a refresh lists those too, so a result
+/// saved since is found by the refresh and the question itself asks for nothing but it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refresh_looks_for_the_results_of_a_change_beside_a_rolling_history() {
+    let fixture = Fixture::new();
+    fixture.roll_the_newest_push();
+    let before = fixture.asked().len();
+    let api = BudgetApi::builder()
+        .config(fixture.sources(&[]))
+        .quiet(Duration::ZERO)
+        .build()
+        .unwrap();
+    let router = api.router();
+    let site = [SITE.to_owned()];
+    let since = |mark: usize| fixture.asked().split_off(mark);
+    api.refresh(&site).await.unwrap();
+    assert_eq!(
+        since(before),
+        ["entries budget-history-rolling", "entry rolling-newest"]
+    );
+
+    let asked = format!(
+        "/change?unit={}&ref=feature%2Ftwelve",
+        SITE.replace('/', "%2F")
+    );
+    let change = get(&router, &asked).await;
+    assert_eq!(change["head"], PULL_HEAD, "{change}");
+
+    // Nothing new: the refresh looks at both listings, and the question after it at none.
+    let mark = fixture.asked().len();
+    let looked = api.refresh(&site).await.unwrap();
+    assert_eq!((looked.changed.len(), looked.charged), (0, 0), "{looked:?}");
+    let both = ["entries budget-history-rolling", "entries budget-results"];
+    assert_eq!(since(mark), both);
+    get(&router, &asked).await;
+    assert_eq!(since(mark), both);
+
+    let again = "3434343434343434343434343434343434343434";
+    fixture.save_a_result_of_the_change(again);
+    let held = get(&router, &asked).await;
+    assert_eq!(held["head"], PULL_HEAD, "{held}");
+    assert_eq!(since(mark), both);
+    let looked = api.refresh(&site).await.unwrap();
+    assert_eq!(looked.changed, site, "{looked:?}");
+    let change = get(&router, &asked).await;
+    assert_eq!(change["head"], again, "{change}");
 }
 
 /// A repository measured on one quiet host: a refresh says it changed once `check --record` has

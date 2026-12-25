@@ -55,8 +55,9 @@ use onebudgetspec_core::history::provider::{
 };
 use onebudgetspec_core::history::{
     self, BudgetQuery, BudgetState, CacheChoice, ChangeQuery, ChangeRowsQuery, Cursor, Filter,
-    HistoryBudget, HistoryChange, HistoryList, HistorySetup, HistoryShifts, HistoryTree, ListQuery,
-    Measurements, QueryError, Reader, ShiftsQuery, Sort, Store, TreeQuery, Unit,
+    HistoryBudget, HistoryChange, HistoryError, HistoryList, HistorySetup, HistoryShifts,
+    HistoryTree, ListQuery, Measurements, QueryError, Reader, ShiftsQuery, Sort, Store, TreeQuery,
+    Unit,
 };
 use onebudgetspec_plugin_onevcs::OnevcsProvider;
 use serde::{Deserialize, Serialize};
@@ -318,6 +319,7 @@ impl BudgetApiBuilder {
                 quiet: self.quiet,
                 turns: Arc::new(tokio::sync::Semaphore::new(READS_AT_ONCE)),
                 looks: Mutex::new(HashMap::new()),
+                changes: Mutex::new(HashMap::new()),
             }),
         })
     }
@@ -424,6 +426,9 @@ struct Inner {
     turns: Arc<tokio::sync::Semaphore>,
     /// Each unit's look: held while one runs, so two never run at once.
     looks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Look>>>>,
+    /// The branch or pull request last asked about of each repository a change was asked of:
+    /// a look at one lists its results too, which a rolling history's own look does not.
+    changes: Mutex<HashMap<String, String>>,
 }
 
 /// What the API remembers of a unit's last look.
@@ -540,6 +545,11 @@ impl BudgetApi {
     /// As [`BudgetApi::list`].
     pub async fn change(&self, query: ChangeRowsQuery) -> Result<HistoryChange, ApiError> {
         self.known(std::slice::from_ref(&query.unit))?;
+        self.inner
+            .changes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(query.unit.clone(), query.change.reference.clone());
         self.ask(move |reader| history::query::change(reader, &query))
             .await
     }
@@ -693,11 +703,21 @@ impl Inner {
             (false, Some(mark)) => Some(mark),
             (false, None) => Some(self.mark(unit)?),
         };
-        let refreshed = history::refresh(&self.store, std::slice::from_ref(unit))
-            .map_err(|error| ApiError::new(ErrorCode::History, error.reason))?;
-        let charged = refreshed.iter().fold(0_u32, |charged, looked| {
-            charged.saturating_add(looked.cost.charged())
-        });
+        let failed = |error: HistoryError| ApiError::new(ErrorCode::History, error.reason);
+        let spent = self.store.spent();
+        history::refresh(&self.store, std::slice::from_ref(unit)).map_err(failed)?;
+        let asked = self
+            .changes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&unit.repository)
+            .cloned();
+        if let Some(reference) = asked {
+            // Asked for the listing it makes where the refresh made none, so that the page's
+            // next question about the change reads the cache.
+            history::held_branch_head(&self.store, unit, &reference).map_err(failed)?;
+        }
+        let charged = self.store.spent().since(spent).charged();
         match before {
             None => Ok((charged > 0, None)),
             Some(before) => {
