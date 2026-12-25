@@ -13,6 +13,8 @@ export interface Consumer {
   url: string;
   history: FixtureHistory;
   served: Served;
+  /** Stop the server, and start it again at the same address when the answer is called. */
+  stop: () => Promise<() => Promise<void>>;
   close: () => Promise<void>;
 }
 
@@ -20,18 +22,25 @@ export interface Consumer {
 export async function serveConsumer(): Promise<Consumer> {
   const history = new FixtureHistory();
   const exported = history.export(join(history.root, "export"));
-  const served = await serveHistory(history, { files: (path) => consumerFile(path, exported) });
-  return {
-    url: served.url,
+  const files = (path: string) => consumerFile(path, exported);
+  const consumer = { served: await serveHistory(history, { files }) };
+  const { url } = consumer.served;
+  return Object.assign(consumer, {
+    url,
     history,
-    served,
+    stop: async () => {
+      await consumer.served.close();
+      return async () => {
+        consumer.served = await serveHistory(history, { files, port: Number(new URL(url).port) });
+      };
+    },
     close: async () => {
-      await served.close();
+      await consumer.served.close();
       // Every command line the server started has exited before its folder goes.
       await history.settle();
       history.dispose();
     },
-  };
+  });
 }
 
 /** The time every journey's page runs at: an hour after the site's newest commit held. */

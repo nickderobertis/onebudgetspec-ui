@@ -148,61 +148,69 @@ test("a list read to its end stays while its newer results are read, says when t
   page,
 }) => {
   await open(page, `live.html#/unit/${encodeURIComponent(SITE)}`);
-  const main = page.getByRole("main");
-  const rows = main
+  const top = page.getByRole("region", { name: /^Top changes/ });
+  const rows = top
     .getByRole("list", { name: "Top changes of acme/site", exact: true })
     .getByRole("listitem");
   const lcp = rows.filter({ has: page.getByRole("link", { name: "lcp-ms", exact: true }) });
   // The list reads on by itself as the button at its end nears the view.
-  const more = main.getByRole("button", { name: "Show more" });
+  const more = top.getByRole("button", { name: "Show more" });
   const readToEnd = () =>
     expect(async () => {
       if ((await more.count()) > 0) await more.scrollIntoViewIfNeeded({ timeout: 1_000 });
       await expect(more).toHaveCount(0, { timeout: 500 });
     }).toPass({ timeout: 20_000 });
+  /** Asks for newer results, and holds the list's own request for them until released. */
+  const lookHoldingTheList = async () => {
+    const topChanges = /\/api\/list\?.*limit=10(&|$)/;
+    let send = () => {};
+    const held = new Promise<void>((resolve) => {
+      send = resolve;
+    });
+    await page.route(topChanges, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const asked = page.waitForRequest(topChanges);
+    await page.getByRole("button", { name: "Look for newer results" }).click();
+    await asked;
+    return async () => {
+      send();
+      await page.unrouteAll({ behavior: "wait" });
+    };
+  };
   await expect(rows).toHaveCount(10);
   await settled(page);
 
   // The reader reaches the first page's end while newer results are awaited: the rows stay, and
   // the list reads on once they come, though as many rows took their place.
   consumer.history.later(1);
-  let answer = () => {};
-  const held = new Promise<void>((resolve) => {
-    answer = resolve;
-  });
-  const topChanges = /\/api\/list\?.*limit=10(&|$)/;
-  await page.route(topChanges, async (route) => {
-    await held;
-    await route.continue();
-  });
-  const awaited = page.waitForRequest(topChanges);
-  await page.getByRole("button", { name: "Look for newer results" }).click();
-  await awaited;
+  let release = await lookHoldingTheList();
   await expect(rows).toHaveCount(10);
   await more.scrollIntoViewIfNeeded();
   await expect(rows).toHaveCount(10);
-  answer();
+  await release();
   await expect.poll(() => rows.count()).toBeGreaterThan(10);
-  await page.unroute(topChanges);
   await readToEnd();
   const whole = await rows.allInnerTexts();
   expect(new Set(whole).size).toBe(whole.length);
   await expect(lcp).toContainText(LATER_1);
 
-  // Newer results the network loses leave every row, with why, and a way to read them again.
+  // Newer results whose server stops before they are read leave every row, with why, and a way to read them again.
   consumer.history.later(2);
-  await page.route(topChanges, (route) => route.abort("connectionreset"));
-  await page.getByRole("button", { name: "Look for newer results" }).click();
-  await expect(main.getByRole("alert")).toContainText("could not reach");
+  release = await lookHoldingTheList();
+  const start = await consumer.stop();
+  await release();
+  await expect(top.getByRole("alert")).toContainText("could not reach");
   expect(await rows.allInnerTexts()).toEqual(whole);
   await expect(more).toBeVisible();
-  await page.unroute(topChanges);
+  await start();
   await expect(async () => {
     await page.evaluate(() => window.scrollTo(0, 0));
     if ((await more.count()) > 0) await more.scrollIntoViewIfNeeded({ timeout: 1_000 });
     await expect(lcp).toContainText(LATER_2, { timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
-  await expect(main.getByRole("alert")).toHaveCount(0);
+  await expect(top.getByRole("alert")).toHaveCount(0);
   await readToEnd();
   const again = await rows.allInnerTexts();
   expect(new Set(again).size).toBe(again.length);
