@@ -542,9 +542,14 @@ function OverviewPage({
   );
 }
 
+/** The rows a page of the overview's open regressions holds: what a desktop's first screen shows
+ * and a little more, so that no row past it is drawn before that screen is. The rest is read as
+ * the reader nears its end. */
+const FIRST_SCREEN_ROWS = 12;
+
 /** The first screen's question: every open regression passing `filter`, in `sort`'s order. */
 function worseQueryOf(filter: { search?: string; label?: string[] }, sort: BudgetSort) {
-  return { ...filter, state: ["worse" as const], sort, limit: 25 };
+  return { ...filter, state: ["worse" as const], sort, limit: FIRST_SCREEN_ROWS };
 }
 
 /** The states of a change other than an open regression. */
