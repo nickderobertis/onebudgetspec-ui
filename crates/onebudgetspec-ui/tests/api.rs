@@ -1128,7 +1128,12 @@ async fn watched_api(fixture: &Fixture) -> (Watched, BudgetApi) {
 
 /// Give up on `asked` while it reads the cache, as a client that hangs up does.
 async fn give_up_while_reading(watched: &Watched, asked: tokio::task::JoinHandle<()>) {
-    while watched.reading.load(Ordering::SeqCst) == 0 {
+    give_up_while(&watched.reading, asked).await;
+}
+
+/// Give up on `asked` once `busy` counts something of it under way.
+async fn give_up_while(busy: &AtomicUsize, asked: tokio::task::JoinHandle<()>) {
+    while busy.load(Ordering::SeqCst) == 0 {
         assert!(!asked.is_finished(), "it ended before it was given up on");
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
@@ -1161,6 +1166,76 @@ async fn what_a_client_gave_up_on_still_keeps_its_turn_until_it_ends() {
         get(&router, &shop).await;
     }
     assert_eq!(watched.most.load(Ordering::SeqCst), 1);
+}
+
+/// The fixture's provider, counting how many requests are under way at once and the most there
+/// were: what tells whether two questions read together over the host cache itself.
+struct Counted {
+    provider: ProgramProvider,
+    asking: Arc<AtomicUsize>,
+    most: Arc<AtomicUsize>,
+}
+
+impl Counted {
+    fn during<T>(&self, request: impl FnOnce(&ProgramProvider) -> T) -> T {
+        let now = self.asking.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most.fetch_max(now, Ordering::SeqCst);
+        let answer = request(&self.provider);
+        self.asking.fetch_sub(1, Ordering::SeqCst);
+        answer
+    }
+}
+
+impl Provider for Counted {
+    fn workspace(&self, directory: &Path) -> Result<Workspace, ProviderError> {
+        self.during(|provider| provider.workspace(directory))
+    }
+
+    fn entries(&self, query: &EntriesQuery) -> Result<Listing, ProviderError> {
+        self.during(|provider| provider.entries(query))
+    }
+
+    fn entry(&self, unit: &str, key: &str, output: &Path) -> Result<Downloaded, ProviderError> {
+        self.during(|provider| provider.entry(unit, key, output))
+    }
+
+    fn commits(&self, query: &CommitsQuery) -> Result<CommitListing, ProviderError> {
+        self.during(|provider| provider.commits(query))
+    }
+}
+
+/// A question of one unit over the host cache itself, given up on while it fetches that unit,
+/// keeps its turn until it ends: the next question waits for it and is answered, and what the
+/// one given up on fetched is kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_question_given_up_on_over_the_host_cache_keeps_its_turn_until_it_ends() {
+    let fixture = Fixture::new();
+    let (asking, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let api = BudgetApi::builder()
+        .config(fixture.sources(&[]))
+        .provider(Counted {
+            provider: fixture.provider(),
+            asking: Arc::clone(&asking),
+            most: Arc::clone(&most),
+        })
+        .build()
+        .unwrap();
+    let router = api.router();
+    let tree = |unit: &str| format!("/tree?unit={}&until={UNTIL}", unit.replace('/', "%2F"));
+
+    let (left, uri) = (router.clone(), tree(SITE));
+    let question = tokio::spawn(async move {
+        get(&left, &uri).await;
+    });
+    give_up_while(&asking, question).await;
+    let next = get(&router, &tree(SHOP)).await;
+    assert_eq!(next["unit"], SHOP);
+    assert_eq!(most.load(Ordering::SeqCst), 1);
+
+    let fetched = fixture.asked();
+    let again = get(&router, &tree(SITE)).await;
+    assert!(!again["children"].as_array().unwrap().is_empty(), "{again}");
+    assert_eq!(fixture.asked(), fetched, "what was fetched was not kept");
 }
 
 /// A question whose client hung up stops at its next read of the cache, so the page opened next
