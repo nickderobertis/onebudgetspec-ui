@@ -690,10 +690,13 @@ async fn a_refresh_looks_for_the_results_of_a_change_beside_a_rolling_history() 
         ["entries budget-history-rolling", "entry rolling-newest"]
     );
 
-    let asked = format!(
-        "/change?unit={}&ref=feature%2Ftwelve",
-        SITE.replace('/', "%2F")
-    );
+    // Neither a refused question nor one about the base branch names a change to look for.
+    let of_site = format!("/change?unit={}", SITE.replace('/', "%2F"));
+    let (status, _) = ask(&router, "GET", &format!("{of_site}&ref=%20"), "").await;
+    assert!(status.is_client_error(), "{status}");
+    get(&router, &format!("{of_site}&ref=main&commit={LANDED}")).await;
+
+    let asked = format!("{of_site}&ref=feature%2Ftwelve");
     let change = get(&router, &asked).await;
     assert_eq!(change["head"], PULL_HEAD, "{change}");
 
@@ -776,10 +779,13 @@ async fn a_refresh_that_could_not_list_a_changes_results_says_what_changed_once_
     std::fs::write(&listed, entries.replace("rolling-newest", "rolling-again")).unwrap();
     refusing.store(true, Ordering::SeqCst);
     let only_site = json!({"units": [SITE]}).to_string();
-    let (status, failed) = ask(&router, "POST", "/refresh", &only_site).await;
-    assert_eq!(status, StatusCode::BAD_GATEWAY, "{failed}");
-    let said = failed["error"]["message"].as_str().unwrap();
-    assert!(said.contains("the host refused the results"), "{failed}");
+    // The second finds nothing newer itself, and what the first found is still to be said.
+    for _ in 0..2 {
+        let (status, failed) = ask(&router, "POST", "/refresh", &only_site).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{failed}");
+        let said = failed["error"]["message"].as_str().unwrap();
+        assert!(said.contains("the host refused the results"), "{failed}");
+    }
 
     refusing.store(false, Ordering::SeqCst);
     let site = [SITE.to_owned()];

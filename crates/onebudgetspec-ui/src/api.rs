@@ -433,7 +433,7 @@ struct Inner {
 
 /// The first change asked about of a repository: any one makes a look list every change's results.
 struct AskedChange {
-    // llmlint: ignore[invalid_states_unrepresentable] As onebudgetspec's own `ChangeQuery` holds it, a `String`, which refuses a blank one itself.
+    // llmlint: ignore[invalid_states_unrepresentable] As onebudgetspec's own `ChangeQuery` holds it, a `String`; only one that question answered is kept, and it refuses a blank one.
     reference: String,
     newer_base: NewerBase,
 }
@@ -560,16 +560,25 @@ impl BudgetApi {
     /// # Errors
     /// As [`BudgetApi::list`].
     pub async fn change(&self, query: ChangeRowsQuery) -> Result<HistoryChange, ApiError> {
-        self.known(std::slice::from_ref(&query.unit))?;
-        self.inner
-            .changes()
-            .entry(query.unit.clone())
-            .or_insert_with(|| AskedChange {
-                reference: query.change.reference.clone(),
-                newer_base: NewerBase::Said,
-            });
-        self.ask(move |reader| history::query::change(reader, &query))
-            .await
+        let units = self.known(std::slice::from_ref(&query.unit))?;
+        let (unit, reference) = (query.unit.clone(), query.change.reference.clone());
+        let answer = self
+            .ask(move |reader| history::query::change(reader, &query))
+            .await?;
+        // Asking for the base branch's own newest result lists nothing, so it is not kept.
+        if !units
+            .iter()
+            .any(|known| known.repository == unit && known.base_ref == reference)
+        {
+            self.inner
+                .changes()
+                .entry(unit)
+                .or_insert_with(|| AskedChange {
+                    reference,
+                    newer_base: NewerBase::Said,
+                });
+        }
+        Ok(answer)
     }
 
     /// `POST /refresh`: look for newer results of `units`, every unit when empty, and say
