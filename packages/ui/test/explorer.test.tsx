@@ -418,6 +418,42 @@ test("over a live server, the provider looks when a page opens, when a person re
   expect(container.querySelector("#busy")?.textContent).toBe("false");
 });
 
+test("a later result updates a list where it stands, and a row its reader opened stays open", async () => {
+  const changing = new FixtureHistory();
+  const server = await serveHistory(changing);
+  try {
+    setSystemTime(new Date("2026-01-09T09:00:00Z"));
+    const source = createHttpSource({ baseUrl: `${server.url}/api`, fetch: nativeFetch });
+    await go(hrefOf({ page: "unit", unit: SITE }));
+    const container = render(<BudgetExplorer source={source} autoRefresh={false} />);
+    const row = () =>
+      container.querySelector(
+        `main li.obs-row[data-id="lcp-ms"][data-file="pages/home/budgets.yaml"]`,
+      );
+    const toggle = () => row()?.querySelector<HTMLButtonElement>(".obs-row-toggle");
+    await until(() => text(container).includes("2026-01-09 05:10 UTC"), "listed what is held");
+    await act(async () => toggle()?.click());
+    const opened = row();
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+    changing.later(1);
+    const look = [...container.querySelectorAll("button")].find(
+      (each) => each.textContent === "Look for newer results",
+    );
+    await act(async () => look?.click());
+    await until(
+      () => row()?.textContent?.includes("2026-01-09 06:10 UTC") === true,
+      "listed the later result",
+    );
+    // Compared here rather than by the matcher, which prints both whole documents to differ.
+    expect(row() === opened).toBe(true);
+    expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
+  } finally {
+    await go("#/");
+    await server.close();
+    changing.dispose();
+  }
+});
+
 test("with autoRefresh off, the provider looks only when asked, and a failed look keeps what it shows", async () => {
   const failing = createHttpSource({ baseUrl: `${served.url}/api`, fetch: nativeFetch });
   const source = { ...failing, refresh: () => Promise.reject(new Error("the host refused")) };

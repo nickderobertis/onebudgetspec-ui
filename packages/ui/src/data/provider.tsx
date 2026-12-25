@@ -436,7 +436,8 @@ export function useBudgetChange(query: ChangeQuery | undefined): Loaded<HistoryC
   );
 }
 
-/** Every page of a list read so far, and `more()` to read the next; a new question starts over. */
+/** Every page of a list read so far, and `more()` to read the next; a new question starts over.
+ * The same question asked again, for newer results, keeps what it showed until it is answered. */
 export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList> & {
   rows: HistoryList["rows"];
   more: () => void;
@@ -447,15 +448,22 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
   const version = query?.unit?.length
     ? query.unit.map((unit) => versions[unit] ?? 0).join(",")
     : String(Object.values(versions).reduce((sum, each) => sum + each, 0));
-  const key = asked === undefined ? undefined : `pages ${JSON.stringify(asked)} v${version}`;
+  const list = asked === undefined ? undefined : `pages ${JSON.stringify(asked)}`;
+  const key = list === undefined ? undefined : `${list} v${version}`;
   const [pages, setPages] = useState<{
     key: string | undefined;
+    /** The question `pages` answer, whatever versions of its units they were read at. */
+    list: string | undefined;
     pages: HistoryList[];
+    /** Whether `pages` were read before the versions `key` names. */
+    earlier: boolean;
     error: Error | undefined;
     loading: boolean;
   }>({
     key: undefined,
+    list: undefined,
     pages: [],
+    earlier: false,
     error: undefined,
     loading: false,
   });
@@ -463,7 +471,7 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
   askedRef.current = asked;
   const leaving = useRef<(() => void)[]>([]);
   const read = useCallback(
-    (cursor: string | undefined, forKey: string) => {
+    (cursor: string | undefined, forKey: string, forList: string) => {
       const question = askedRef.current;
       if (!question || !source) return;
       const pageKey = `${forKey} c${cursor ?? ""}`;
@@ -478,16 +486,24 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
       setPages((was) =>
         was.key === forKey
           ? { ...was, loading: true }
-          : { key: forKey, pages: [], error: undefined, loading: true },
+          : {
+              key: forKey,
+              list: forList,
+              pages: was.list === forList ? was.pages : [],
+              earlier: was.list === forList,
+              error: undefined,
+              loading: true,
+            },
       );
       promise.then(
         (page) =>
           setPages((was) => {
             if (was.key !== forKey) return was;
-            const known = was.pages.some((each) => each === page);
+            const read = was.earlier ? [] : was.pages;
             return {
               ...was,
-              pages: known ? was.pages : [...was.pages, page],
+              pages: read.includes(page) ? read : [...read, page],
+              earlier: false,
               loading: false,
               error: undefined,
             };
@@ -508,19 +524,20 @@ export function useBudgetPages(query: ListQuery | undefined): Loaded<HistoryList
     [cache, source],
   );
   useEffect(() => {
-    if (key !== undefined) read(undefined, key);
+    if (key !== undefined && list !== undefined) read(undefined, key, list);
     return () => {
       for (const leave of leaving.current.splice(0)) leave();
     };
-  }, [key, read]);
+  }, [key, list, read]);
   const fresh = pages.key === key;
-  const loaded = fresh ? pages.pages : [];
+  const loaded = list !== undefined && pages.list === list ? pages.pages : [];
   const last = loaded[loaded.length - 1];
   const hasMore = last?.next_cursor !== undefined && last.next_cursor !== null;
   const more = useCallback(() => {
-    if (!key || !fresh || pages.loading || !last?.next_cursor) return;
-    read(last.next_cursor, key);
-  }, [key, fresh, pages.loading, last, read]);
+    if (!key || !list || !fresh || pages.loading || !last?.next_cursor) return;
+    // A re-read that failed left earlier pages, whose cursor is not this version's: read it again.
+    read(pages.earlier ? undefined : last.next_cursor, key, list);
+  }, [key, list, fresh, pages.loading, pages.earlier, last, read]);
   return {
     data: loaded[0],
     rows: loaded.flatMap((page) => page.rows),

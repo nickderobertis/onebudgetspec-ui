@@ -149,7 +149,8 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     return () => observer.disconnect();
   }, []);
   // A sentinel already in view when more arrives, or when the rows on the page move, reads on:
-  // an observer only says when a sentinel enters or leaves the view.
+  // an observer only says when a sentinel enters or leaves the view. `pages.data` moves when newer
+  // results replaced as many rows: nothing more was read while they were awaited.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-check whenever rows or the window move
   useEffect(() => {
     const elements = [bottom.current, top.current].filter((element) => element !== null);
@@ -164,7 +165,7 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     });
     for (const element of elements) observer.observe(element);
     return () => observer.disconnect();
-  }, [rows.length, start]);
+  }, [rows.length, start, pages.data]);
 
   const moreLeft = end < rows.length || (!given && pages.hasMore);
   return (
