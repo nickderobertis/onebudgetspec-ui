@@ -28,7 +28,7 @@ pub(crate) struct Serving {
 
 /// Serve until interrupted or terminated; why it could not, when it could not.
 pub(crate) fn serve(serving: Serving) -> Result<(), String> {
-    let sources = Sources::from_process(serving.sets, serving.config).map_err(|e| refused(&e))?;
+    let sources = sources(serving.sets, serving.config)?;
     let configuration = config::resolve(&sources).map_err(|e| refused(&e))?;
     let mut builder = BudgetApi::builder().config(sources);
     if !serving.repositories.is_empty() {
@@ -73,8 +73,13 @@ pub(crate) fn serve(serving: Serving) -> Result<(), String> {
     runtime.block_on(answer(api, serving.bind))
 }
 
+/// Where every setting comes from: this process, its flags the last word.
+pub(crate) fn sources(sets: Vec<String>, config: Option<PathBuf>) -> Result<Sources, String> {
+    Sources::from_process(sets, config).map_err(|error| refused(&error))
+}
+
 /// A setting refused, and what to do about it.
-fn refused(error: &config::ConfigError) -> String {
+pub(crate) fn refused(error: &config::ConfigError) -> String {
     format!(
         "{error}\nnext: fix the setting it names; `onebudgetspec config show` prints the settings in force"
     )
