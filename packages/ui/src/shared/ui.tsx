@@ -1,6 +1,6 @@
-import { createContext, type ReactNode, useContext } from "react";
+import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 import type { Commit } from "../data/types";
-import { safeUrl } from "./format";
+import { safeUrl, type Tone } from "./format";
 
 /** What a consumer's link component is given. */
 export interface LinkProps {
@@ -19,6 +19,29 @@ export type RenderLink = (props: LinkProps) => ReactNode;
 /** Adds to a commit's row, such as a link to the pipeline run that made it. */
 export type RenderCommitExtra = (commit: Commit) => ReactNode;
 
+/** What a consumer's icon component is given. */
+export interface BudgetIconProps {
+  /** The verdict the mark stands for, whose colour the icon inherits as `currentColor`. A step up
+   * is worse under an upper limit and better under a lower one. */
+  tone: Tone;
+}
+
+/** The consumer's own icon for each mark the library draws, by what the mark means; a mark it
+ * leaves out stays the library's. Each is hidden from assistive technology, since the words
+ * beside it say the same. */
+export interface BudgetIcons {
+  /** The arrow of Worse. */
+  worse?: ComponentType<BudgetIconProps> | undefined;
+  /** The arrow of Better. */
+  better?: ComponentType<BudgetIconProps> | undefined;
+  /** A budget whose figure stepped up. */
+  stepUp?: ComponentType<BudgetIconProps> | undefined;
+  /** A budget whose figure stepped down. */
+  stepDown?: ComponentType<BudgetIconProps> | undefined;
+  /** A budget now neither worse nor better. */
+  stepFlat?: ComponentType<BudgetIconProps> | undefined;
+}
+
 /** What every component reads from its surroundings, which any one also takes as props. */
 export interface BudgetUiSettings {
   renderLink?: RenderLink | undefined;
@@ -27,12 +50,14 @@ export interface BudgetUiSettings {
   unitNoun?: string | undefined;
   /** The ids of the dimensions shown first, in this order; any other follows in its own. */
   dimensionOrder?: readonly string[] | undefined;
+  /** The icons drawn in place of the library's own arrows and steps. */
+  icons?: BudgetIcons | undefined;
 }
 
 const SettingsContext = createContext<BudgetUiSettings>({});
 
-/** Gives every component below it the consumer's link component, commit additions, nouns and
- * order of dimensions. */
+/** Gives every component below it the consumer's link component, commit additions, nouns,
+ * order of dimensions and icons. */
 export function BudgetUiSettingsProvider({
   children,
   ...settings

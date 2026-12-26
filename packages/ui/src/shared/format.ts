@@ -95,8 +95,11 @@ export function stateWord(state: BudgetState): string {
   return STATE_WORDS[state];
 }
 
+/** The colour role of a drawn mark: a verdict's, or neither's. */
+export type Tone = Verdict | "neutral";
+
 /** The colour role a state's marks take on a chart: worse, better or neither. */
-export function toneOf(state: BudgetState): "worse" | "better" | "neutral" {
+export function toneOf(state: BudgetState): Tone {
   return state === "worse" ? "worse" : state === "better" ? "better" : "neutral";
 }
 

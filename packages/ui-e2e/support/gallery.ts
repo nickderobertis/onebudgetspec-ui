@@ -59,10 +59,10 @@ export async function handDocuments(page: Page, documents: unknown): Promise<voi
   }, documents);
 }
 
-/** The colours a theme gives text, quiet text, Worse and Better, read from the page. */
+/** The colours a theme gives text, quiet text, Worse, Better and a mark of neither, read from the page. */
 export async function palette(
   page: Page,
-): Promise<{ text: string; quiet: string; worse: string; better: string }> {
+): Promise<{ text: string; quiet: string; worse: string; better: string; neutral: string }> {
   return page.evaluate(() => {
     const probe = (variable: string) => {
       const element = document.createElement("span");
@@ -77,6 +77,7 @@ export async function palette(
       quiet: probe("--obs-color-text-quiet"),
       worse: probe("--obs-color-worse"),
       better: probe("--obs-color-better"),
+      neutral: probe("--obs-color-chart-neutral"),
     };
   });
 }

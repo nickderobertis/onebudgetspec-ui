@@ -94,4 +94,14 @@ Every colour, radius, font and spacing is an `--obs-` custom property whose defa
 onepipeline-ui's design system; set any on an ancestor, and `.dark` on an ancestor selects the
 dark palette. Every component takes `className` and per-part `classNames`; `renderLink` draws
 every link with your own component and `renderCommitExtra(commit)` adds to each commit's row.
-Without the stylesheet, components render on a server and in your own styles alone.
+`icons` draws the library's own marks with your icon components: `worse` and `better` in place of
+the arrows, and `stepUp`, `stepDown` and `stepFlat` in place of the steps. A mark you leave out
+stays the library's.
+
+```tsx
+<BudgetDataProvider source={source} icons={{ worse: ArrowUp, better: ArrowDown }}>
+```
+
+`BudgetExplorer` takes `icons` too. Each icon is given its `tone` (`worse`, `better` or `neutral`),
+inherits that verdict's colour as `currentColor`, and is hidden from assistive technology, as the
+words beside it say the same. Without the stylesheet, components render on a server and in your own styles alone.

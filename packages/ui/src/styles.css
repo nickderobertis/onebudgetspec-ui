@@ -155,6 +155,10 @@
   color: var(--obs-color-better);
 }
 
+.obs-glyph-neutral {
+  color: var(--obs-color-chart-neutral);
+}
+
 .obs-mark.obs-tone-worse {
   fill: var(--obs-color-worse);
   stroke: var(--obs-color-worse);
@@ -498,8 +502,13 @@
   width: 100%;
 }
 
-.obs-step-glyph {
+.obs-step-glyph,
+.obs-step-icon {
   flex: none;
+}
+
+.obs-step-icon {
+  display: inline-flex;
 }
 
 .obs-step-glyph.obs-mark {
