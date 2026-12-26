@@ -41,6 +41,7 @@ import { CommitList } from "../src/lists/commit-list";
 import {
   documentsOf,
   FixtureHistory,
+  indexOf,
   PULL,
   predating,
   SHOP,
@@ -500,7 +501,7 @@ function present<Value>(value: Value | null | undefined): Value {
 /** The export's index, its generated `metric-NN-ms` budgets measuring what {@link RANKED} says
  * and one more that names no dimension. */
 function rankedIndex(): HistoryIndex {
-  const index = documents["index.json"] as HistoryIndex;
+  const index = indexOf(documents);
   const metrics = index.rows.filter((row) => row.id.startsWith("metric-"));
   const rows = [...RANKED, undefined].map((ranked, at): IndexRow => {
     const { current, over_limit: _over, ...row } = present(metrics[at]);
@@ -669,7 +670,7 @@ describe("the static source summarises dimensions", () => {
   });
 
   test("a source none of whose units has its history says so, as its budgets do", async () => {
-    const index = documents["index.json"] as HistoryIndex;
+    const index = indexOf(documents);
     const units = index.units.map((unit) => ({ ...unit, listing_incomplete: {} }));
     const source = createStaticSource({
       documents: { "index.json": { ...index, units, rows: [] } },

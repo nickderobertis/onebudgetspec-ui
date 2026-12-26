@@ -17,6 +17,7 @@ import {
   createStaticSource,
   type Dimension,
   type GroupBy,
+  type StaticBudgetSource,
   useBudgetStory,
   useBudgetWindow,
 } from "@onebudgetspec/ui/data";
@@ -24,6 +25,13 @@ import { BudgetCards, BudgetList, DimensionSummaries, WindowPicker } from "@oneb
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConsumerLink } from "./consumer";
+
+declare global {
+  interface Window {
+    /** This page's own source, for the journeys that drive it (support/dimensions.ts). */
+    dimensionsPage: { source: StaticBudgetSource };
+  }
+}
 
 const params = new URLSearchParams(window.location.search);
 const VIEWS = ["summaries", "list", "chart", "cards"] as const;
@@ -95,7 +103,7 @@ function sourceOf(): BudgetDataSource {
 }
 
 // Journeys hold what is drawn to what the same source answers.
-(window as unknown as { consumer: unknown }).consumer = { source: exported };
+window.dimensionsPage = { source: exported };
 
 function Chart(): ReactNode {
   const story = useBudgetStory({

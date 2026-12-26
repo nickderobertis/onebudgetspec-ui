@@ -2,7 +2,6 @@
 // answers, and what every view of it must keep to.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { StaticBudgetSource } from "../../ui/src/data/static";
 import type { BudgetRow, DimensionSummary, DimensionsQuery } from "../../ui/src/data/types";
 import { type Consumer, NOW } from "./serve";
 
@@ -10,11 +9,6 @@ import { type Consumer, NOW } from "./serve";
 export async function openDimensions(page: Page, consumer: Consumer, query: string) {
   await page.clock.install({ time: NOW });
   await page.goto(`${consumer.url}/dimensions.html?${query}`);
-}
-
-/** The page's own source, which its journeys ask what it should have drawn. */
-interface Asked {
-  consumer: { source: StaticBudgetSource };
 }
 
 /** Each dimension's summary: an item of the list that itself holds a list, of its worst units. */
@@ -29,17 +23,14 @@ export const historyImage = (shown: Locator): Locator =>
   shown.getByRole("img", { name: /^History of / });
 
 export async function summariesOf(page: Page, query: DimensionsQuery): Promise<DimensionSummary[]> {
-  return page.evaluate(
-    (asked) => (window as unknown as Asked).consumer.source.dimensions(asked),
-    query,
-  );
+  return page.evaluate((asked) => window.dimensionsPage.source.dimensions(asked), query);
 }
 
 /** The reading pages' rows over the last `days` days, by the source the page reads. */
 export async function readingRows(page: Page, days: number): Promise<BudgetRow[]> {
   const since = new Date(NOW.getTime() - days * 24 * 3_600_000).toISOString();
   return page.evaluate(async (from) => {
-    const { source } = (window as unknown as Asked).consumer;
+    const { source } = window.dimensionsPage;
     const query = { unit: ["page/reading"], since: from, limit: 1000 };
     return (await source.list(query)).rows;
   }, since);

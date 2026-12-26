@@ -5,10 +5,11 @@ import { beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { act, type ReactNode, useState } from "react";
 import { BudgetDataProvider } from "../src/data/provider";
 import { createStaticSource } from "../src/data/static";
-import type { BudgetDataSource, GroupBy, HistoryIndex } from "../src/data/types";
+import type { BudgetDataSource, GroupBy } from "../src/data/types";
 import { BudgetCards } from "../src/lists/budget-cards";
+import { BudgetList } from "../src/lists/budget-list";
 import { DimensionSummaries } from "../src/lists/dimension-summaries";
-import { documentsOf, FixtureHistory } from "./fixtures/history";
+import { documentsOf, FixtureHistory, indexOf, predating, SITE } from "./fixtures/history";
 import { render } from "./render";
 
 setDefaultTimeout(60_000);
@@ -122,7 +123,7 @@ test("another unit starts over: none of the last one's figures or history while 
 
 /** The blog's budgets, its named ones listed after 450 others: on the third page of 200. */
 function pagedSource(): BudgetDataSource {
-  const index = documents["index.json"] as HistoryIndex;
+  const index = indexOf(documents);
   const blog = index.rows.filter((row) => row.path[1] === "blog");
   const [plain] = blog.filter(({ id }) => !DIMENSIONS[id]);
   if (!plain) throw new Error("the fixture's blog holds no budget without a dimension");
@@ -189,8 +190,72 @@ test.each([
   expect(container.querySelector("button.obs-budget-card, li.obs-dimension")).toBeNull();
 });
 
+/** The fixture's export where the site's history is past its fold limit, so it has no rows. */
+function siteUnavailable(): BudgetDataSource {
+  const index = indexOf(documents);
+  const past_fold_limit = { after_checkpoint: 21, fold_limit: 20 };
+  return createStaticSource(
+    {
+      documents: {
+        "index.json": {
+          ...index,
+          units: index.units.map((unit) =>
+            unit.unit === SITE ? { ...unit, past_fold_limit } : unit,
+          ),
+          rows: index.rows.filter(({ unit }) => unit !== SITE),
+        },
+      },
+    },
+    {
+      groupBy: (row) => ({
+        unit: `page/${row.path[1]}`,
+        label: `Page ${row.path[1]}`,
+        path: row.path,
+        dimension: { id: "all", label: "All" },
+      }),
+    },
+  );
+}
+
+test("a unit whose history cannot be given whole is marked so, and the others are ranked without it", async () => {
+  const given = siteUnavailable();
+  const why = `[aria-label^="Why the history of acme/site"]`;
+  const marked = await shown(given, <BudgetCards unit={SITE} />, why);
+  await act(async () => marked.querySelector<HTMLElement>(why)?.focus());
+  expect(marked.querySelector('[role="tooltip"]')?.textContent).toContain(
+    "21 base pushes were saved with no full history before them",
+  );
+
+  const ranked = await given.dimensions?.({});
+  expect(ranked?.length).toBeGreaterThan(0);
+  expect(await given.dimensions?.({ unit: ["page/cart", SITE] })).toEqual(
+    await given.dimensions?.({ unit: ["page/cart"] }),
+  );
+  await expect(given.dimensions?.({ unit: [SITE] })).rejects.toThrow("21 base pushes");
+});
+
+test("where an older export names no suspects, a row says so by its dimension", async () => {
+  const groupBy: GroupBy = (row) => ({
+    ...byPage(row),
+    ...(row.id === "image-kib" ? { dimension: { id: "size", label: "Size" } } : {}),
+  });
+  const older = createStaticSource({ documents: predating(documents) }, { groupBy });
+  // Over this day it shows an earlier change than over the whole history, whose suspects alone
+  // such an export keeps.
+  const { rows } = await older.list({
+    search: "image-kib",
+    since: "2025-12-31T09:30:00Z",
+    until: "2026-01-01T09:30:00Z",
+  });
+  const container = render(<BudgetList rows={rows} />);
+  for (const layout of [".obs-row-desktop", ".obs-row-phone"]) {
+    const hint = container.querySelector(`${layout} .obs-suspects-unavailable button`);
+    expect(hint?.getAttribute("aria-label")).toBe("About the suspects of Size");
+  }
+});
+
 test("a unit over its limit says so beside its name, which links only where the consumer says", async () => {
-  const index = documents["index.json"] as HistoryIndex;
+  const index = indexOf(documents);
   const over = createStaticSource(
     {
       documents: {

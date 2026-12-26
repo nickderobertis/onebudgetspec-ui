@@ -4,12 +4,12 @@ import { expect, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { BudgetDataProvider } from "../src/data/provider";
 import { createStaticSource } from "../src/data/static";
-import type { GroupBy, HistoryBudget, HistoryIndex } from "../src/data/types";
+import type { GroupBy, HistoryBudget } from "../src/data/types";
 import { BudgetCards } from "../src/lists/budget-cards";
 import { BudgetList } from "../src/lists/budget-list";
 import { DimensionSummaries } from "../src/lists/dimension-summaries";
 import { formatAmount, formatChange, formatValue } from "../src/shared/format";
-import { documentsOf, FixtureHistory } from "./fixtures/history";
+import { documentsOf, FixtureHistory, indexOf } from "./fixtures/history";
 import { render } from "./render";
 
 test("a whole figure or change prints without decimals, and any other as it did", () => {
@@ -49,11 +49,12 @@ test.each([
     } finally {
       history.dispose();
     }
-    const index = documents["index.json"] as HistoryIndex;
+    const index = indexOf(documents);
     const row = index.rows.find(({ id }) => id === "ttfb-ms");
     const change = row?.changes.at(-1);
     if (!row || !change) throw new Error("the fixture holds no change of ttfb-ms");
     const path = `budgets/${row.key}.json`;
+    // Written by the released command line, whose schema names its shape.
     const story = documents[path] as HistoryBudget;
     // The budget's real history, its newest measurement and change being the figures given.
     const points = story.points.map((point, at) =>
