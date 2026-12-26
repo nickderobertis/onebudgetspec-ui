@@ -8,7 +8,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { BudgetUiSettingsProvider, type RenderCommitExtra, type RenderLink } from "../shared/ui";
+import {
+  BudgetUiSettingsProvider,
+  type RenderCommitExtra,
+  type RenderLink,
+  useUiSettings,
+} from "../shared/ui";
+import { inDimensionOrder } from "./dimensions";
 import {
   type AskOptions,
   type BudgetDataSource,
@@ -125,6 +131,10 @@ export interface BudgetDataProviderProps {
   renderCommitExtra?: RenderCommitExtra;
   /** What a unit is called, such as "repository" or "page". */
   unitNoun?: string;
+  /** The ids of the dimensions `DimensionSummaries`, `BudgetCards` and `useBudgetDimensions` give
+   * first, in this order. Any it does not name follow in the order they first appear, as all do
+   * without it; an id no budget names is ignored. */
+  dimensionOrder?: readonly string[] | undefined;
   children?: ReactNode;
 }
 
@@ -141,6 +151,7 @@ export function BudgetDataProvider({
   renderLink,
   renderCommitExtra,
   unitNoun,
+  dimensionOrder,
   children,
 }: BudgetDataProviderProps): ReactNode {
   const [days, setDaysState] = useState(initialDays);
@@ -243,6 +254,7 @@ export function BudgetDataProvider({
         renderLink={renderLink}
         renderCommitExtra={renderCommitExtra}
         unitNoun={unitNoun}
+        dimensionOrder={dimensionOrder}
       >
         {children}
       </BudgetUiSettingsProvider>
@@ -432,14 +444,15 @@ export function useEveryBudget(query: Omit<ListQuery, "cursor"> | undefined): Lo
   });
 }
 
-/** Each dimension's median and worst units, over the provider's window; an error over a source
- * that has no `dimensions`. `undefined` asks nothing. */
+/** Each dimension's median and worst units, over the provider's window and in its
+ * `dimensionOrder`; an error over a source that has no `dimensions`. `undefined` asks nothing. */
 export function useBudgetDimensions(
   query: DimensionsQuery | undefined,
 ): Loaded<DimensionSummary[]> {
   const { days } = useHeldFor(query !== undefined);
+  const { dimensionOrder } = useUiSettings();
   const asked = query && { days, ...query };
-  return useAsked("dimensions", asked, query?.unit, async (source, question) => {
+  const loaded = useAsked("dimensions", asked, query?.unit, async (source, question) => {
     if (!source.dimensions) {
       throw new BudgetSourceError("This source does not summarise dimensions.", {
         code: "no_dimensions",
@@ -447,6 +460,12 @@ export function useBudgetDimensions(
     }
     return source.dimensions(question);
   });
+  const { data } = loaded;
+  const ordered = useMemo(
+    () => data && inDimensionOrder(data, dimensionOrder),
+    [data, dimensionOrder],
+  );
+  return { ...loaded, data: ordered };
 }
 
 /** One level of a unit's tree, over the provider's window. */

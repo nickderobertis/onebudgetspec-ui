@@ -6,6 +6,7 @@
 //   ?view=chart&unit=&file=&id=                  one budget's history alone
 //   ?view=cards[&label=]                         one unit's figures as cards
 //   &source=own|none|failing   a source answering for itself, without summaries, or refusing
+//   &order=                    a dimension's id, once for each the consumer puts first
 //   &names=no                  the same pages, no budget naming a dimension
 //   &brand=yes                 the consumer's own card colour
 //   &theme=dark                the dark palette
@@ -151,6 +152,7 @@ if (root) {
       source={sourceOf()}
       autoRefresh={false}
       unitNoun="page"
+      dimensionOrder={params.has("order") ? params.getAll("order") : undefined}
       renderLink={ConsumerLink}
     >
       <View />

@@ -9,10 +9,12 @@ import {
   expectAccessible,
   historyImage,
   idBehind,
+  labelsOnScreen,
   openDimensions,
   readingRows,
   summariesOf,
   summaryItems,
+  visitedByTab,
 } from "../support/dimensions";
 import { type Consumer, serveConsumer } from "../support/serve";
 
@@ -71,6 +73,37 @@ test("each dimension shows its median and worst pages as the source answers, lin
   const narrowed = { worst: 1, unit: ["page/home", "page/cart"] };
   expect(await texts(page)).toEqual(await expected(page, narrowed));
   await expect(dimensions(page).getByRole("link")).toHaveCount(0);
+});
+
+test("in the consumer's order, the summaries and the cards show the dimensions it names first, and the keyboard visits them as they stand on screen", async ({
+  page,
+}) => {
+  // The third names no dimension here; "Script time" has a card and no result to summarise.
+  const order = "&order=size&order=script&order=no-such-dimension&order=paint";
+  const first = ["Download size", "Script time", "Largest paint"];
+  const summaries = () => summaryItems(page);
+  const cards = () =>
+    page
+      .getByRole("group", { name: "Reading pages" })
+      .getByRole("button", { name: /Trend of|No measurement in this window/ });
+  for (const [view, items] of [
+    ["summaries", summaries],
+    ["cards", cards],
+  ] as const) {
+    await openDimensions(page, consumer, `view=${view}`);
+    await expect(items().first()).toBeVisible();
+    const unordered = await labelsOnScreen(items());
+
+    await openDimensions(page, consumer, `view=${view}${order}`);
+    await expect(items()).toHaveCount(unordered.length);
+    const shown = await labelsOnScreen(items());
+    expect(shown).not.toEqual(unordered);
+    expect(shown).toEqual([
+      ...first.flatMap((label) => unordered.filter((each) => each === label)),
+      ...unordered.filter((label) => !first.includes(label)),
+    ]);
+    expect(await visitedByTab(page, items())).toEqual(shown);
+  }
 });
 
 test("a source's own answer is drawn for the provider's window, and drawn again once it changes", async ({

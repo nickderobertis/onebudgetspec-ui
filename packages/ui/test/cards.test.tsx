@@ -308,3 +308,66 @@ test("a unit over its limit says so beside its name, which links only where the 
   );
   expect(linked.querySelector("a")?.getAttribute("href")).toBe("#/page/blog");
 });
+
+const NAMED: Record<string, string> = {
+  "gap-up-ms": "delay",
+  "gap-down-ms": "delay",
+  "image-kib": "size",
+  "first-contentful-paint-ms": "paint",
+  "broken-ms": "script",
+  cls: "shift",
+};
+/** The blog and the docs as one page of several dimensions, one of them, "script", with no
+ * result anywhere, so that it has a card and no summary. */
+const byReading: GroupBy = ({ id, path }) => {
+  const page = path[1] === "blog" || path[1] === "docs" ? "reading" : path[1];
+  const named = NAMED[id];
+  return {
+    unit: `page/${page}`,
+    label: `Page ${page}`,
+    path,
+    ...(named ? { dimension: { id: named, label: named } } : {}),
+  };
+};
+
+/** The dimensions each component draws under `dimensionOrder`, in the document's order. */
+async function drawnIn(given: BudgetDataSource, dimensionOrder?: string[]) {
+  const container = render(
+    <BudgetDataProvider
+      source={given}
+      days={3650}
+      autoRefresh={false}
+      dimensionOrder={dimensionOrder}
+    >
+      <DimensionSummaries />
+      <BudgetCards unit="page/reading" />
+    </BudgetDataProvider>,
+  );
+  await until(() => !container.textContent?.includes("Loading…"));
+  const texts = (selector: string) =>
+    [...container.querySelectorAll(selector)].map((each) => each.textContent);
+  return { summaries: texts(".obs-dimension-name"), cards: texts(".obs-budget-card-name") };
+}
+
+test("a consumer's order puts the dimensions it names first in the summaries and the cards, the rest following as they first appear", async () => {
+  const given = createStaticSource({ documents }, { groupBy: byReading });
+  const unordered = {
+    summaries: ["shift", "delay", "size", "paint"],
+    cards: ["shift", "delay", "delay", "size", "paint", "script"],
+  };
+  expect(await drawnIn(given)).toEqual(unordered);
+  expect(await drawnIn(given, [])).toEqual(unordered);
+  expect(await drawnIn(given, ["no-such-dimension"])).toEqual(unordered);
+  const ordered = {
+    summaries: ["size", "delay", "shift", "paint"],
+    cards: ["script", "size", "delay", "delay", "shift", "paint"],
+  };
+  expect(await drawnIn(given, ["script", "size", "delay"])).toEqual(ordered);
+  expect(await drawnIn(given, ["script", "no-such-dimension", "size", "delay"])).toEqual(ordered);
+
+  // A source that cannot summarise dimensions still has its cards in the consumer's order.
+  const { dimensions: _, ...without } = given;
+  expect((await drawnIn(without, ["script", "size", "delay"])).cards.slice(0, 4)).toEqual(
+    ordered.cards.slice(0, 4),
+  );
+});

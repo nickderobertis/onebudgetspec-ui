@@ -1,11 +1,11 @@
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { HistoryChart } from "../charts/history-chart";
 import { TrendSpark } from "../charts/trend-spark";
-import { summaryKey } from "../data/dimensions";
+import { inDimensionOrder, summaryKey } from "../data/dimensions";
 import { useBudgetDimensions, useBudgetStory, useEveryBudget } from "../data/provider";
 import type { BudgetRow, Dimension, HistoryList } from "../data/types";
 import { formatValue, stateWord, verdictOf } from "../shared/format";
-import { cx } from "../shared/ui";
+import { cx, useUiSettings } from "../shared/ui";
 import { unavailableReason } from "../shared/unavailable";
 import { changeText, Reason, VerdictArrow } from "./parts";
 import { UnavailableMark } from "./unavailable";
@@ -36,11 +36,15 @@ function useNamedBudgets(unit: string): {
   const { data: list, error, loading } = useEveryBudget({ unit: [unit], sort: "name", limit: 200 });
   // Over every unit, as an overview ranks them; a source that cannot say leaves the list's order.
   const order = useBudgetDimensions({ worst: 0 });
+  const { dimensionOrder } = useUiSettings();
   const rows = useMemo(() => {
     const places = new Map((order.data ?? []).map((each, at) => [summaryKey(each), at]));
     const place = (row: NamedRow) => places.get(summaryKey(row)) ?? places.size;
-    return (list?.rows ?? []).filter(isNamed).sort((left, right) => place(left) - place(right));
-  }, [list, order.data]);
+    const named = (list?.rows ?? []).filter(isNamed);
+    named.sort((left, right) => place(left) - place(right));
+    // Again by the consumer's own order: no summary places a dimension without a result.
+    return inDimensionOrder(named, dimensionOrder);
+  }, [list, order.data, dimensionOrder]);
   // Cards wait for their order rather than change places under a reader.
   const ordering = order.loading && !order.data;
   return { list: ordering ? undefined : list, rows, error, loading };
