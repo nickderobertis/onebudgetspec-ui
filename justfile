@@ -88,10 +88,11 @@ supply-chain:
 # repository's `coverage` target merges each crate's cached LCOV report and enforces the floor
 # (96 on the LCOV basis, references/languages/rust.md); other platforms measure no coverage.
 # The explorer's budgets run on Linux alone too: they read telemetry its measured journeys
-# record there and nowhere else (apps/explorer-e2e/playwright.config.ts).
+# record there and nowhere else (apps/explorer-e2e/playwright.config.ts). So does the component
+# journeys' timed budget, whose history is Linux's.
 ci-test:
     bunx nx affected --base={{base}} -t test build e2e budgets-host {{ if os() == "linux" { "budgets coverage" } else { "" } }}
-    {{ if os() == "linux" { "" } else { "bunx nx affected --base=" + base + " --exclude=explorer-e2e -t budgets" } }}
+    {{ if os() == "linux" { "" } else { "bunx nx affected --base=" + base + " --exclude=explorer-e2e,ui-e2e -t budgets" } }}
 # llmlint: ignore-end[external_service_suite_stays_out_of_the_affected_tier]
 
 # What each leg of a Rust repository's .github/workflows/rust-cache-warm.yml runs on a push to
@@ -216,6 +217,11 @@ budget-report-prep: install-js
 # checkout the `e2e` target never ran in, such as ci.yml's `budgets` job, runs it for itself.
 explorer-telemetry: install-browser
     @out="$(bunx nx run explorer-e2e:e2e 2>&1)" || { printf '%s\n' "$out" >&2; echo "explorer-telemetry: the explorer's journeys failed (above); fix what they report, then rerun just explorer-telemetry" >&2; exit 1; }
+
+# Record the telemetry the component library's timed budget reads, where its journeys have not
+# run: that one journey alone, over a fresh build of the library.
+summary-telemetry: install-browser
+    @out="$(bunx nx run ui:build 2>&1 && cd packages/ui-e2e && bunx playwright test --config playwright.config.ts --project scale --no-deps 2>&1)" || { printf '%s\n' "$out" >&2; echo "summary-telemetry: the summaries' scale journey failed (above); fix what it reports, then rerun just summary-telemetry" >&2; exit 1; }
 
 # The onebudgetspec budgets `check` runs at its tier: every domain's budget
 # targets, then the root `budgets.yaml` (references/tools/onebudgetspec.md) —

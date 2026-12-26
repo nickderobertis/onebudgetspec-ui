@@ -70,16 +70,18 @@ function ciTasks(): Record<string, unknown> {
   return Object.assign({}, ...plans);
 }
 
-// The explorer's journeys time its pages for the budgets that follow, and the release journeys
-// build the binary twice against a clock: beside another target either measures the runner.
-// Those journeys record the budgets' telemetry on Linux alone, so only there are they checked;
-// the component package's budgets are checked on every platform.
-test("the explorer's budgets run on Linux alone, and nothing else runs beside what measures", () => {
+// The explorer's and the component package's journeys time pages for the budgets that follow, and
+// the release journeys build the binary twice against a clock: beside another target each
+// measures the runner. Pages are held to their time on Linux alone, where its history is kept;
+// the component package's size is checked on every platform.
+test("budgets of a page's time run on Linux alone, and nothing else runs beside what measures", () => {
   const tasks = ciTasks();
   const alone = Object.entries(tasks)
     .filter(([, task]) => isRecord(task) && task.parallelism === false)
     .map(([name]) => name);
-  const measured = process.platform === "linux" ? ["explorer-e2e:budgets"] : [];
-  expect(alone.sort()).toEqual([...measured, "explorer-e2e:e2e", "release-e2e:e2e"]);
+  const measured = process.platform === "linux" ? ["explorer-e2e:budgets", "ui-e2e:budgets"] : [];
+  expect(alone.sort()).toEqual(
+    [...measured, "explorer-e2e:e2e", "release-e2e:e2e", "ui-e2e:e2e"].sort(),
+  );
   expect(Object.keys(tasks)).toContain("ui:budgets");
 });

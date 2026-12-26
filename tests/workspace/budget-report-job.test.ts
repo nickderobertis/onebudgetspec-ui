@@ -5,9 +5,10 @@
 // no installed packages and no build, runs those steps there, then checks each enforced budget
 // the way the report does: a measurement error (exit 3) or an invalid file (exit 2) fails here,
 // as it fails the required check. Over or within its limit is the budget's verdict, not this
-// test's. The explorer's commands record their telemetry by running its journeys, five minutes
-// from nothing with a release build, which `explorer-e2e:e2e` proves in the same CI job; here the
-// real command and recipe run up to that one call, which a stand-in answers. The job runs on a
+// test's. The timed budgets' commands record their telemetry by running their journeys, five
+// minutes from nothing with a release build for the explorer's, which `explorer-e2e:e2e` and
+// `ui-e2e:e2e` prove in the same CI job; here the real command and recipe run up to that one call,
+// which a stand-in answers. The job runs on a
 // push to main as well as on a pull request, and ci.yml's top-level env reads the pull request's
 // SHAs, which are empty on a push, so the steps run under both.
 import { afterAll, expect, test } from "bun:test";
@@ -59,7 +60,7 @@ function run(command: string[], cwd: string, env: Record<string, string> = {}) {
   };
 }
 
-/** A `bunx` in `directory` that answers the explorer's journeys, and the install of their browser,
+/** A `bunx` in `directory` that answers the timed journeys, and the install of their browser,
  * which `just bootstrap` proves, by writing the telemetry they record; it runs anything else. */
 function journeysStandIn(directory: string): Record<string, string> {
   const real = Bun.which("bunx");
@@ -80,7 +81,9 @@ function journeysStandIn(directory: string): Record<string, string> {
     sustained_mib: [1],
     cache_mib: 1,
   };
+  const summaries = { ready_seconds: 0.5, requests: 1, bytes: 1, index_ms: 1, draw_ms: 1 };
   const telemetry = {
+    "summary-scale.json": { ...at, ...summaries },
     "explorer-scale.json": { ...at, page_ready_seconds: 0.5, pages: [], memory },
     "explorer-requests.json": { ...at, first_hour: hour, warm_hour: hour },
   };
@@ -90,7 +93,8 @@ function journeysStandIn(directory: string): Record<string, string> {
   const script = `#!/usr/bin/env bash
 case "$*" in
   "playwright install"*) ;;
-  "nx run explorer-e2e:e2e") mkdir -p apps/explorer-e2e/telemetry && cp "${directory}"/*.json apps/explorer-e2e/telemetry/ ;;
+  "nx run explorer-e2e:e2e") mkdir -p apps/explorer-e2e/telemetry && cp "${directory}"/explorer-*.json apps/explorer-e2e/telemetry/ ;;
+  "playwright test"*"--project scale"*) mkdir -p telemetry && cp "${directory}/summary-scale.json" telemetry/ ;;
   *) exec "${real}" "$@" ;;
 esac
 `;

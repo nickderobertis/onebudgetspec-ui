@@ -177,6 +177,8 @@ test("the group is named as the consumer says, and six cards share a row at 1,10
     return found.map((box) => box ?? { x: 0, y: 0, width: 0, height: 0 });
   };
   expect(new Set((await boxes()).map(({ y }) => y)).size).toBe(1);
+  // All as wide, whether or not a hint stands beside one.
+  expect(new Set((await boxes()).map(({ width }) => Math.round(width))).size).toBe(1);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => new Set((await boxes()).map(({ y }) => y)).size).toBeGreaterThan(1);
   for (const { x, width } of await boxes()) {

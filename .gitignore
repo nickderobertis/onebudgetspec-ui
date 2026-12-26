@@ -12,6 +12,7 @@ coverage/
 test-results/
 playwright-report/
 packages/ui-e2e/.consumer/
+packages/ui-e2e/telemetry/
 apps/explorer-e2e/.corpora/
 apps/explorer-e2e/telemetry/
 # The explorer page a release build places in the crate for its build script to embed.

@@ -1109,6 +1109,7 @@
 /* Its explanation opens as wide as its card, so no edge of the page cuts it off. */
 .obs-budget-card-place > .obs-hint {
   position: static;
+  margin-left: 0;
 }
 
 .obs-budget-card-place > .obs-hint .obs-hint-button {

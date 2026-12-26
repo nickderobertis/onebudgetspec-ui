@@ -96,7 +96,7 @@ function Summary({
               data-unit={unit.unit}
             >
               <span className="obs-dimension-label">
-                {hrefFor ? renderLink({ href: hrefFor(unit), children: unit.label }) : unit.label}
+                {hrefFor ? renderLink({ href: hrefFor(unit), children: unit.label }) : unit.label}{" "}
                 {unit.over_limit ? <span className="obs-tag">Over limit</span> : null}
               </span>
               <span className="obs-value">{formatValue(unit.value, measure_unit)}</span>
