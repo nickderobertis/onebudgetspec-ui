@@ -30,14 +30,14 @@ A source of your own implements `BudgetDataSource`. Each question's last argumen
 
 ## Entry points
 
-| Import              | Exports                                                                                                                                                                             |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@onebudgetspec/ui` | everything below                                                                                                                                                                    |
-| `/data`             | `createHttpSource`, `createStaticSource`, `BudgetDataProvider` and its hooks                                                                                                        |
-| `/sort`             | `compareBudgets`, `sortBudgets`, `DEFAULT_SORT`, `SortControl`                                                                                                                      |
-| `/charts`           | `RangeStrip`, `TrendSpark`, `HistoryChart`, `ShiftTimeline`                                                                                                                         |
+| Import              | Exports                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@onebudgetspec/ui` | everything below                                                                                                                                                                                                         |
+| `/data`             | `createHttpSource`, `createStaticSource`, `BudgetDataProvider` and its hooks                                                                                                                                             |
+| `/sort`             | `compareBudgets`, `sortBudgets`, `DEFAULT_SORT`, `SortControl`                                                                                                                                                           |
+| `/charts`           | `RangeStrip`, `TrendSpark`, `HistoryChart`, `ShiftTimeline`                                                                                                                                                              |
 | `/lists`            | `BudgetList`, `BudgetTree`, `BudgetTotals`, `CommitList`, `StepList`, `ChangeSummary`, `ChangeBudgets`, `WorseBadge`, `WindowPicker`, `DimensionSummaries`, `BudgetCards`, `AnalysisSettings`, `UnavailableMark`, `Hint` |
-| `/explorer`         | `BudgetExplorer`                                                                                                                                                                    |
+| `/explorer`         | `BudgetExplorer`                                                                                                                                                                                                         |
 
 `sortBudgets(rows)` gives `onebudgetspec history list`'s rank, the biggest change against its
 own noise first; `sortBudgets(rows, "name")` gives `--sort name`. `compareBudgets(sort)` orders
