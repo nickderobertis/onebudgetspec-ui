@@ -28,7 +28,9 @@ export function CommitRef({
   return (
     <span className="obs-commit">
       {summary && commit.summary ? (
-        <span className="obs-commit-summary">{commit.summary}</span>
+        <span className="obs-commit-summary" title={commit.summary}>
+          {commit.summary}
+        </span>
       ) : null}
       <ExternalLink
         url={commit.url}

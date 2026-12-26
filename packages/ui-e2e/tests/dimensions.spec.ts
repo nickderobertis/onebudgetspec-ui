@@ -252,6 +252,62 @@ test("on a phone, a list of several units names each row's unit before any tap, 
   }
 });
 
+for (const width of [720, 960, 1280]) {
+  test(`at ${width} pixels, a list in a card narrower than the page keeps every row inside the card, and what it cuts short in a tooltip`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    for (const card of [85, 60]) {
+      await openDimensions(
+        page,
+        consumer,
+        `view=list&source=wordy&unit=page/home&unit=page/reading&card=${card}`,
+      );
+      const items = page.getByRole("list", { name: "Budgets", exact: true }).getByRole("listitem");
+      await expect(items.first()).toBeVisible();
+      // llmlint: ignore-block[e2e_uses_accessible_selectors] Whether anything drawn passes an edge is asked of every element, most of which have no role; the card and its rows are found by role.
+      const { outside, spillingColumns, cut, untold } = await page
+        .getByRole("region", { name: "Card" })
+        .evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const { paddingLeft, paddingRight } = getComputedStyle(element);
+          const left = box.left + Number.parseFloat(paddingLeft) - 1;
+          const right = box.right - Number.parseFloat(paddingRight) + 1;
+          const drawn = [...element.querySelectorAll<HTMLElement>("li, li *")].filter(
+            (each) => each.getClientRects().length > 0,
+          );
+          const texts = drawn.filter(
+            (each) =>
+              getComputedStyle(each).textOverflow === "ellipsis" &&
+              each.scrollWidth > each.clientWidth,
+          );
+          return {
+            outside: drawn
+              .filter((each) => {
+                const at = each.getBoundingClientRect();
+                return at.left < left || at.right > right;
+              })
+              .map((each) => `${each.getAttribute("class") ?? each.tagName}: ${each.textContent}`),
+            cut: texts.length,
+            spillingColumns: drawn
+              .filter((each) => each.matches(".obs-row-desktop > *"))
+              .filter((each) => each.scrollWidth > each.clientWidth)
+              .map((each) => `${each.className}: ${each.textContent}`),
+            untold: texts
+              .filter((each) => each.title !== each.textContent)
+              .map((each) => each.title),
+          };
+        });
+      // llmlint: ignore-end[e2e_uses_accessible_selectors]
+      expect(outside).toEqual([]);
+      expect(spillingColumns).toEqual([]);
+      expect(cut).toBeGreaterThan(0);
+      expect(untold).toEqual([]);
+      expect(await scrollsSideways(page)).toBe(false);
+    }
+  });
+}
+
 test("a budget's history is named by its dimension, its id in a tooltip, and one without by its id", async ({
   page,
 }) => {

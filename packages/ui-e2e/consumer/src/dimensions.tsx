@@ -3,9 +3,11 @@
 //
 //   ?view=summaries[&worst=&unit=][&links=no]   each dimension's median and worst pages
 //   ?view=list[&unit=]                           the reading pages' budgets as rows, or those of each unit
+//     [&card=]                                   the same list in a card that percent of the page wide
 //   ?view=chart&unit=&file=&id=                  one budget's history alone
 //   ?view=cards[&label=]                         one unit's figures as cards
-//   &source=own|none|failing   a source answering for itself, without summaries, or refusing
+//   &source=own|none|failing|wordy   a source answering for itself, without summaries, refusing,
+//                              or whose commits have summaries of a sentence
 //   &order=                    a dimension's id, once for each the consumer puts first
 //   &names=no                  the same pages, no budget naming a dimension
 //   &brand=yes                 the consumer's own card colour
@@ -18,6 +20,7 @@ import {
   createStaticSource,
   type Dimension,
   type GroupBy,
+  type HistoryList,
   type StaticBudgetSource,
   useBudgetStory,
   useBudgetWindow,
@@ -76,6 +79,19 @@ const byMeasure: GroupBy = (row) => {
 
 const exported = createStaticSource({ baseUrl: "./export" }, { groupBy: byMeasure });
 
+/** `list`, each commit it suspects summarised in a sentence, where the export's say two words. */
+function wordy(list: HistoryList): HistoryList {
+  const rows = list.rows.map((row) => {
+    if (!row.suspects) return row;
+    const commits = row.suspects.commits.map((commit) => ({
+      ...commit,
+      summary: `${commit.summary}: load the account menu only once a reader opens it`,
+    }));
+    return { ...row, suspects: { ...row.suspects, commits } };
+  });
+  return { ...list, rows };
+}
+
 function sourceOf(): BudgetDataSource {
   const { dimensions: _, ...without } = exported;
   const refused = () => Promise.reject(new Error("The budget host is down."));
@@ -84,6 +100,11 @@ function sourceOf(): BudgetDataSource {
       return without;
     case "failing":
       return { ...exported, list: refused, dimensions: refused };
+    case "wordy":
+      return {
+        ...exported,
+        list: async (query, options) => wordy(await exported.list(query, options)),
+      };
     case "own":
       return {
         ...without,
@@ -116,6 +137,27 @@ function Chart(): ReactNode {
   return <HistoryChart budget={story.data} />;
 }
 
+/** The percent of the page `card` asks the list's card to take; none where it asks for no card. */
+function cardWidth(): number | undefined {
+  const asked = params.get("card");
+  if (asked === null) return undefined;
+  const percent = Number(asked);
+  if (!Number.isInteger(percent) || percent < 1 || percent > 100) {
+    throw new Error(`no card ${asked} percent wide: give a whole number from 1 to 100`);
+  }
+  return percent;
+}
+const card = cardWidth();
+
+function Card({ children }: { children: ReactNode }): ReactNode {
+  if (card === undefined) return children;
+  return (
+    <section className="obs-card" aria-label="Card" style={{ width: `${card}%` }}>
+      {children}
+    </section>
+  );
+}
+
 function View(): ReactNode {
   const { days, setDays } = useBudgetWindow();
   const worst = params.get("worst");
@@ -133,10 +175,12 @@ function View(): ReactNode {
         />
       ) : null}
       {view === "list" ? (
-        <BudgetList
-          query={{ unit: unit.length > 0 ? unit : ["page/reading"], limit: 200 }}
-          label={unit.length > 0 ? "Budgets" : "Reading budgets"}
-        />
+        <Card>
+          <BudgetList
+            query={{ unit: unit.length > 0 ? unit : ["page/reading"], limit: 200 }}
+            label={unit.length > 0 ? "Budgets" : "Reading budgets"}
+          />
+        </Card>
       ) : null}
       {view === "chart" ? <Chart /> : null}
       {view === "cards" ? <BudgetCards unit="page/reading" {...(label ? { label } : {})} /> : null}
