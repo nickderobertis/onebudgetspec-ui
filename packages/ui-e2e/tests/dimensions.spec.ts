@@ -10,12 +10,13 @@ import {
   historyImage,
   idBehind,
   labelsOnScreen,
+  listedRows,
   openDimensions,
-  readingRows,
   summariesOf,
   summaryItems,
   visitedByTab,
 } from "../support/dimensions";
+import { scrollsSideways } from "../support/gallery";
 import { type Consumer, serveConsumer } from "../support/serve";
 
 let consumer: Consumer;
@@ -191,7 +192,7 @@ for (const [layout, width] of [
     await expect(named(list(page), "Calls")).toBeVisible();
     await expectUnseen(list(page), GENERATED);
 
-    const rows = await readingRows(page, 7);
+    const rows = await listedRows(page, 7);
     const items = list(page).getByRole("listitem");
     await expect(items).toHaveCount(rows.length);
     for (const [at, { id, dimension }] of rows.entries()) {
@@ -218,6 +219,38 @@ for (const [layout, width] of [
     }
   });
 }
+
+test("on a phone, a list of several units names each row's unit before any tap, and a list of one unit names none", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const labels: Record<string, string> = {
+    "page/home": "home page",
+    "page/reading": "Reading pages",
+  };
+  for (const units of [["page/home", "page/reading"], ["page/reading"]]) {
+    await openDimensions(
+      page,
+      consumer,
+      `view=list${units.map((unit) => `&unit=${unit}`).join("")}`,
+    );
+    const rows = await listedRows(page, 7, units);
+    expect(new Set(rows.map(({ unit }) => unit)).size).toBe(units.length);
+    const collapsed = page
+      .getByRole("list", { name: "Budgets", exact: true })
+      .getByRole("listitem")
+      .getByRole("button", { name: /^(?!Id of )/, expanded: false });
+    await expect(collapsed).toHaveCount(rows.length);
+    const headings = (await collapsed.allInnerTexts()).map((text) => text.trim().split("\n")[0]);
+    expect(headings).toEqual(
+      rows.map(({ id, unit, dimension }) => {
+        const name = dimension?.label ?? id;
+        return units.length > 1 ? `${name} · ${labels[unit]}` : name;
+      }),
+    );
+    expect(await scrollsSideways(page)).toBe(false);
+  }
+});
 
 test("a budget's history is named by its dimension, its id in a tooltip, and one without by its id", async ({
   page,

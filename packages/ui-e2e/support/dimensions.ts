@@ -55,14 +55,19 @@ export async function visitedByTab(page: Page, items: Locator): Promise<string[]
   return visited.map((at) => labels[at] ?? "");
 }
 
-/** The reading pages' rows over the last `days` days, by the source the page reads. */
-export async function readingRows(page: Page, days: number): Promise<BudgetRow[]> {
+/** The rows of `unit`, the reading pages' by default, over the last `days` days, by the source
+ * the page reads. */
+export async function listedRows(
+  page: Page,
+  days: number,
+  unit = ["page/reading"],
+): Promise<BudgetRow[]> {
   const since = new Date(NOW.getTime() - days * 24 * 3_600_000).toISOString();
-  return page.evaluate(async (from) => {
-    const { source } = window.dimensionsPage;
-    const query = { unit: ["page/reading"], since: from, limit: 1000 };
-    return (await source.list(query)).rows;
-  }, since);
+  return page.evaluate(async (query) => (await window.dimensionsPage.source.list(query)).rows, {
+    unit,
+    since,
+    limit: 1000,
+  });
 }
 
 export async function chooseWindow(page: Page, days: number) {

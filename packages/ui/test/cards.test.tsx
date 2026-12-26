@@ -107,7 +107,7 @@ test("a regression that was fixed is a change for the worse, marked fixed", asyn
   expect(card(container, "Delay").textContent).toContain("Worse, fixed");
 });
 
-test("on a phone, rows of one dimension in several units each name their unit", async () => {
+test("on a phone, every row of a list holding several units names its unit, and none of a list of one unit does", async () => {
   const groupBy: GroupBy = (row) => ({
     ...byPage(row),
     ...(row.id === "ttfb-ms" || row.id === "checkout-ms"
@@ -124,6 +124,19 @@ test("on a phone, rows of one dimension in several units each name their unit", 
   expect(new Set(waits.map(({ id }) => id)).size).toBeGreaterThan(1);
   for (const name of names(waits)) expect(name).toMatch(/^Wait · page\//);
   expect(names(waits.slice(0, 1))).toEqual(["Wait"]);
+
+  // Names no two units share need their unit as much; one unit's rows never do.
+  const called = (row: (typeof rows)[number]) => row.dimension?.label ?? row.id;
+  const blog = rows.filter((row) => row.unit === "page/blog");
+  const other = rows.find(
+    (row) => row.unit !== "page/blog" && !blog.some((each) => called(each) === called(row)),
+  );
+  if (!other) throw new Error("the fixture holds no name the blog does not");
+  expect(blog.length).toBeGreaterThan(1);
+  expect(names(blog)).toEqual(blog.map(called));
+  expect(names([...blog, other])).toEqual(
+    [...blog, other].map((row) => `${called(row)} · ${row.unit}`),
+  );
 });
 
 test("another unit starts over: none of the last one's figures or history while it loads, then its own", async () => {

@@ -2,7 +2,7 @@
 // measures, then embeds the library's views of that.
 //
 //   ?view=summaries[&worst=&unit=][&links=no]   each dimension's median and worst pages
-//   ?view=list                                   one unit's budgets as rows
+//   ?view=list[&unit=]                           the reading pages' budgets as rows, or those of each unit
 //   ?view=chart&unit=&file=&id=                  one budget's history alone
 //   ?view=cards[&label=]                         one unit's figures as cards
 //   &source=own|none|failing   a source answering for itself, without summaries, or refusing
@@ -133,7 +133,10 @@ function View(): ReactNode {
         />
       ) : null}
       {view === "list" ? (
-        <BudgetList query={{ unit: ["page/reading"], limit: 200 }} label="Reading budgets" />
+        <BudgetList
+          query={{ unit: unit.length > 0 ? unit : ["page/reading"], limit: 200 }}
+          label={unit.length > 0 ? "Budgets" : "Reading budgets"}
+        />
       ) : null}
       {view === "chart" ? <Chart /> : null}
       {view === "cards" ? <BudgetCards unit="page/reading" {...(label ? { label } : {})} /> : null}
