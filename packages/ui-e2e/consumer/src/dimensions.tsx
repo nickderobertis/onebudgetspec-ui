@@ -26,7 +26,10 @@ import { createRoot } from "react-dom/client";
 import { ConsumerLink } from "./consumer";
 
 const params = new URLSearchParams(window.location.search);
-const view = params.get("view") ?? "summaries";
+const VIEWS = ["summaries", "list", "chart", "cards"] as const;
+const asked = params.get("view") ?? "summaries";
+const view = VIEWS.find((each) => each === asked);
+if (!view) throw new Error(`no view ${asked}: give one of ${VIEWS.join(", ")}`);
 if (params.get("theme") === "dark") document.documentElement.classList.add("dark");
 
 const PAINT = { id: "paint", label: "Largest paint" };

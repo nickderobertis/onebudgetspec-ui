@@ -139,6 +139,55 @@ fn the_export_is_the_released_command_lines_and_the_static_source_reads_it() {
     );
 }
 
+/// `file` of the fixture's host, rewritten by `edit`.
+fn rewrite(fixture: &Fixture, file: &str, edit: impl FnOnce(&mut Value)) {
+    let path = fixture.root.path().join("host").join(file);
+    let mut document = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    edit(&mut document);
+    std::fs::write(path, document.to_string()).unwrap();
+}
+
+#[test]
+fn one_budget_is_counted_as_one_and_a_saved_file_left_out_is_named_with_its_reason() {
+    const HISTORY: &str = "shop/files/history-f9aba7d3d1d8/budget-history.json";
+    let fixture = Fixture::new();
+    // The shop's history of its first budget alone: its catalog and each run's results name
+    // budgets by their place in the list.
+    rewrite(&fixture, HISTORY, |history| {
+        history["budgets"].as_array_mut().unwrap().truncate(1);
+        history["catalogs"] = json!([[0]]);
+        for run in history["runs"].as_array_mut().unwrap() {
+            run["results"].as_array_mut().unwrap().truncate(1);
+        }
+    });
+    let whole = export(&fixture, &["--out", "site", SHOP]);
+    assert_eq!(whole.status.code(), Some(0), "{whole:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&whole.stdout),
+        "exported 1 budget of 1 repository to site\n"
+    );
+
+    let damaged = Fixture::new();
+    rewrite(&damaged, HISTORY, |history| {
+        history["budgets"].as_array_mut().unwrap().truncate(1);
+    });
+    let output = export(&damaged, &["--out", "site", SHOP]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let index = &files(&damaged.root.path().join("site"))["index.json"];
+    let [note] = index["notes"].as_array().unwrap().as_slice() else {
+        panic!("one saved file was left out: {}", index["notes"]);
+    };
+    let note = note.as_str().unwrap();
+    assert!(
+        note.contains("a catalog names a budget that is not listed"),
+        "{note}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("exported 0 budgets of 1 repository to site\nnote: {note}\n")
+    );
+}
+
 #[test]
 fn it_exports_the_repositories_named_else_the_settings_files_under_the_settings_given() {
     let fixture = Fixture::new();

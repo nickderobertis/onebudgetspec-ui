@@ -2,7 +2,8 @@
 // answers, and what every view of it must keep to.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { BudgetRow, DimensionSummary, ListQuery } from "../../ui/src/data/types";
+import type { StaticBudgetSource } from "../../ui/src/data/static";
+import type { BudgetRow, DimensionSummary, DimensionsQuery } from "../../ui/src/data/types";
 import { type Consumer, NOW } from "./serve";
 
 /** Open `dimensions.html` with `query` at the journeys' time. */
@@ -13,12 +14,7 @@ export async function openDimensions(page: Page, consumer: Consumer, query: stri
 
 /** The page's own source, which its journeys ask what it should have drawn. */
 interface Asked {
-  consumer: {
-    source: {
-      list: (q: ListQuery) => Promise<{ rows: BudgetRow[] }>;
-      dimensions: (q: object) => Promise<DimensionSummary[]>;
-    };
-  };
+  consumer: { source: StaticBudgetSource };
 }
 
 /** Each dimension's summary: an item of the list that itself holds a list, of its worst units. */
@@ -32,7 +28,7 @@ export const summaryItems = (page: Page): Locator =>
 export const historyImage = (shown: Locator): Locator =>
   shown.getByRole("img", { name: /^History of / });
 
-export async function summariesOf(page: Page, query: object): Promise<DimensionSummary[]> {
+export async function summariesOf(page: Page, query: DimensionsQuery): Promise<DimensionSummary[]> {
   return page.evaluate(
     (asked) => (window as unknown as Asked).consumer.source.dimensions(asked),
     query,

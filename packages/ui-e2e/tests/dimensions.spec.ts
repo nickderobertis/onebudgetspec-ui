@@ -2,6 +2,7 @@
 // it embeds a budget: each dimension's median and worst pages, a list of rows in both layouts,
 // and a budget's own history. Its source's own answers say what each should show.
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { DimensionsQuery } from "../../ui/src/data/types";
 import { formatValue } from "../../ui/src/shared/format";
 import {
   chooseWindow,
@@ -27,7 +28,7 @@ const texts = async (page: Page) => {
   return (await summaryItems(page).allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
 };
 /** Everything a summary may say: nothing it holds beside these explains anything. */
-const expected = async (page: Page, query: object) =>
+const expected = async (page: Page, query: DimensionsQuery) =>
   (await summariesOf(page, query)).map((summary) =>
     [
       summary.dimension.label,
