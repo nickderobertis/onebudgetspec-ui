@@ -97,6 +97,35 @@ function Pages() {
   );
 }
 
+test("a regression that was fixed is a change for the worse, marked fixed", async () => {
+  const groupBy: GroupBy = (row) => ({
+    ...byPage(row),
+    ...(row.state === "fixed" ? { dimension: { id: "delay", label: "Delay" } } : {}),
+  });
+  const fixed = createStaticSource({ documents }, { groupBy });
+  const container = await shown(fixed, <BudgetCards unit="page/home" />, "button.obs-budget-card");
+  expect(card(container, "Delay").textContent).toContain("Worse, fixed");
+});
+
+test("on a phone, rows of one dimension in several units each name their unit", async () => {
+  const groupBy: GroupBy = (row) => ({
+    ...byPage(row),
+    ...(row.id === "ttfb-ms" || row.id === "checkout-ms"
+      ? { dimension: { id: "wait", label: "Wait" } }
+      : {}),
+  });
+  const { rows } = await createStaticSource({ documents }, { groupBy }).list({ limit: 1000 });
+  const names = (given: typeof rows) =>
+    [...render(<BudgetList rows={given} />).querySelectorAll(".obs-row-phone .obs-name")].map(
+      (name) => name.textContent,
+    );
+  // Budgets of different ids: the dimension is what they share.
+  const waits = rows.filter((row) => row.dimension?.id === "wait");
+  expect(new Set(waits.map(({ id }) => id)).size).toBeGreaterThan(1);
+  for (const name of names(waits)) expect(name).toMatch(/^Wait · page\//);
+  expect(names(waits.slice(0, 1))).toEqual(["Wait"]);
+});
+
 test("another unit starts over: none of the last one's figures or history while it loads, then its own", async () => {
   let answer = () => {};
   const asked = new Promise<void>((resolve) => {

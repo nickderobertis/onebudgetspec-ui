@@ -182,7 +182,6 @@ where
     }
 }
 
-/// A command that could not do what it was asked, and why.
 fn failure(reason: &str) -> Outcome {
     Outcome {
         code: 1,

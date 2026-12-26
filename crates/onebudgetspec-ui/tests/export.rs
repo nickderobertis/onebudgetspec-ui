@@ -203,6 +203,12 @@ fn it_exports_the_repositories_named_else_the_settings_files_under_the_settings_
     let over = exported(&fixture, "over", &["--config", "shop.yaml", SITE]);
     assert_eq!(units(&over), [SITE]);
 
+    // With none named anywhere, the repository of the working directory.
+    let unnamed = project.split("repositories:").next().unwrap();
+    std::fs::write(fixture.root.path().join("unnamed.yaml"), unnamed).unwrap();
+    let own = exported(&fixture, "own", &["--config", "unnamed.yaml"]);
+    assert_eq!(units(&own), [SITE]);
+
     let set = exported(
         &fixture,
         "set",

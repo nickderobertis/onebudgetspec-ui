@@ -492,7 +492,6 @@ const RANKED: {
   { unit: "Draft", dimension: WEIGHT, set: { direction: "max", measure_unit: "kb" } },
 ];
 
-/** `value`, which the fixture holds. */
 function present<Value>(value: Value | null | undefined): Value {
   if (value === null || value === undefined) throw new Error("the fixture no longer holds this");
   return value;

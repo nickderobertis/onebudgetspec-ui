@@ -9,7 +9,6 @@ use onebudgetspec_core::history::{self, ExportQuery, Reader};
 use crate::api::configured_store;
 use crate::serve::{refused, sources};
 
-/// What `export` was asked.
 pub(crate) struct Exporting {
     pub out: PathBuf,
     // llmlint: ignore[invalid_states_unrepresentable] Each was held to `Unit::problem` as it was parsed, and onebudgetspec's own `ExportQuery` takes the text.
