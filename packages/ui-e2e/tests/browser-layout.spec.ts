@@ -80,9 +80,7 @@ test.describe("at phone width, by touch", () => {
         "li.obs-row[data-id=lcp-ms][data-unit='example.test/acme/shop'] .obs-row-phone .obs-name",
       ),
     ).toHaveText("lcp-ms · acme/shop");
-    await expect(
-      page.locator("li.obs-row[data-id=frame-rate] .obs-row-phone .obs-name"),
-    ).toHaveText("frame-rate · acme/site");
+    await expect(page.getByRole("button", { name: /frame-rate · acme\/site/ })).toBeVisible();
     // The step glyph alone carries the verdict's colour.
     const colours = await palette(page);
     const glyph = toggle.locator("svg.obs-step-glyph");

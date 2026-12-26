@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import {
+  type BudgetUiSettings,
   BudgetUiSettingsProvider,
   type RenderCommitExtra,
   type RenderLink,
@@ -134,7 +135,7 @@ export interface BudgetDataProviderProps {
   /** The ids of the dimensions `DimensionSummaries`, `BudgetCards` and `useBudgetDimensions` give
    * first, in this order. Any it does not name follow in the order they first appear, as all do
    * without it; an id no budget names is ignored. */
-  dimensionOrder?: readonly string[] | undefined;
+  dimensionOrder?: BudgetUiSettings["dimensionOrder"];
   children?: ReactNode;
 }
 
