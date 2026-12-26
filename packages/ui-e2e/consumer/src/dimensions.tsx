@@ -21,7 +21,7 @@ import {
   useBudgetWindow,
 } from "@onebudgetspec/ui/data";
 import { BudgetCards, BudgetList, DimensionSummaries, WindowPicker } from "@onebudgetspec/ui/lists";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConsumerLink } from "./consumer";
 
@@ -110,10 +110,7 @@ function View(): ReactNode {
   const unit = params.getAll("unit");
   const label = params.get("label");
   return (
-    <main
-      className="obs-root"
-      style={{ "--obs-color-page": "var(--brand-paper)" } as CSSProperties}
-    >
+    <main className="obs-root">
       <h1>Page performance</h1>
       <WindowPicker days={days} onChange={setDays} />
       {view === "summaries" ? (
@@ -134,6 +131,7 @@ function View(): ReactNode {
 
 const root = document.getElementById("root");
 if (root) {
+  root.style.setProperty("--obs-color-page", "var(--brand-paper)");
   if (params.get("brand") === "yes") {
     root.style.setProperty("--obs-color-surface", "rgb(255, 243, 205)");
   }

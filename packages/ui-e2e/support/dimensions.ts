@@ -21,6 +21,17 @@ interface Asked {
   };
 }
 
+/** Each dimension's summary: an item of the list that itself holds a list, of its worst units. */
+export const summaryItems = (page: Page): Locator =>
+  page
+    .getByRole("list", { name: "Dimensions" })
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("list") });
+
+/** `shown`'s chart, by the accessible name that says whose history it is. */
+export const historyImage = (shown: Locator): Locator =>
+  shown.getByRole("img", { name: /^History of / });
+
 export async function summariesOf(page: Page, query: object): Promise<DimensionSummary[]> {
   return page.evaluate(
     (asked) => (window as unknown as Asked).consumer.source.dimensions(asked),

@@ -6,10 +6,12 @@ import { formatValue } from "../../ui/src/shared/format";
 import {
   chooseWindow,
   expectAccessible,
+  historyImage,
   idBehind,
   openDimensions,
   readingRows,
   summariesOf,
+  summaryItems,
 } from "../support/dimensions";
 import { type Consumer, serveConsumer } from "../support/serve";
 
@@ -22,8 +24,7 @@ test.afterAll(async () => consumer.close());
 const dimensions = (page: Page) => page.getByRole("list", { name: "Dimensions" });
 /** Each summary's whole text, its white space made one. */
 const texts = async (page: Page) => {
-  const summaries = dimensions(page).locator("> li");
-  return (await summaries.allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
+  return (await summaryItems(page).allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim());
 };
 /** Everything a summary may say: nothing it holds beside these explains anything. */
 const expected = async (page: Page, query: object) =>
@@ -48,7 +49,7 @@ test("each dimension shows its median and worst pages as the source answers, lin
   expect(answered.map(({ direction }) => direction)).toContain("min");
   expect(await texts(page)).toEqual(await expected(page, { days: 7 }));
   for (const [at, summary] of answered.entries()) {
-    const links = dimensions(page).locator("> li").nth(at).getByRole("link");
+    const links = summaryItems(page).nth(at).getByRole("link");
     await expect(links).toHaveText(summary.worst.map(({ label }) => label));
     for (const [place, { unit }] of summary.worst.entries()) {
       await expect(links.nth(place)).toHaveAttribute("href", `#/${unit}`);
@@ -98,10 +99,7 @@ for (const [source, reason] of [
 
 test("the summaries take the consumer's own colour", async ({ page }) => {
   await openDimensions(page, consumer, "view=summaries&brand=yes");
-  await expect(dimensions(page).locator("> li").first()).toHaveCSS(
-    "background-color",
-    "rgb(255, 243, 205)",
-  );
+  await expect(summaryItems(page).first()).toHaveCSS("background-color", "rgb(255, 243, 205)");
 });
 
 for (const theme of ["light", "dark"]) {
@@ -139,9 +137,7 @@ const GENERATED = [
 
 /** The name shown within `shown` that is `label` and nothing more but the "i" of its id's hint. */
 const named = (shown: Locator, label: string) =>
-  shown
-    .locator(".obs-name, .obs-chart-name")
-    .filter({ visible: true, hasText: new RegExp(`^${label}i?$`) });
+  shown.getByText(new RegExp(`^${label}i?$`)).filter({ visible: true });
 
 /** That neither the text nor any accessible name within `shown` holds `ids`. */
 async function expectUnseen(shown: Locator, ids: readonly string[]) {
@@ -162,7 +158,7 @@ for (const [layout, width] of [
     await expectUnseen(list(page), GENERATED);
 
     const rows = await readingRows(page, 7);
-    const items = list(page).locator("li.obs-row");
+    const items = list(page).getByRole("listitem");
     await expect(items).toHaveCount(rows.length);
     for (const [at, { id, dimension }] of rows.entries()) {
       const item = items.nth(at);
@@ -194,13 +190,13 @@ test("a budget's history is named by its dimension, its id in a tooltip, and one
 }) => {
   await openChart(page, "pages/blog/budgets.yaml", "gap-up-ms");
   await expect(named(chart(page), "Interaction delay")).toBeVisible();
-  const title = chart(page).locator("svg > title");
-  await expect(title).toHaveText(/^History of Interaction delay: \d+ measurements, /);
+  const history = historyImage(chart(page));
+  await expect(history).toHaveAccessibleName(/^History of Interaction delay: \d+ measurements, /);
   await expectUnseen(chart(page), ["gap-up-ms"]);
   expect(await idBehind(page, chart(page), "Interaction delay")).toBe("gap-up-ms");
 
   await openChart(page, "pages/docs/budgets.yaml", "ttfb-ms");
-  await expect(title).toHaveText(/^History of ttfb-ms: /);
+  await expect(history).toHaveAccessibleName(/^History of ttfb-ms: /);
   await expect(chart(page).getByRole("button")).toHaveCount(0);
 });
 

@@ -7,9 +7,11 @@ import { formatChange, formatValue } from "../../ui/src/shared/format";
 import {
   chooseWindow,
   expectAccessible,
+  historyImage,
   idBehind,
   openDimensions,
   readingRows,
+  summaryItems,
 } from "../support/dimensions";
 import { type Consumer, serveConsumer } from "../support/serve";
 
@@ -30,7 +32,11 @@ function said(row: BudgetRow): { text: string; trend: string } {
   const worse = row.change && row.change.amount > 0 === (row.direction === "max");
   const change = row.change
     ? `${worse ? "▲" : "▼"} ${formatChange(row.change, row.measure_unit)} ${worse ? "Worse" : "Better"}`
-    : { learning: "Learning", unmeasured: "Not measured", normal: "Normal" }[row.state as string];
+    : new Map<string, string>([
+        ["learning", "Learning"],
+        ["unmeasured", "Not measured"],
+        ["normal", "Normal"],
+      ]).get(row.state);
   const figure =
     row.current === undefined || row.current === null
       ? "No result"
@@ -72,9 +78,9 @@ test("each named budget has one card, as the source holds it for the window and 
   await openDimensions(page, consumer, "view=summaries");
   const dimensions = page.getByRole("list", { name: "Dimensions" });
   await expect(dimensions).toBeVisible();
-  const order = await dimensions
-    .locator("> li")
-    .evaluateAll((all) => all.map((each) => each.firstElementChild?.textContent ?? ""));
+  const order = (await summaryItems(page).allInnerTexts()).map(
+    (text) => text.split("\n")[0]?.trim() ?? "",
+  );
 
   await openDimensions(page, consumer, "view=cards");
   await expect(cards(page)).toHaveCount(6);
@@ -137,7 +143,7 @@ for (const way of ["pointer", "keyboard"] as const) {
         continue;
       }
       await expect(chart(page)).toHaveCount(1);
-      await expect(chart(page).locator("svg > title")).toHaveText(
+      await expect(historyImage(chart(page))).toHaveAccessibleName(
         new RegExp(`^History of ${label}: `),
       );
       const [below, above] = await Promise.all([

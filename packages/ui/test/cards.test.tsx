@@ -2,7 +2,7 @@
 // its own budget's history, one at a time, and what a source cannot answer is marked with the
 // reason, whether that is the whole view or one budget's history.
 import { beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { act, type ReactNode } from "react";
+import { act, type ReactNode, useState } from "react";
 import { BudgetDataProvider } from "../src/data/provider";
 import { createStaticSource } from "../src/data/static";
 import type { BudgetDataSource, GroupBy, HistoryIndex } from "../src/data/types";
@@ -81,6 +81,89 @@ test("a card opens its own budget's history, another replaces it, and choosing i
   expect(card(container, "Delay").getAttribute("aria-expanded")).toBe("false");
   await act(async () => card(container, "Shift").click());
   expect(titles(container)).toEqual([]);
+});
+
+/** A reader moving from the blog to the docs. */
+function Pages() {
+  const [unit, setUnit] = useState("page/blog");
+  return (
+    <>
+      <button type="button" className="next" onClick={() => setUnit("page/docs")}>
+        Next
+      </button>
+      <BudgetCards unit={unit} />
+    </>
+  );
+}
+
+test("another unit starts over: none of the last one's figures or history while it loads, then its own", async () => {
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const slow: BudgetDataSource = {
+    ...source,
+    list: async (query, options) => {
+      if (query.unit?.includes("page/docs")) await asked;
+      return source.list(query, options);
+    },
+  };
+  const container = await shown(slow, <Pages />, "button.obs-budget-card");
+  await act(async () => card(container, "Delay").click());
+  await until(() => titles(container).length > 0);
+  await act(async () => container.querySelector<HTMLElement>("button.next")?.click());
+  expect(container.textContent).toBe("NextLoading…");
+  await act(async () => answer());
+  await until(() => container.querySelector('fieldset[aria-label="Page docs"]'));
+  expect(titles(container)).toEqual([]);
+  expect(container.querySelectorAll("button.obs-budget-card")).toHaveLength(1);
+  expect(card(container, "Wait").getAttribute("aria-expanded")).toBe("false");
+});
+
+/** The blog's budgets, its named ones listed after 450 others: on the third page of 200. */
+function pagedSource(): BudgetDataSource {
+  const index = documents["index.json"] as HistoryIndex;
+  const blog = index.rows.filter((row) => row.path[1] === "blog");
+  const [plain] = blog.filter(({ id }) => !DIMENSIONS[id]);
+  if (!plain) throw new Error("the fixture's blog holds no budget without a dimension");
+  const others = Array.from({ length: 450 }, (_, at) => ({
+    ...plain,
+    file: "a/budgets.yaml",
+    id: `other-${String(at).padStart(3, "0")}`,
+  }));
+  const rows = [...others, ...blog.filter(({ id }) => DIMENSIONS[id])];
+  return createStaticSource(
+    { documents: { ...documents, "index.json": { ...index, rows } } },
+    { groupBy: byPage },
+  );
+}
+
+test("a unit of more budgets than a page holds has every card, or says why a later page cannot be read", async () => {
+  const paged = pagedSource();
+  const cursors: (string | undefined)[] = [];
+  const counted: BudgetDataSource = {
+    ...paged,
+    list: (query, options) => {
+      cursors.push(query.cursor);
+      return paged.list(query, options);
+    },
+  };
+  const container = await shown(
+    counted,
+    <BudgetCards unit="page/blog" />,
+    "button.obs-budget-card",
+  );
+  expect(container.querySelectorAll("button.obs-budget-card")).toHaveLength(2);
+  expect(cursors).toHaveLength(3);
+  expect(new Set(cursors).size).toBe(3);
+
+  const why = '[aria-label^="Why the history of"]';
+  const failing: BudgetDataSource = {
+    ...paged,
+    list: (query, options) => (query.cursor ? refused() : paged.list(query, options)),
+  };
+  const marked = await shown(failing, <BudgetCards unit="page/blog" />, why);
+  expect(marked.querySelector("button.obs-budget-card")).toBeNull();
 });
 
 test("a history that cannot be read is marked with the reason, and its card stays", async () => {

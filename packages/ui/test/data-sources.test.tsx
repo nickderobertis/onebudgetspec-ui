@@ -491,13 +491,19 @@ const RANKED: {
   { unit: "Draft", dimension: WEIGHT, set: { direction: "max", measure_unit: "kb" } },
 ];
 
+/** `value`, which the fixture holds. */
+function present<Value>(value: Value | null | undefined): Value {
+  if (value === null || value === undefined) throw new Error("the fixture no longer holds this");
+  return value;
+}
+
 /** The export's index, its generated `metric-NN-ms` budgets measuring what {@link RANKED} says
  * and one more that names no dimension. */
 function rankedIndex(): HistoryIndex {
   const index = documents["index.json"] as HistoryIndex;
   const metrics = index.rows.filter((row) => row.id.startsWith("metric-"));
   const rows = [...RANKED, undefined].map((ranked, at): IndexRow => {
-    const { current, over_limit: _over, ...row } = metrics[at] as IndexRow;
+    const { current, over_limit: _over, ...row } = present(metrics[at]);
     return ranked
       ? { ...row, over_limit: false, ...ranked.set }
       : { ...row, ...(current ? { current } : {}) };
@@ -518,14 +524,14 @@ const byRanked: GroupBy = (row) => {
 
 /** The figure of `RANKED[at]` as a summary names it. */
 function ranked(at: number) {
-  const { unit, set } = RANKED[at] as (typeof RANKED)[number];
-  const row = rankedIndex().rows[at] as IndexRow;
+  const { unit, set } = present(RANKED[at]);
+  const row = present(rankedIndex().rows[at]);
   return {
     unit: `page/${unit.toLowerCase()}`,
     label: unit,
     file: row.file,
     id: row.id,
-    value: set.current as number,
+    value: present(set.current),
     over_limit: set.over_limit ?? false,
   };
 }
@@ -593,7 +599,8 @@ describe("the static source summarises dimensions", () => {
     });
 
     test(`${name}, for the worst count, units and days a question names`, async () => {
-      const [weight, , , speed] = summaries();
+      const [first, , , last] = summaries();
+      const [weight, speed] = [present(first), present(last)];
       const held = source();
       const all = await held.dimensions({ worst: 10 });
       expect(all[0]?.worst.map(({ label }) => label)).toEqual(["Home", "Blog", "Docs", "Cart"]);
@@ -609,7 +616,7 @@ describe("the static source summarises dimensions", () => {
       expect(await held.dimensions({ unit: ["page/cart", "page/blog", "page/draft"] })).toEqual([
         { ...weight, measured: 2, median: 125, worst: [ranked(12), ranked(0)] },
         { ...speed, measured: 2, median: 77, worst: [ranked(4), ranked(7)] },
-      ] as DimensionSummary[]);
+      ]);
       await expect(held.dimensions({ unit: ["page/none"] })).rejects.toThrow(
         "this export holds no unit page/none",
       );
@@ -625,7 +632,7 @@ describe("the static source summarises dimensions", () => {
       const speeds = rows.filter(
         (row) => row.dimension?.id === "speed" && row.unit === "page/home",
       );
-      return Math.max(...speeds.map((row) => row.current as number));
+      return Math.max(...speeds.map((row) => present(row.current)));
     };
     const worstOf = async (days?: number) => {
       const answer = await source.dimensions({
@@ -634,17 +641,17 @@ describe("the static source summarises dimensions", () => {
       });
       return answer.find(({ dimension }) => dimension.id === "speed")?.worst[0]?.value;
     };
-    const now = await worstOf();
+    const now = present(await worstOf());
     try {
       // A page whose clock stands before the newest results shows the ones it had by then.
       setSystemTime(new Date(PAST));
       for (const days of [1, 7, 30]) expect(await worstOf(days)).toBe(await shown(days));
       expect(await worstOf()).toBe(await shown(7));
-      expect(await worstOf()).not.toBe(now as number);
+      expect(await worstOf()).not.toBe(now);
     } finally {
       setSystemTime();
     }
-    expect(await worstOf(365)).toBe(now as number);
+    expect(await worstOf(365)).toBe(now);
   });
 
   test("a listed row and its own story carry the dimension, and a change's rows do not", async () => {
@@ -653,7 +660,7 @@ describe("the static source summarises dimensions", () => {
     const named = rows.filter((row) => row.dimension);
     expect(named).toHaveLength(RANKED.length);
     expect(rows.find((row) => row.id === "lcp-ms")).not.toHaveProperty("dimension");
-    const [first] = named as [BudgetRow];
+    const first = present(named[0]);
     const { unit, file, id } = first;
     expect((await source.budget({ unit, file, id })).row.dimension).toEqual(first.dimension);
     const change = await source.change({ unit: SITE, ...PULL, limit: 1000 });

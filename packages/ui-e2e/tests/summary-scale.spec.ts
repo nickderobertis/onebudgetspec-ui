@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { formatValue } from "../../ui/src/shared/format";
 import { PROJECT } from "../support/consumer";
+import { summaryItems } from "../support/dimensions";
 import { BUDGETS, PAGES, writeScaleExport } from "../support/scale";
 import { type Consumer, NOW, serveConsumer } from "../support/serve";
 
@@ -53,6 +54,7 @@ test("a page of summaries over 2,870 budgets reads the index alone, once, and ra
   // Playwright's clock would stop the timings read below, so only `Date.now` is held.
   await page.addInitScript((now) => {
     Date.now = () => now;
+    // llmlint: ignore-block[e2e_uses_accessible_selectors] A frame's own check reads the document with selectors, having no roles to ask; what it finds is asserted by role below.
     const check = () => {
       const summaries = [...document.querySelectorAll('ul[aria-label="Dimensions"] > li')];
       const drawn = summaries.every(
@@ -62,12 +64,13 @@ test("a page of summaries over 2,870 budgets reads the index alone, once, and ra
       if (summaries.length === 6 && drawn) window.summariesDrawnAt = performance.now();
       else requestAnimationFrame(check);
     };
+    // llmlint: ignore-end[e2e_uses_accessible_selectors]
     requestAnimationFrame(check);
   }, NOW.getTime());
 
   await page.goto(`${consumer.url}/dimensions.html?view=summaries`);
   await page.waitForFunction(() => window.summariesDrawnAt !== undefined);
-  const summaries = page.getByRole("list", { name: "Dimensions" }).locator("> li");
+  const summaries = summaryItems(page);
   const text = async (at: number) =>
     (await summaries.nth(at).innerText()).replace(/\s+/g, " ").trim();
   await expect(summaries).toHaveCount(DRAWN.length);
