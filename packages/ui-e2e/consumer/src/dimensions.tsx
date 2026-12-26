@@ -1,0 +1,159 @@
+// A consumer whose budget ids are generated: it groups them into pages and says what each one
+// measures, then embeds the library's views of that.
+//
+//   ?view=summaries[&worst=&unit=][&links=no]   each dimension's median and worst pages
+//   ?view=list                                   one unit's budgets as rows
+//   ?view=chart&unit=&file=&id=                  one budget's history alone
+//   ?view=cards[&label=]                         one unit's figures as cards
+//   &source=own|none|failing   a source answering for itself, without summaries, or refusing
+//   &names=no                  the same pages, no budget naming a dimension
+//   &brand=yes                 the consumer's own card colour
+//   &theme=dark                the dark palette
+import "@onebudgetspec/ui/styles.css";
+import { HistoryChart } from "@onebudgetspec/ui/charts";
+import {
+  BudgetDataProvider,
+  type BudgetDataSource,
+  createStaticSource,
+  type Dimension,
+  type GroupBy,
+  type StaticBudgetSource,
+  useBudgetStory,
+  useBudgetWindow,
+} from "@onebudgetspec/ui/data";
+import { BudgetCards, BudgetList, DimensionSummaries, WindowPicker } from "@onebudgetspec/ui/lists";
+import type { ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { ConsumerLink } from "./consumer";
+
+declare global {
+  interface Window {
+    /** This page's own source, for the journeys that drive it (support/dimensions.ts). */
+    dimensionsPage: { source: StaticBudgetSource };
+  }
+}
+
+const params = new URLSearchParams(window.location.search);
+const VIEWS = ["summaries", "list", "chart", "cards"] as const;
+const asked = params.get("view") ?? "summaries";
+const view = VIEWS.find((each) => each === asked);
+if (!view) throw new Error(`no view ${asked}: give one of ${VIEWS.join(", ")}`);
+if (params.get("theme") === "dark") document.documentElement.classList.add("dark");
+
+const PAINT = { id: "paint", label: "Largest paint" };
+const DELAY = { id: "delay", label: "Interaction delay" };
+const SIZE = { id: "size", label: "Download size" };
+const SCRIPT = { id: "script", label: "Script time" };
+
+const MEASURES: Readonly<Record<string, Dimension>> = {
+  "lcp-ms": PAINT,
+  "first-contentful-paint-ms": PAINT,
+  "gap-up-ms": DELAY,
+  "gap-down-ms": DELAY,
+  "tbt-ms": DELAY,
+  "checkout-ms": DELAY,
+  "frame-rate": { id: "smoothness", label: "Smoothness" },
+  "image-kib": SIZE,
+  "bundle-kib": SIZE,
+  "heap-mib": SIZE,
+  requests: { id: "calls", label: "Calls" },
+  "broken-ms": SCRIPT,
+  "dashboard-ms": SCRIPT,
+};
+
+function pageOf(path: readonly string[]): { unit: string; label: string } {
+  const page = path[0] === "pages" ? path[1] : undefined;
+  if (page === "blog" || page === "docs") return { unit: "page/reading", label: "Reading pages" };
+  if (page) return { unit: `page/${page}`, label: `${page} page` };
+  return { unit: "shared", label: "Every page" };
+}
+
+const byMeasure: GroupBy = (row) => {
+  const dimension = params.get("names") === "no" ? undefined : MEASURES[row.id];
+  return { ...pageOf(row.path), path: row.path, ...(dimension ? { dimension } : {}) };
+};
+
+const exported = createStaticSource({ baseUrl: "./export" }, { groupBy: byMeasure });
+
+function sourceOf(): BudgetDataSource {
+  const { dimensions: _, ...without } = exported;
+  const refused = () => Promise.reject(new Error("The budget host is down."));
+  switch (params.get("source")) {
+    case "none":
+      return without;
+    case "failing":
+      return { ...exported, list: refused, dimensions: refused };
+    case "own":
+      return {
+        ...without,
+        dimensions: async ({ days = 0 }) => [
+          {
+            dimension: PAINT,
+            measure_unit: "ms",
+            direction: "max",
+            measured: 1,
+            median: days,
+            worst: [],
+          },
+        ],
+      };
+    default:
+      return exported;
+  }
+}
+
+// Journeys hold what is drawn to what the same source answers.
+window.dimensionsPage = { source: exported };
+
+function Chart(): ReactNode {
+  const story = useBudgetStory({
+    unit: params.get("unit") ?? "",
+    file: params.get("file") ?? "",
+    id: params.get("id") ?? "",
+  });
+  if (!story.data) return <p>{story.error?.message ?? "Loading"}</p>;
+  return <HistoryChart budget={story.data} />;
+}
+
+function View(): ReactNode {
+  const { days, setDays } = useBudgetWindow();
+  const worst = params.get("worst");
+  const unit = params.getAll("unit");
+  const label = params.get("label");
+  return (
+    <main className="obs-root">
+      <h1>Page performance</h1>
+      <WindowPicker days={days} onChange={setDays} />
+      {view === "summaries" ? (
+        <DimensionSummaries
+          {...(worst ? { worst: Number(worst) } : {})}
+          unit={unit}
+          hrefFor={params.get("links") === "no" ? undefined : (at) => `#/${at.unit}`}
+        />
+      ) : null}
+      {view === "list" ? (
+        <BudgetList query={{ unit: ["page/reading"], limit: 200 }} label="Reading budgets" />
+      ) : null}
+      {view === "chart" ? <Chart /> : null}
+      {view === "cards" ? <BudgetCards unit="page/reading" {...(label ? { label } : {})} /> : null}
+    </main>
+  );
+}
+
+const root = document.getElementById("root");
+if (root) {
+  root.style.setProperty("--obs-color-page", "var(--brand-paper)");
+  if (params.get("brand") === "yes") {
+    root.style.setProperty("--obs-color-surface", "rgb(255, 243, 205)");
+  }
+  createRoot(root).render(
+    <BudgetDataProvider
+      source={sourceOf()}
+      autoRefresh={false}
+      unitNoun="page"
+      renderLink={ConsumerLink}
+    >
+      <View />
+    </BudgetDataProvider>,
+  );
+}

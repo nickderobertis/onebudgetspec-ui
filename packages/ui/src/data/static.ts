@@ -1,6 +1,7 @@
 import { unavailableReason } from "../shared/unavailable";
+import { summarized } from "./dimensions";
 import { type Fetch, isRecord } from "./http";
-import { compareBudgets } from "./order";
+import { byText, compareBudgets } from "./order";
 import {
   type Analysis,
   type BudgetDataSource,
@@ -11,6 +12,9 @@ import {
   type BudgetState,
   type Change,
   type ChangeQuery,
+  type Dimension,
+  type DimensionSummary,
+  type DimensionsQuery,
   type GroupBy,
   type HistoryBudget,
   type HistoryChange,
@@ -32,7 +36,7 @@ import {
   type UnavailableCause,
   type Window,
 } from "./types";
-import { windowOf } from "./window";
+import { DEFAULT_WINDOW_DAYS, lastDays, windowOf } from "./window";
 
 /** Where a static source reads an export: files under `baseUrl`, asked with GET alone, or the
  * same files' documents in memory, by their path inside the export (`index.json`,
@@ -42,22 +46,27 @@ export type StaticSourceInput =
 
 /** Options of {@link createStaticSource}. */
 export interface StaticSourceOptions {
-  /** Regroups every row: the unit it belongs to, that unit's label and its folder path. */
+  /** Regroups every row: the unit it belongs to, that unit's label, its folder path and,
+   * where the consumer names one, its dimension. */
   groupBy?: GroupBy;
 }
 
 /** A static source, which also answers every distinct set of settings a unit holds: one for
  * a repository, possibly several for a unit `groupBy` made of rows from several. */
 export interface StaticBudgetSource extends BudgetDataSource {
+  dimensions(q: DimensionsQuery): Promise<DimensionSummary[]>;
   analyses(unit: string): Promise<Analysis[]>;
 }
 
 /** Rows a page holds when a query names no limit, as onebudgetspec's own. */
 const PAGE_ROWS = 50;
 
+/** How many of the worst units a summary names when a query says nothing. */
+const WORST_UNITS = 3;
+
 interface Held {
   /** The row as the index holds it, regrouped. */
-  row: IndexRow;
+  row: IndexRow & { dimension?: Dimension };
   /** The repository it came from. */
   origin: string;
 }
@@ -354,7 +363,11 @@ export function createStaticSource(
       // Its shape is checked above; the SDK's types name the rest of what onebudgetspec wrote.
       const change = document as unknown as HistoryChange;
       const rows = change.rows
-        .map((row) => regroup(row, options.groupBy).row)
+        .map((row) => {
+          // A change's own views name a budget by its id, so its rows carry no dimension.
+          const { dimension: _, ...regrouped } = regroup(row, options.groupBy).row;
+          return regrouped;
+        })
         .filter((row) => searched(row, q.search))
         .filter((row) => !q.state?.length || q.state.includes(row.state));
       // The document is in onebudgetspec's rank already, which a regrouped unit must not
@@ -363,6 +376,32 @@ export function createStaticSource(
       const { page, next } = paged(rows, q.cursor, q.limit);
       const { next_cursor: _, ...rest } = change;
       return { ...rest, rows: page, ...(next === undefined ? {} : { next_cursor: next }) };
+    },
+
+    async dimensions(q: DimensionsQuery): Promise<DimensionSummary[]> {
+      const { unit: asked, worst = WORST_UNITS, days = DEFAULT_WINDOW_DAYS } = q;
+      if (!Number.isInteger(worst) || worst < 0) {
+        throw new BudgetSourceError(`a summary names a whole number of units, not ${worst}`, {
+          status: 400,
+        });
+      }
+      if (!Number.isFinite(days) || days <= 0) {
+        throw new BudgetSourceError(`a window covers more than 0 days, not ${days}`, {
+          status: 400,
+        });
+      }
+      const loaded = await load();
+      const units = asked?.length ? asked.map((unit) => unitOf(loaded, unit)) : loaded.units;
+      const reasons = units.map(unavailableReason);
+      if (reasons[0] !== undefined && !reasons.includes(undefined)) {
+        throw new BudgetSourceError(reasons[0], { code: "history_unavailable" });
+      }
+      const rows = await rowsOver(loaded, lastDays(days));
+      return summarized(
+        rows.map(({ row }) => row),
+        new Map(units.map((unit) => [unit.unit, unit.label])),
+        worst,
+      );
     },
 
     async analyses(unit: string): Promise<Analysis[]> {
@@ -441,14 +480,17 @@ function isIndex(value: unknown): value is HistoryIndex {
   );
 }
 
-/** The row regrouped by `groupBy`, and its group's label. */
+/** The row regrouped by `groupBy`, with its dimension, and its group's label. */
 function regroup<T extends BudgetRow>(
   row: T,
   groupBy: GroupBy | undefined,
-): { row: T; label?: string } {
+): { row: T & { dimension?: Dimension }; label?: string } {
   if (!groupBy) return { row };
-  const group = groupBy(row);
-  return { row: { ...row, unit: group.unit, path: [...group.path] }, label: group.label };
+  const { unit, label, path, dimension } = groupBy(row);
+  return {
+    row: { ...row, unit, path: [...path], ...(dimension ? { dimension } : {}) },
+    label,
+  };
 }
 
 function arrange(index: HistoryIndex, groupBy: GroupBy | undefined): Loaded {
@@ -524,11 +566,6 @@ function listedUnits(loaded: Loaded, rows: BudgetRow[], asked: string[] | undefi
     ...unit,
     totals: totalsOf(rows.filter((row) => row.unit === unit.unit)),
   }));
-}
-
-/** The text a string compares by, as Rust compares strings: by code point. */
-export function byText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 /** Where a row stands in its unit's tree: its folders, then its budgets file's name. */

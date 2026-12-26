@@ -72,7 +72,11 @@
 .obs-hint,
 .obs-worse-badge,
 .obs-sort,
-.obs-window {
+.obs-window,
+.obs-dimensions,
+.obs-dimensions-unavailable,
+.obs-budget-cards,
+.obs-budget-cards-unavailable {
   font-family: var(--obs-font-sans);
   font-size: var(--obs-font-size);
   color: var(--obs-color-text);
@@ -94,6 +98,7 @@
 .obs-commit-list a,
 .obs-step-list a,
 .obs-change-budgets a,
+.obs-dimensions a,
 .obs-tree a {
   color: var(--obs-color-link);
 }
@@ -105,6 +110,8 @@
     .obs-history-chart,
     .obs-hint,
     .obs-sort,
+    .obs-dimensions,
+    .obs-budget-cards,
     .obs-commit-list
   )
   :focus-visible {
@@ -962,6 +969,162 @@
   border-radius: var(--obs-radius-small);
 }
 
+/* An id can be as long as its generator likes, so it opens away from the edge its name is at. */
+.obs-id-hint .obs-hint-panel {
+  left: 0;
+  transform: none;
+  overflow-wrap: anywhere;
+}
+
+/* On a phone the chart is all the width there is, so its id opens from the chart's own edge. */
+.obs-chart-name .obs-id-hint {
+  position: static;
+}
+
+.obs-chart-name {
+  position: relative;
+  margin: 0 0 var(--obs-space-2);
+  font-weight: 600;
+}
+
+.obs-dimensions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: var(--obs-space-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.obs-dimension {
+  display: flex;
+  flex-direction: column;
+  gap: var(--obs-space-2);
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.obs-dimension-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.obs-dimension-figure {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.obs-dimension-worst {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.obs-dimension-unit {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--obs-space-3);
+  padding: var(--obs-space-1) 0;
+  border-top: 1px solid var(--obs-color-surface-muted);
+}
+
+.obs-dimension-unit .obs-value {
+  white-space: nowrap;
+}
+
+.obs-dimension-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.obs-budget-cards {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+/* Six cards of 160px and their gaps fit 1,100px. */
+.obs-budget-cards-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+  gap: var(--obs-space-3);
+}
+
+.obs-budget-cards-row + .obs-card {
+  margin-top: var(--obs-space-3);
+}
+
+.obs-budget-card-place {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.obs-budget-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: var(--obs-space-3);
+  font: inherit;
+  color: var(--obs-color-text);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.obs-budget-card[aria-expanded="true"] {
+  background: var(--obs-color-surface-accent);
+}
+
+.obs-budget-card-name {
+  font-size: var(--obs-font-size-small);
+  color: var(--obs-color-text-quiet);
+}
+
+.obs-budget-card-value {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.obs-budget-card .obs-change,
+.obs-budget-card .obs-verdict {
+  font-size: var(--obs-font-size-small);
+}
+
+.obs-budget-card .obs-trend {
+  max-width: 100%;
+  margin-top: auto;
+}
+
+.obs-budget-card:has(+ .obs-hint) .obs-budget-card-name {
+  padding-right: var(--obs-space-6);
+}
+
+/* Its explanation opens as wide as its card, so no edge of the page cuts it off. */
+.obs-budget-card-place > .obs-hint {
+  position: static;
+  margin-left: 0;
+}
+
+.obs-budget-card-place > .obs-hint .obs-hint-button {
+  position: absolute;
+  top: var(--obs-space-2);
+  right: var(--obs-space-2);
+}
+
+.obs-budget-card-place > .obs-hint .obs-hint-panel {
+  left: 0;
+  right: 0;
+  width: auto;
+  transform: none;
+}
+
 /* A phone: one column, the navigation behind its menu, list rows collapsed. */
 @media (max-width: 719px) {
   .obs-row-desktop {
@@ -970,6 +1133,22 @@
 
   .obs-row-phone {
     display: block;
+    position: relative;
+  }
+
+  .obs-row-phone > .obs-id-hint {
+    position: absolute;
+    top: var(--obs-space-3);
+    right: 0;
+  }
+
+  .obs-row-phone > .obs-id-hint .obs-hint-panel {
+    left: auto;
+    right: 0;
+  }
+
+  .obs-row-toggle:has(+ .obs-id-hint) {
+    padding-right: var(--obs-space-6);
   }
 
   .obs-menu-button {

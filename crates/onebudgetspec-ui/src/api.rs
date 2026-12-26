@@ -326,27 +326,13 @@ impl BudgetApiBuilder {
             .provider
             .unwrap_or_else(|| default_provider(&setup))
             .into();
-        let AnyCache { cache, host } = match self.cache {
+        let cache = match self.cache {
             Some(cache) => cache,
             None => default_cache(&setup, &sources)?,
         };
         let asking = Asking::default();
-        let cache = AskedCache {
-            cache,
-            asking: asking.clone(),
-        };
-        let settled = |store: Store| {
-            store
-                .with_fold_limit(setup.checkpoints.fold_limit())
-                .with_notice(|line| eprintln!("onebudgetspec-ui: {line}"))
-        };
-        // onebudgetspec reads a budget's part of a file at a time only from a [`HostCache`] it is
-        // handed itself, not one behind [`AskedCache`], from which it gets every file whole.
-        let judged = host.is_some().then(Judged::default);
-        let store = settled(match host {
-            Some(directory) => Store::new(Shared(provider), HostCache::new(directory)),
-            None => Store::new(Shared(provider), cache),
-        });
+        let judged = cache.host.is_some().then(Judged::default);
+        let store = store_over(provider, cache, asking.clone(), &setup);
         let units = if let Some(units) = self.units {
             units
         } else {
@@ -370,6 +356,34 @@ impl BudgetApiBuilder {
             }),
         })
     }
+}
+
+/// The store `setup` describes: the provider and the cache it names, as an API given neither
+/// reads history.
+pub(crate) fn configured_store(setup: &HistorySetup, sources: &Sources) -> Result<Store, ApiError> {
+    let cache = default_cache(setup, sources)?;
+    Ok(store_over(
+        default_provider(setup).into(),
+        cache,
+        Asking::default(),
+        setup,
+    ))
+}
+
+fn store_over(
+    provider: Arc<dyn Provider>,
+    AnyCache { cache, host }: AnyCache,
+    asking: Asking,
+    setup: &HistorySetup,
+) -> Store {
+    // onebudgetspec reads a budget's part of a file at a time only from a [`HostCache`] it is
+    // handed itself, not one behind [`AskedCache`], from which it gets every file whole.
+    match host {
+        Some(directory) => Store::new(Shared(provider), HostCache::new(directory)),
+        None => Store::new(Shared(provider), AskedCache { cache, asking }),
+    }
+    .with_fold_limit(setup.checkpoints.fold_limit())
+    .with_notice(|line| eprintln!("onebudgetspec-ui: {line}"))
 }
 
 /// The provider the settings name: the linked [`OnevcsProvider`] for onebudgetspec's default

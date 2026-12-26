@@ -134,6 +134,8 @@
       },
       "{workspaceRoot}/packages/ui/test/fixtures/host/**/*",
       "{workspaceRoot}/packages/ui/test/fixtures/provider.mjs",
+      "{workspaceRoot}/packages/ui/src/data/**/*",
+      "{workspaceRoot}/packages/ui/src/shared/**/*",
       "{workspaceRoot}/README.md"
     ]
   }

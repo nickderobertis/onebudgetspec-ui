@@ -18,10 +18,11 @@ export interface Consumer {
   close: () => Promise<void>;
 }
 
-/** Serve the consumer over a fresh copy of the fixture history, exported first. */
-export async function serveConsumer(): Promise<Consumer> {
+/** Serve the consumer over a fresh copy of the fixture history, exported first, or over the
+ * export already written to `exported`. */
+export async function serveConsumer(given: { exported?: string } = {}): Promise<Consumer> {
   const history = new FixtureHistory();
-  const exported = history.export(join(history.root, "export"));
+  const exported = given.exported ?? history.export(join(history.root, "export"));
   const files = (path: string) => consumerFile(path, exported);
   const consumer = { served: await serveHistory(history, { files }) };
   const { url } = consumer.served;

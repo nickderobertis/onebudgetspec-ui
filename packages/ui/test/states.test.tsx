@@ -325,7 +325,7 @@ test("the formatter's edges: small relative changes, a change with no relative s
   expect(formatPercent(0)).toBe("0%");
   expect(formatPercent(-0.96)).toBe("\u22121.0%");
   expect(formatPercent(-1.4)).toBe("\u22121%");
-  expect(formatChange({ amount: -2, percent: null, from_zero: false }, "s")).toBe("\u22122.00 s");
+  expect(formatChange({ amount: -2, percent: null, from_zero: false }, "s")).toBe("\u22122 s");
   expect(verdictOf("min", -1)).toBe("worse");
   expect(verdictOf("max", -1)).toBe("better");
   expect(safeUrl("not a url")).toBeUndefined();

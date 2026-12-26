@@ -8,6 +8,7 @@ export {
   LOOK_AGAIN_AFTER_MS,
   type Loaded,
   useBudgetChange,
+  useBudgetDimensions,
   useBudgetList,
   useBudgetPages,
   useBudgetRefresh,
@@ -16,6 +17,7 @@ export {
   useBudgetStory,
   useBudgetTree,
   useBudgetWindow,
+  useEveryBudget,
   useLookOnOpen,
 } from "./provider";
 export {
@@ -41,6 +43,10 @@ export {
   type Change,
   type ChangeQuery,
   type Commit,
+  type Dimension,
+  type DimensionSummary,
+  type DimensionsQuery,
+  type DimensionUnit,
   type GroupBy,
   type HistoryBudget,
   type HistoryChange,

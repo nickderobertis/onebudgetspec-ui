@@ -101,11 +101,18 @@ export function suspectsUnavailable(
 
 /** Said in place of the suspects a source could not supply for a change, so their absence does
  * not read as a change no commit is suspected of. */
-export function SuspectsUnavailable({ row }: { row: Pick<BudgetRow, "id"> }): ReactNode {
+export function SuspectsUnavailable({
+  row,
+  name = row.id,
+}: {
+  row: Pick<BudgetRow, "id">;
+  /** What the view calls the budget. */
+  name?: string;
+}): ReactNode {
   return (
     <span className="obs-quiet obs-suspects-unavailable">
       Suspects not available
-      <Hint label={`About the suspects of ${row.id}`}>
+      <Hint label={`About the suspects of ${name}`}>
         This export predates suspects for every change: written before onebudgetspec 0.3.4, it names
         the commits suspected only of the change its budget shows over the whole history.
       </Hint>
@@ -134,7 +141,7 @@ export function OwnLink({
   );
 }
 
-/** A row's change as absolute and relative, such as `+46.0 ms (+24%)`; absent with no change. */
+/** A row's change as absolute and relative, such as `+46.2 ms (+24%)`; absent with no change. */
 export function changeText(row: Pick<BudgetRow, "change" | "measure_unit">): string | undefined {
   return row.change ? formatChange(row.change, row.measure_unit) : undefined;
 }
@@ -178,9 +185,16 @@ export function VerdictArrow({ state }: Pick<BudgetRow, "state">): ReactNode {
 }
 
 /** Why a budget is learning or unmeasured, behind a hint beside its word. */
-export function Reason({ row }: { row: Pick<BudgetRow, "reason" | "state" | "id"> }): ReactNode {
+export function Reason({
+  row,
+  name = row.id,
+}: {
+  row: Pick<BudgetRow, "reason" | "state" | "id">;
+  /** What the view calls the budget. */
+  name?: string;
+}): ReactNode {
   if (!row.reason) return null;
-  return <Hint label={`Why ${row.id} is ${stateWord(row.state).toLowerCase()}`}>{row.reason}</Hint>;
+  return <Hint label={`Why ${name} is ${stateWord(row.state).toLowerCase()}`}>{row.reason}</Hint>;
 }
 
 /** The short label of a regression whose steps were found under its repository's own settings

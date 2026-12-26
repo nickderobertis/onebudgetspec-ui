@@ -31,59 +31,19 @@ use onebudgetspec_ui::{BudgetApi, ErrorCode};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-const SITE: &str = "example.test/acme/site";
-const SHOP: &str = "example.test/acme/shop";
+mod support;
+
+use support::{Fixture, SHOP, SITE, copy, onebudgetspec, provider_command, same, workspace};
+
 const UNTIL: &str = "2026-01-09T06:00:00Z";
 const PULL_HEAD: &str = "1212121212121212121212121212121212121212";
 /// The site's newest base commit held, which a landed change is asked about by.
 const LANDED: &str = "c10dd77ba61b5f6d6ccef5b26ba2af35e3257127";
 
-fn workspace() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// A fresh copy of the fixture host and an empty host cache, configured as the command line's
-/// journeys configure them.
-struct Fixture {
-    root: tempfile::TempDir,
-}
-
 impl Fixture {
-    fn new() -> Self {
-        Self::with_settings("")
-    }
-
-    fn with_settings(extra: &str) -> Self {
-        let root = tempfile::tempdir().unwrap();
-        copy(
-            &workspace().join("packages/ui/test/fixtures/host"),
-            &root.path().join("host"),
-        );
-        for name in ["cache", "home", "xdg"] {
-            std::fs::create_dir_all(root.path().join(name)).unwrap();
-        }
-        let settings = format!(
-            "provider: {}\ncache: {{from: host}}\nrepositories:\n  - repository: {SITE}\n  - repository: {SHOP}\n{extra}",
-            json!(provider_command(root.path()))
-        );
-        std::fs::write(root.path().join("onebudgetspec.yaml"), settings).unwrap();
-        Self { root }
-    }
-
     /// The fixture's provider, for a test to wrap.
     fn provider(&self) -> ProgramProvider {
         ProgramProvider::new(Program::new(provider_command(self.root.path())).unwrap())
-    }
-
-    fn environment(&self) -> Vec<(String, String)> {
-        let path = |name: &str| self.root.path().join(name).display().to_string();
-        vec![
-            ("ONEBUDGETSPEC_CACHE_DIR".into(), path("cache")),
-            ("HOME".into(), path("home")),
-            ("XDG_CONFIG_HOME".into(), path("xdg")),
-            ("APPDATA".into(), path("xdg")),
-            ("LOCALAPPDATA".into(), path("home")),
-        ]
     }
 
     fn sources(&self, sets: &[&str]) -> Sources {
@@ -98,15 +58,6 @@ impl Fixture {
             .config(self.sources(&[]))
             .build()
             .unwrap()
-    }
-
-    /// Move the site's host to `later`, a later state of it the fixture holds.
-    fn advance(&self, later: &str) {
-        std::fs::write(
-            self.root.path().join("host/repositories.json"),
-            json!({SITE: later, SHOP: "shop"}).to_string(),
-        )
-        .unwrap();
     }
 
     /// List two base pushes after the site's newest compact file, each saved as its results
@@ -264,46 +215,6 @@ impl Fixture {
     }
 }
 
-/// The stand-in provider's command line over the host in `root`.
-fn provider_command(root: &Path) -> Vec<String> {
-    // llmlint: ignore[shared_internals_are_a_project_not_a_reach_in] A fixture, not implementation: this project's inputs name it, so a change to it selects these tests, and an edge on `ui` would run them on every component's change.
-    let provider = workspace().join("packages/ui/test/fixtures/provider.mjs");
-    let paths = [provider, root.join("host")].map(|path| path.display().to_string());
-    std::iter::once("node".to_owned()).chain(paths).collect()
-}
-
-fn copy(from: &Path, to: &Path) {
-    std::fs::create_dir_all(to).unwrap();
-    for entry in std::fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        if entry.file_type().unwrap().is_dir() {
-            copy(&entry.path(), &to.join(entry.file_name()));
-        } else {
-            std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
-        }
-    }
-}
-
-/// The released `onebudgetspec` the workspace installed, found by its own launcher.
-fn onebudgetspec() -> PathBuf {
-    let launcher = workspace().join("node_modules/@onebudgetspec/cli/lib/launcher.js");
-    let script = format!(
-        "const l=require({launcher:?});const r=require('module').createRequire(require.resolve({package:?}));const f=l.locate(process.platform,process.arch,r.resolve);if(!f.binary){{console.error(f.message);process.exit(1)}}process.stdout.write(f.binary)",
-        launcher = launcher.display().to_string(),
-        package = workspace()
-            .join("node_modules/@onebudgetspec/cli/package.json")
-            .display()
-            .to_string(),
-    );
-    let found = Command::new("node").args(["-e", &script]).output().unwrap();
-    assert!(
-        found.status.success(),
-        "the released onebudgetspec is not installed; run `just bootstrap`: {}",
-        String::from_utf8_lossy(&found.stderr)
-    );
-    PathBuf::from(String::from_utf8(found.stdout).unwrap())
-}
-
 /// `uri` asked of `router`: its status and JSON body.
 async fn ask(router: &Router, method: &str, uri: &str, body: &str) -> (StatusCode, Value) {
     let request = Request::builder()
@@ -327,27 +238,6 @@ async fn get(router: &Router, uri: &str) -> Value {
     let (status, body) = ask(router, "GET", uri, "").await;
     assert_eq!(status, StatusCode::OK, "{uri}: {body}");
     body
-}
-
-/// Whether two documents say the same: equal but for the last bits of a figure, which a
-/// binary built with other optimisations may round otherwise.
-fn same(left: &Value, right: &Value) -> bool {
-    match (left, right) {
-        (Value::Number(left), Value::Number(right)) => {
-            let (left, right) = (left.as_f64().unwrap(), right.as_f64().unwrap());
-            (left - right).abs() <= 1e-9 * left.abs().max(right.abs()).max(1.0)
-        }
-        (Value::Array(left), Value::Array(right)) => {
-            left.len() == right.len() && left.iter().zip(right).all(|(l, r)| same(l, r))
-        }
-        (Value::Object(left), Value::Object(right)) => {
-            left.len() == right.len()
-                && left
-                    .iter()
-                    .all(|(key, value)| right.get(key).is_some_and(|other| same(value, other)))
-        }
-        _ => left == right,
-    }
 }
 
 #[track_caller]

@@ -1,24 +1,29 @@
 import type {
-  BudgetRow,
-  HistoryBudget,
   HistoryChange,
   HistoryIndex,
-  HistoryList,
   HistoryShifts,
   HistoryTree,
   IndexRow,
+  BudgetRow as SdkBudgetRow,
+  HistoryBudget as SdkHistoryBudget,
+  HistoryList as SdkHistoryList,
 } from "@onebudgetspec/sdk";
 
-export type {
-  BudgetRow,
-  HistoryBudget,
-  HistoryChange,
-  HistoryIndex,
-  HistoryList,
-  HistoryShifts,
-  HistoryTree,
-  IndexRow,
-};
+export type { HistoryChange, HistoryIndex, HistoryShifts, HistoryTree, IndexRow };
+
+/** What a budget measures, as a reader knows it: budgets of one `id` compare across units. */
+export interface Dimension {
+  id: string;
+  /** The name components show in place of the budget's id. */
+  label: string;
+}
+
+/** One budget's row, with the dimension its consumer gave it, if any. */
+export type BudgetRow = SdkBudgetRow & { dimension?: Dimension };
+/** A page of budgets. */
+export type HistoryList = Omit<SdkHistoryList, "rows"> & { rows: BudgetRow[] };
+/** One budget's story. */
+export type HistoryBudget = Omit<SdkHistoryBudget, "row"> & { row: BudgetRow };
 
 /** A row's state, as onebudgetspec names it. */
 export type BudgetState = BudgetRow["state"];
@@ -140,6 +145,43 @@ export interface RefreshQuery {
   units?: string[];
 }
 
+/** What `dimensions` is asked. */
+export interface DimensionsQuery {
+  /** The units ranked; every unit when absent. */
+  unit?: string[];
+  /** How many of the worst units each summary names; 3 when absent. */
+  worst?: number;
+  /** The days the window covers up to now; 7 when absent. A figure is a row's `current`, the
+   * latest inside the window or else the latest, so over an export, whose window ends now,
+   * `days` changes none. */
+  days?: number;
+}
+
+/** One unit's figure in a dimension: its worst budget's there, where it has several. */
+export interface DimensionUnit {
+  unit: string;
+  /** The unit's label. */
+  label: string;
+  file: string;
+  id: string;
+  /** The budget's `current` over the window, as a list shows it. */
+  value: number;
+  over_limit: boolean;
+}
+
+/** One dimension across units, over budgets of one measure unit and direction. */
+export interface DimensionSummary {
+  dimension: Dimension;
+  measure_unit: string;
+  direction: "max" | "min";
+  /** How many units have a figure. */
+  measured: number;
+  /** The median of those figures. */
+  median: number;
+  /** The worst units first by the direction, ties by label. */
+  worst: DimensionUnit[];
+}
+
 /** How a question is asked. */
 export interface AskOptions {
   /** Aborted once no view waits for the answer any more, as when a person leaves the page that
@@ -154,13 +196,21 @@ export interface BudgetDataSource {
   budget(q: BudgetQuery, options?: AskOptions): Promise<HistoryBudget>;
   shifts(q: ShiftsQuery, options?: AskOptions): Promise<HistoryShifts>;
   change(q: ChangeQuery, options?: AskOptions): Promise<HistoryChange>;
+  /** Each named dimension's median and worst units, in the order dimensions first appear;
+   * absent where the source cannot summarise. */
+  dimensions?(q: DimensionsQuery): Promise<DimensionSummary[]>;
   /** Look for newer results; absent when the data is static. */
   refresh?(q: RefreshQuery): Promise<{ changed: string[] }>;
 }
 
-/** How a consumer regroups rows: the unit a row belongs to, that unit's label, and the row's
- * folder path inside it. */
-export type GroupBy = (row: BudgetRow) => { unit: string; label: string; path: string[] };
+/** How a consumer regroups rows: the unit a row belongs to, that unit's label, the row's
+ * folder path inside it, and what the row measures, for a budget whose id does not say. */
+export type GroupBy = (row: BudgetRow) => {
+  unit: string;
+  label: string;
+  path: string[];
+  dimension?: Dimension;
+};
 
 /** A question a data source could not answer, with the reason it was given. */
 export class BudgetSourceError extends Error {

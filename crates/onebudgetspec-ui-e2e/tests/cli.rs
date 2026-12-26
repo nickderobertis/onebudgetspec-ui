@@ -44,11 +44,14 @@ fn an_unknown_flag_fails_with_usage_on_stderr() {
 }
 
 #[test]
-fn no_arguments_points_at_serve_and_help() {
+fn no_arguments_points_at_serve_export_and_help() {
     binary()
         .assert()
         .success()
         .stdout(predicate::str::contains("onebudgetspec-ui serve"))
+        .stdout(predicate::str::contains(
+            "onebudgetspec-ui export --out DIR",
+        ))
         .stdout(predicate::str::contains("onebudgetspec-ui --help"));
 }
 

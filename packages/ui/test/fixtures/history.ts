@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { HistoryIndex } from "../../src/data/types";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -270,6 +271,10 @@ export function documentsOf(out: string): Record<string, unknown> {
   walk(out);
   return documents;
 }
+
+/** An export's index. The released command line wrote it, and its schema is what names its shape. */
+export const indexOf = (documents: Readonly<Record<string, unknown>>): HistoryIndex =>
+  documents["index.json"] as HistoryIndex;
 
 /** `documents` as an export written before onebudgetspec 0.3.4 holds them: the same files
  * without every change's `suspects`, nor each point's `position` and `result_link`. 0.3.3's

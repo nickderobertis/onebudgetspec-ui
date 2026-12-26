@@ -1,0 +1,18 @@
+# The budgets the component library's journeys hold it to, checked by ui-e2e's `budgets` target
+# from the telemetry they record (budgets/summary-ready.mjs).
+schema_version: 1
+budgets:
+  - id: ui-dimension-summary-ready-seconds
+    measure: reported
+    command: [node, budgets/summary-ready.mjs, --telemetry, telemetry/summary-scale.json]
+    unit: seconds
+    direction: max
+    threshold: 1
+    description: >-
+      Time until a ranking over a large export is drawn: from opening a page that embeds the
+      dimension summary over a static export until every dimension's median and worst units are
+      drawn, in one browser tab at 1440x900 with an empty cache, over an export served on
+      loopback: 2,870 budgets in 380 units and 6 dimensions, 200 commits each, an index of about
+      5.6 MB read once. It protects a reader who opens such a page
+      from waiting on the whole history; the detail gives the requests, the bytes received, the
+      time to read the index and the time to draw.

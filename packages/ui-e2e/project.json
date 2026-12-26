@@ -7,6 +7,7 @@
   "implicitDependencies": ["ui"],
   "targets": {
     "e2e": {
+      "parallelism": false,
       "command": "bunx playwright test --config playwright.config.ts",
       "dependsOn": [
         {
@@ -22,7 +23,7 @@
           "runtime": "node -p process.platform"
         }
       ],
-      "outputs": [],
+      "outputs": ["{projectRoot}/telemetry"],
       "options": {
         "cwd": "packages/ui-e2e"
       }
@@ -50,6 +51,12 @@
         "{workspaceRoot}/.github/ci-tool-versions",
         "{workspaceRoot}/rust-toolchain.toml"
       ]
+    },
+    "budgets": {
+      "parallelism": false,
+      "command": "bunx onebudgetspec check packages/ui-e2e/budgets.yaml --save-results target/budget-results/ui-e2e.json",
+      "dependsOn": ["e2e"],
+      "outputs": ["{workspaceRoot}/target/budget-results/ui-e2e.json"]
     }
   },
   "namedInputs": {

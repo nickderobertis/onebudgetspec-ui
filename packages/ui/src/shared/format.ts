@@ -5,12 +5,11 @@ export const MINUS = "\u2212";
 
 const grouping = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
-/** `value`'s magnitude at the precision a reader compares by: three significant figures,
- * whole numbers from 100 up with thousands separators. */
+/** `value`'s magnitude at the precision a reader compares by: a whole number as it is, any other
+ * at three significant figures, whole from 100 up; thousands separated. */
 function magnitude(value: number): string {
   const abs = Math.abs(value);
-  if (abs === 0) return "0";
-  if (abs >= 100) return grouping.format(Math.round(abs));
+  if (Number.isInteger(abs) || abs >= 100) return grouping.format(Math.round(abs));
   if (abs >= 10) return abs.toFixed(1);
   if (abs >= 1) return abs.toFixed(2);
   return Number(abs.toPrecision(2)).toString();
@@ -22,7 +21,7 @@ export function formatValue(value: number, unit?: string): string {
   return unit ? `${text} ${unit}` : text;
 }
 
-/** A signed amount with its unit, such as `+46.0 ms` or `−4.71 fps`: the sign follows the value. */
+/** A signed amount with its unit, such as `+46.2 ms` or `−4.71 fps`: the sign follows the value. */
 export function formatAmount(amount: number, unit?: string): string {
   const sign = amount > 0 ? "+" : amount < 0 ? MINUS : "";
   const text = `${sign}${magnitude(amount)}`;
@@ -49,7 +48,7 @@ export function formatSigma(ratio: number): string {
 }
 
 /**
- * A change as absolute and relative together, such as `+46.0 ms (+24%)`; a change from 0,
+ * A change as absolute and relative together, such as `+46.2 ms (+24%)`; a change from 0,
  * which has no relative size, as `From 0 to 3 requests`.
  */
 export function formatChange(
@@ -85,6 +84,11 @@ const STATE_WORDS: Record<BudgetState, string> = {
   learning: "Learning",
   unmeasured: "Not measured",
 };
+
+/** What a budget is called where its consumer embeds it: its dimension's label, else its id. */
+export function nameOf(row: Pick<BudgetRow, "id" | "dimension">): string {
+  return row.dimension?.label ?? row.id;
+}
 
 /** A state's word, as every component writes it. */
 export function stateWord(state: BudgetState): string {
