@@ -71,6 +71,21 @@ export function summarized(
     });
 }
 
+/**
+ * `items` with those of the dimensions `order` names first, in its order, and the others after
+ * as they stood; an id nothing here has places nothing.
+ */
+export function inDimensionOrder<T extends { dimension: Dimension }>(
+  items: readonly T[],
+  order: readonly string[] = [],
+): T[] {
+  const place = ({ dimension }: T) => {
+    const at = order.indexOf(dimension.id);
+    return at < 0 ? order.length : at;
+  };
+  return [...items].sort((left, right) => place(left) - place(right));
+}
+
 /** Worst first under `direction`, ties by label, then by what names the budget. */
 function worstFirst(direction: BudgetRow["direction"]) {
   return (left: DimensionUnit, right: DimensionUnit): number =>

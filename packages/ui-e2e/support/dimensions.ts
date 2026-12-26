@@ -26,14 +26,48 @@ export async function summariesOf(page: Page, query: DimensionsQuery): Promise<D
   return page.evaluate((asked) => window.dimensionsPage.source.dimensions(asked), query);
 }
 
-/** The reading pages' rows over the last `days` days, by the source the page reads. */
-export async function readingRows(page: Page, days: number): Promise<BudgetRow[]> {
+const labelOf = (text: string) => text.split("\n")[0]?.trim() ?? "";
+
+/** The dimension each of `items` names, as they stand on screen: by row, then left to right. */
+export async function labelsOnScreen(items: Locator): Promise<string[]> {
+  const placed = await Promise.all(
+    (await items.all()).map(async (item) => {
+      const box = await item.boundingBox();
+      if (!box) throw new Error("an item is not on screen");
+      return { label: labelOf(await item.innerText()), x: box.x, y: box.y };
+    }),
+  );
+  return placed.sort((left, right) => left.y - right.y || left.x - right.x).map((at) => at.label);
+}
+
+/** The dimension of each of `items` in the order Tab alone, from the page's top, reaches it or
+ * something inside it. */
+export async function visitedByTab(page: Page, items: Locator): Promise<string[]> {
+  const labels = (await items.allInnerTexts()).map(labelOf);
+  const visited: number[] = [];
+  for (let tabs = 0; tabs < 60 && visited.length < labels.length; tabs++) {
+    await page.keyboard.press("Tab");
+    const at = await items.evaluateAll((all) =>
+      all.findIndex((item) => item.contains(document.activeElement)),
+    );
+    if (at >= 0 && !visited.includes(at)) visited.push(at);
+  }
+  return visited.map((at) => labels[at] ?? "");
+}
+
+/** The rows of `unit`, the reading pages' by default, over the last `days` days, by the source
+ * the page reads. */
+export async function listedRows(
+  page: Page,
+  days: number,
+  unit = ["page/reading"],
+): Promise<BudgetRow[]> {
   const since = new Date(NOW.getTime() - days * 24 * 3_600_000).toISOString();
-  return page.evaluate(async (from) => {
-    const { source } = window.dimensionsPage;
-    const query = { unit: ["page/reading"], since: from, limit: 1000 };
-    return (await source.list(query)).rows;
-  }, since);
+  return page.evaluate(async (query) => (await window.dimensionsPage.source.list(query)).rows, {
+    unit,
+    since,
+    limit: 1000,
+  });
 }
 
 export async function chooseWindow(page: Page, days: number) {

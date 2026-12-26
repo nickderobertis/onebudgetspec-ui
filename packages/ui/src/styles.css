@@ -333,18 +333,32 @@
   border-top: 1px solid var(--obs-color-surface-muted);
 }
 
+/* Five columns where the list's own container has room, and as many lines as they need where it
+   has not. Every row's cells start from the same widths, so all rows wrap at the same place and
+   their columns stay aligned. */
 .obs-row-desktop {
-  display: grid;
-  grid-template-columns: minmax(150px, 1.4fr) minmax(220px, 1.5fr) 160px minmax(150px, 1fr) minmax(
-      160px,
-      1.2fr
-    );
-  gap: var(--obs-space-3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--obs-space-1) var(--obs-space-3);
   align-items: center;
   padding: var(--obs-space-3) 0;
 }
 
+.obs-row-desktop > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.obs-row-strip {
+  flex: 0 1 160px;
+}
+
+.obs-row-desktop svg {
+  max-width: 100%;
+}
+
 .obs-row-name {
+  flex: 1.4 1 150px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -361,15 +375,22 @@
 }
 
 .obs-row-values {
+  flex: 1.5 1 220px;
   display: flex;
   align-items: center;
   gap: var(--obs-space-2);
-  white-space: nowrap;
+}
+
+/* The trend gives way first, then the figures wrap. */
+.obs-row-values > .obs-trend {
+  flex: 0 1000 auto;
+  min-width: 48px;
 }
 
 .obs-current-value {
   display: inline-flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .obs-time {
@@ -377,6 +398,7 @@
 }
 
 .obs-row-change {
+  flex: 1 1 150px;
   display: flex;
   flex-direction: column;
 }
@@ -390,6 +412,7 @@
 }
 
 .obs-row-suspect {
+  flex: 1.2 1 160px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -398,6 +421,7 @@
 
 .obs-commit {
   display: inline-flex;
+  max-width: 100%;
   flex-wrap: wrap;
   gap: 0 var(--obs-space-2);
   align-items: baseline;
@@ -407,7 +431,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 28ch;
+  max-width: min(28ch, 100%);
 }
 
 .obs-row-phone {

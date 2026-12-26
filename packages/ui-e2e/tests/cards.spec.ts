@@ -9,8 +9,8 @@ import {
   expectAccessible,
   historyImage,
   idBehind,
+  listedRows,
   openDimensions,
-  readingRows,
   summaryItems,
 } from "../support/dimensions";
 import { type Consumer, serveConsumer } from "../support/serve";
@@ -65,7 +65,7 @@ async function drawn(page: Page) {
 
 /** Each named row as its card should be drawn, in no order. */
 async function held(page: Page, days: number) {
-  const rows = (await readingRows(page, days)).filter((row) => row.dimension);
+  const rows = (await listedRows(page, days)).filter((row) => row.dimension);
   return rows.map(said);
 }
 
@@ -95,7 +95,7 @@ test("each named budget has one card, as the source holds it for the window and 
   ]);
   expect(delays[0]?.trend).not.toBe(delays[1]?.trend);
   expect(seven.map(({ text }) => text)).toContain("Script time No result Not measured");
-  expect((await readingRows(page, 7)).filter((row) => !row.dimension).length).toBeGreaterThan(0);
+  expect((await listedRows(page, 7)).filter((row) => !row.dimension).length).toBeGreaterThan(0);
 
   const labels = seven.map(({ text }) => order.findIndex((label) => text.startsWith(label)));
   expect(labels).not.toContain(-1);
@@ -156,7 +156,7 @@ for (const way of ["pointer", "keyboard"] as const) {
       if (way === "pointer") opened.push(await idBehind(page, chart(page), label));
     }
     if (way === "pointer") {
-      const named = (await readingRows(page, 7)).filter((row) => row.dimension);
+      const named = (await listedRows(page, 7)).filter((row) => row.dimension);
       expect([...opened].sort()).toEqual(named.map(({ id }) => id).sort());
       expect(new Set(opened).size).toBe(6);
     }

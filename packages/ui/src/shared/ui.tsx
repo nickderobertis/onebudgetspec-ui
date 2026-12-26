@@ -25,11 +25,14 @@ export interface BudgetUiSettings {
   renderCommitExtra?: RenderCommitExtra | undefined;
   /** What a unit is called, such as "repository" or "page". */
   unitNoun?: string | undefined;
+  /** The ids of the dimensions shown first, in this order; any other follows in its own. */
+  dimensionOrder?: readonly string[] | undefined;
 }
 
 const SettingsContext = createContext<BudgetUiSettings>({});
 
-/** Gives every component below it the consumer's link component, commit additions and nouns. */
+/** Gives every component below it the consumer's link component, commit additions, nouns and
+ * order of dimensions. */
 export function BudgetUiSettingsProvider({
   children,
   ...settings

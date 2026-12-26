@@ -127,8 +127,8 @@ const ROW_ESTIMATE = 72;
 /**
  * Budgets one row each, in the query's order, loading the next page only as the reader nears
  * the end. On a desktop a row shows its baseline and current values inline with its trend, then
- * where it stands, its change and the suspected commit; on a phone it collapses to its name and
- * change and opens on a tap.
+ * where it stands, its change and the suspected commit; on a phone it collapses to its name, its
+ * unit where the list holds rows of several, and its change, and opens on a tap.
  */
 export function BudgetList(props: BudgetListProps): ReactNode {
   const {
@@ -160,15 +160,7 @@ export function BudgetList(props: BudgetListProps): ReactNode {
     return reason === undefined ? [] : [{ unit: unit.unit, label: of, reason }];
   });
   const noneAvailable = missing.length > 0 && missing.length === pages.data?.units.length;
-  const repeated = useMemo(() => {
-    const units = new Map<string, Set<string>>();
-    for (const row of rows) {
-      const seen = units.get(nameOf(row)) ?? new Set<string>();
-      seen.add(row.unit);
-      units.set(nameOf(row), seen);
-    }
-    return new Set([...units].filter(([, seen]) => seen.size > 1).map(([name]) => name));
-  }, [rows]);
+  const severalUnits = rows.some((row) => row.unit !== rows[0]?.unit);
 
   const top = useRef<HTMLLIElement>(null);
   const bottom = useRef<HTMLLIElement>(null);
@@ -217,7 +209,7 @@ export function BudgetList(props: BudgetListProps): ReactNode {
           <BudgetListRow
             key={`${row.unit}\n${row.file}\n${row.id}`}
             row={row}
-            showUnit={repeated.has(nameOf(row))}
+            showUnit={severalUnits}
             unitLabel={props.unitLabels?.[row.unit] ?? listedLabels.get(row.unit) ?? row.unit}
             href={props.hrefFor?.(row)}
             renderLink={settings.renderLink}
@@ -265,6 +257,7 @@ function BudgetListRow({
   classNames,
 }: {
   row: BudgetRow;
+  /** Whether its collapsed phone row names its unit. */
   showUnit: boolean;
   unitLabel: string;
   href: string | undefined;

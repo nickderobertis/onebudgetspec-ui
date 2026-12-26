@@ -9,11 +9,14 @@ import {
   expectAccessible,
   historyImage,
   idBehind,
+  labelsOnScreen,
+  listedRows,
   openDimensions,
-  readingRows,
   summariesOf,
   summaryItems,
+  visitedByTab,
 } from "../support/dimensions";
+import { scrollsSideways } from "../support/gallery";
 import { type Consumer, serveConsumer } from "../support/serve";
 
 let consumer: Consumer;
@@ -71,6 +74,37 @@ test("each dimension shows its median and worst pages as the source answers, lin
   const narrowed = { worst: 1, unit: ["page/home", "page/cart"] };
   expect(await texts(page)).toEqual(await expected(page, narrowed));
   await expect(dimensions(page).getByRole("link")).toHaveCount(0);
+});
+
+test("in the consumer's order, the summaries and the cards show the dimensions it names first, and the keyboard visits them as they stand on screen", async ({
+  page,
+}) => {
+  // The third names no dimension here; "Script time" has a card and no result to summarise.
+  const order = "&order=size&order=script&order=no-such-dimension&order=paint";
+  const first = ["Download size", "Script time", "Largest paint"];
+  const summaries = () => summaryItems(page);
+  const cards = () =>
+    page
+      .getByRole("group", { name: "Reading pages" })
+      .getByRole("button", { name: /Trend of|No measurement in this window/ });
+  for (const [view, items] of [
+    ["summaries", summaries],
+    ["cards", cards],
+  ] as const) {
+    await openDimensions(page, consumer, `view=${view}`);
+    await expect(items().first()).toBeVisible();
+    const unordered = await labelsOnScreen(items());
+
+    await openDimensions(page, consumer, `view=${view}${order}`);
+    await expect(items()).toHaveCount(unordered.length);
+    const shown = await labelsOnScreen(items());
+    expect(shown).not.toEqual(unordered);
+    expect(shown).toEqual([
+      ...first.flatMap((label) => unordered.filter((each) => each === label)),
+      ...unordered.filter((label) => !first.includes(label)),
+    ]);
+    expect(await visitedByTab(page, items())).toEqual(shown);
+  }
 });
 
 test("a source's own answer is drawn for the provider's window, and drawn again once it changes", async ({
@@ -158,7 +192,7 @@ for (const [layout, width] of [
     await expect(named(list(page), "Calls")).toBeVisible();
     await expectUnseen(list(page), GENERATED);
 
-    const rows = await readingRows(page, 7);
+    const rows = await listedRows(page, 7);
     const items = list(page).getByRole("listitem");
     await expect(items).toHaveCount(rows.length);
     for (const [at, { id, dimension }] of rows.entries()) {
@@ -182,6 +216,94 @@ for (const [layout, width] of [
       await learning.getByRole("button", { name: /^Largest paint/ }).click();
       await expect(learning.getByRole("img", { name: /^Trend of/ })).toBeVisible();
       await expectUnseen(list(page), GENERATED);
+    }
+  });
+}
+
+test("on a phone, a list of several units names each row's unit before any tap, and a list of one unit names none", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const labels: Record<string, string> = {
+    "page/home": "home page",
+    "page/reading": "Reading pages",
+  };
+  for (const units of [["page/home", "page/reading"], ["page/reading"]]) {
+    await openDimensions(
+      page,
+      consumer,
+      `view=list${units.map((unit) => `&unit=${unit}`).join("")}`,
+    );
+    const rows = await listedRows(page, 7, units);
+    expect(new Set(rows.map(({ unit }) => unit)).size).toBe(units.length);
+    const collapsed = page
+      .getByRole("list", { name: "Budgets", exact: true })
+      .getByRole("listitem")
+      .getByRole("button", { name: /^(?!Id of )/, expanded: false });
+    await expect(collapsed).toHaveCount(rows.length);
+    const headings = (await collapsed.allInnerTexts()).map((text) => text.trim().split("\n")[0]);
+    expect(headings).toEqual(
+      rows.map(({ id, unit, dimension }) => {
+        const name = dimension?.label ?? id;
+        return units.length > 1 ? `${name} · ${labels[unit]}` : name;
+      }),
+    );
+    expect(await scrollsSideways(page)).toBe(false);
+  }
+});
+
+for (const width of [720, 960, 1280]) {
+  test(`at ${width} pixels, a list in a card narrower than the page keeps every row inside the card, and what it cuts short in a tooltip`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    for (const card of [85, 60]) {
+      await openDimensions(
+        page,
+        consumer,
+        `view=list&source=wordy&unit=page/home&unit=page/reading&card=${card}`,
+      );
+      const items = page.getByRole("list", { name: "Budgets", exact: true }).getByRole("listitem");
+      await expect(items.first()).toBeVisible();
+      // llmlint: ignore-block[e2e_uses_accessible_selectors] Whether anything drawn passes an edge is asked of every element, most of which have no role; the card and its rows are found by role.
+      const { outside, spillingColumns, cut, untold } = await page
+        .getByRole("region", { name: "Card" })
+        .evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const { paddingLeft, paddingRight } = getComputedStyle(element);
+          const left = box.left + Number.parseFloat(paddingLeft) - 1;
+          const right = box.right - Number.parseFloat(paddingRight) + 1;
+          const drawn = [...element.querySelectorAll<HTMLElement>("li, li *")].filter(
+            (each) => each.getClientRects().length > 0,
+          );
+          const texts = drawn.filter(
+            (each) =>
+              getComputedStyle(each).textOverflow === "ellipsis" &&
+              each.scrollWidth > each.clientWidth,
+          );
+          return {
+            outside: drawn
+              .filter((each) => {
+                const at = each.getBoundingClientRect();
+                return at.left < left || at.right > right;
+              })
+              .map((each) => `${each.getAttribute("class") ?? each.tagName}: ${each.textContent}`),
+            cut: texts.length,
+            spillingColumns: drawn
+              .filter((each) => each.matches(".obs-row-desktop > *"))
+              .filter((each) => each.scrollWidth > each.clientWidth)
+              .map((each) => `${each.className}: ${each.textContent}`),
+            untold: texts
+              .filter((each) => each.title !== each.textContent)
+              .map((each) => each.title),
+          };
+        });
+      // llmlint: ignore-end[e2e_uses_accessible_selectors]
+      expect(outside).toEqual([]);
+      expect(spillingColumns).toEqual([]);
+      expect(cut).toBeGreaterThan(0);
+      expect(untold).toEqual([]);
+      expect(await scrollsSideways(page)).toBe(false);
     }
   });
 }

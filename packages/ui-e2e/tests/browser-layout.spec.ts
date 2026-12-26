@@ -73,16 +73,14 @@ test.describe("at phone width, by touch", () => {
     );
     const toggle = lcp.getByRole("button");
     await expect(toggle.locator(".obs-row-summary")).toHaveText("+36.2 ms (+19%) worse · 9.0σ");
-    // A name that repeats across units carries its unit; one that does not, none.
+    // Every row of a list of several units carries its unit, whether or not its name repeats.
     await expect(toggle.locator(".obs-name")).toHaveText("lcp-ms · acme/site");
     await expect(
       page.locator(
         "li.obs-row[data-id=lcp-ms][data-unit='example.test/acme/shop'] .obs-row-phone .obs-name",
       ),
     ).toHaveText("lcp-ms · acme/shop");
-    await expect(
-      page.locator("li.obs-row[data-id=frame-rate] .obs-row-phone .obs-name"),
-    ).toHaveText("frame-rate");
+    await expect(page.getByRole("button", { name: /frame-rate · acme\/site/ })).toBeVisible();
     // The step glyph alone carries the verdict's colour.
     const colours = await palette(page);
     const glyph = toggle.locator("svg.obs-step-glyph");

@@ -78,6 +78,11 @@ apart. Without `hrefFor` the names are plain text. `BudgetCards` shows one unit'
 name a dimension, a card each, which opens that budget's history below. `BudgetList` and
 `HistoryChart` show the dimension's label in place of the id, which stays in a tooltip.
 
+Dimensions stand in the order they first appear in the source. `dimensionOrder` on
+`BudgetDataProvider`, a list of dimension ids such as `["lcp-ms", "js-kib"]`, puts those first in
+both components and in `useBudgetDimensions`, and the rest after them. It moves the elements
+themselves, so reading and keyboard order follow what is on screen.
+
 `source.dimensions({ unit, worst, days })` and `useBudgetDimensions` give the same summaries as
 data, from the export's `index.json` alone when no result is newer than the window's end. A
 source of your own may implement `dimensions`; without it `DimensionSummaries` says it is
