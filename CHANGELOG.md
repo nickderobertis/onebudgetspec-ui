@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0] - 2026-12-26
+
+### Added
+
+- rank units by dimension and export history from the command line (#34)
+
 ## [0.3.1] - 2026-12-25
 
 ### Fixed
