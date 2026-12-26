@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.0] - 2026-12-26
+
+### Added
+
+- let a consumer set the order of dimensions in summaries and cards (#36)
+
 ## [0.4.0] - 2026-12-26
 
 ### Added
