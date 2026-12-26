@@ -108,26 +108,30 @@ it in your server's own. In the browser, read it with
 
 ## Build a static site from an export
 
-`onebudgetspec history export` writes the history as files, which the explorer reads with no server
-behind it. The command line reads GitHub through a provider program, installed once. In a checkout
-of this repository, build the page, export beside it, and name the export's folder in the page:
+`onebudgetspec-ui export` writes the history as files, which the explorer reads with no server
+behind it. It takes the repositories, settings and token `serve` does. In a checkout of this
+repository, build the page, export beside it, and name the export's folder in the page:
 
 ```sh
-pip install onebudgetspec-cli
-cargo install onebudgetspec-plugin-onevcs --locked # puts onebudgetspec-provider on PATH
+pip install onebudgetspec-ui-cli # or: cargo install onebudgetspec-ui
 just bootstrap
 bunx nx run explorer:build
 cp -r apps/explorer/dist site
 export GH_TOKEN="$(gh auth token)"
-onebudgetspec history export --refresh --out site/history \
-  --unit github.com/owner/name --unit github.com/owner/other
+onebudgetspec-ui export --refresh --out site/history github.com/owner/name github.com/owner/other
 sed -i.bak 's|name="onebudgetspec-export" content=""|name="onebudgetspec-export" content="history/"|' site/index.html
 ```
 
-Any static host can serve `site/`. The export holds no pull request unless
-`--change github.com/owner/name:pull/12` names it. A static site is as new as its last export, so
-run this on a schedule or after each push. Inside a page of your own, use
-`createStaticSource({ baseUrl: "/history" })` instead.
+Any static host can serve `site/`. The files are those `onebudgetspec history export` writes;
+that command, which needs a provider program installed, can also add a pull request with
+`--change github.com/owner/name:pull/12`. A static site is as new as its last export, so run this
+on a schedule or after each push. It exits 1, with the reason, when a history cannot be read or
+written, and 2 for a wrong argument.
+
+Inside a page of your own, use `createStaticSource({ baseUrl: "/history" })` instead. Its budgets
+can be grouped into your site's own pages and measures, with the worst pages of each measure and
+one page's figures as cards: see
+[units and dimensions](packages/ui#your-units-and-dimensions).
 
 ## Write a cache program
 
