@@ -9,19 +9,22 @@ import {
   useState,
 } from "react";
 import { BudgetUiSettingsProvider, type RenderCommitExtra, type RenderLink } from "../shared/ui";
-import type {
-  AskOptions,
-  BudgetDataSource,
-  BudgetQuery,
-  ChangeQuery,
-  HistoryBudget,
-  HistoryChange,
-  HistoryList,
-  HistoryShifts,
-  HistoryTree,
-  ListQuery,
-  ShiftsQuery,
-  TreeQuery,
+import {
+  type AskOptions,
+  type BudgetDataSource,
+  type BudgetQuery,
+  BudgetSourceError,
+  type ChangeQuery,
+  type DimensionSummary,
+  type DimensionsQuery,
+  type HistoryBudget,
+  type HistoryChange,
+  type HistoryList,
+  type HistoryShifts,
+  type HistoryTree,
+  type ListQuery,
+  type ShiftsQuery,
+  type TreeQuery,
 } from "./types";
 import { DEFAULT_WINDOW_DAYS, rfc3339 } from "./window";
 
@@ -256,11 +259,19 @@ function useHeld(): Held {
 
 /** What a hook reads to ask: the source, the window's start, the units' versions and the
  * answers held. */
-type Asking = Pick<Held, "since" | "versions" | "cache"> & { source: BudgetDataSource | undefined };
+type Asking = Pick<Held, "since" | "days" | "versions" | "cache"> & {
+  source: BudgetDataSource | undefined;
+};
 
 /** What a hook that asks nothing reads where no provider stands, so a component given its
  * document directly renders alone. */
-const IDLE: Asking = { source: undefined, since: "", versions: {}, cache: new Map() };
+const IDLE: Asking = {
+  source: undefined,
+  since: "",
+  days: DEFAULT_WINDOW_DAYS,
+  versions: {},
+  cache: new Map(),
+};
 
 /** The provider's holdings; where none stands, the idle ones, as long as nothing is asked. */
 function useHeldFor(asking: boolean): Asking {
@@ -400,6 +411,42 @@ export function useBudgetList(query: ListQuery | undefined): Loaded<HistoryList>
   return useAsked("list", asked, query?.unit, (source, question, options) =>
     source.list(question, options),
   );
+}
+
+/** Every row of a list, all its pages read, over the provider's window. `undefined` asks
+ * nothing. */
+export function useEveryBudget(query: Omit<ListQuery, "cursor"> | undefined): Loaded<HistoryList> {
+  const { since } = useHeldFor(query !== undefined);
+  const asked = query && { since, ...query };
+  return useAsked("every", asked, query?.unit, async (source, question, options) => {
+    const first = await source.list(question, options);
+    const rows = [...first.rows];
+    let cursor = first.next_cursor ?? undefined;
+    while (cursor !== undefined) {
+      const page: HistoryList = await source.list({ ...question, cursor }, options);
+      rows.push(...page.rows);
+      cursor = page.next_cursor ?? undefined;
+    }
+    const { next_cursor: _, ...whole } = first;
+    return { ...whole, rows };
+  });
+}
+
+/** Each dimension's median and worst units, over the provider's window; an error over a source
+ * that has no `dimensions`. `undefined` asks nothing. */
+export function useBudgetDimensions(
+  query: DimensionsQuery | undefined,
+): Loaded<DimensionSummary[]> {
+  const { days } = useHeldFor(query !== undefined);
+  const asked = query && { days, ...query };
+  return useAsked("dimensions", asked, query?.unit, async (source, question) => {
+    if (!source.dimensions) {
+      throw new BudgetSourceError("This source does not summarise dimensions.", {
+        code: "no_dimensions",
+      });
+    }
+    return source.dimensions(question);
+  });
 }
 
 /** One level of a unit's tree, over the provider's window. */

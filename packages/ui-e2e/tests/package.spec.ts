@@ -62,7 +62,13 @@ test("its declarations import every document type from @onebudgetspec/sdk and de
   const imported = [
     ...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*"@onebudgetspec\/sdk"/g),
   ].flatMap((match) =>
-    (match[1] ?? "").split(",").map((name) => name.trim().replace(/^type\s+/, "")),
+    (match[1] ?? "").split(",").map((name) =>
+      name
+        .trim()
+        .replace(/^type\s+/, "")
+        // A type the library adds `dimension` to is imported under another name.
+        .replace(/\s+as\s+.*$/, ""),
+    ),
   );
   for (const type of [
     "BudgetRow",

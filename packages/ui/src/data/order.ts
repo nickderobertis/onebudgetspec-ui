@@ -8,7 +8,8 @@ type Ranked = Pick<BudgetRow, "unit" | "file" | "id"> & {
   change?: { noise_ratio: number } | null | undefined;
 };
 
-const byText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+/** The text a string compares by, as Rust compares strings: by code point. */
+export const byText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 
 /**
  * A comparator giving `sort`'s order, the same as `onebudgetspec history list --sort`:

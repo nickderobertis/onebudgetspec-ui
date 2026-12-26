@@ -4,8 +4,16 @@
 // over an export written before 0.3.4 what it gave before; and every document the fixture
 // holds renders through the HTTP source (a real server running the command line) and the
 // static source with the same rows in the same order.
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  setSystemTime,
+  test,
+} from "bun:test";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { act } from "react";
 import { ShiftTimeline } from "../src/charts/shift-timeline";
@@ -14,6 +22,9 @@ import { BudgetDataProvider } from "../src/data/provider";
 import { createStaticSource, positionOf, resultLinkOf } from "../src/data/static";
 import type {
   BudgetRow,
+  Dimension,
+  DimensionSummary,
+  GroupBy,
   HistoryBudget,
   HistoryChange,
   HistoryIndex,
@@ -22,6 +33,7 @@ import type {
   HistoryTree,
   IndexRow,
 } from "../src/data/types";
+import { lastDays } from "../src/data/window";
 import { BudgetList } from "../src/lists/budget-list";
 import { BudgetTree } from "../src/lists/budget-tree";
 import { ChangeBudgets } from "../src/lists/change";
@@ -43,17 +55,22 @@ setDefaultTimeout(60_000);
 let history: FixtureHistory;
 let documents: Record<string, unknown>;
 let served: Served;
+/** The path of every exported file asked for over HTTP. */
+const asked: string[] = [];
 
 beforeAll(async () => {
   history = new FixtureHistory();
   documents = documentsOf(history.export());
-  const out = join(history.root, "export");
+  cpSync(join(history.root, "export"), join(history.root, "ranked"), { recursive: true });
+  writeFileSync(join(history.root, "ranked", "index.json"), JSON.stringify(rankedIndex()));
   served = await serveHistory(history, {
     files: (path) => {
-      if (!path.startsWith("/export/")) return undefined;
+      const [, folder] = path.split("/");
+      if (folder !== "export" && folder !== "ranked") return undefined;
+      asked.push(path);
       try {
         return {
-          body: readFileSync(join(out, path.slice("/export/".length))),
+          body: readFileSync(join(history.root, path)),
           type: "application/json",
         };
       } catch {
@@ -438,6 +455,220 @@ test("positionOf places a value as onebudgetspec does, in both directions, at th
   expect(positionOf("max", 20_000, { mean: 1, sd: 0.01, noise: "floor" }, 1)).toBe(1_000_000);
   expect(positionOf("max", Number.POSITIVE_INFINITY, step, 1)).toBeUndefined();
   expect(resultLinkOf({ link: null }, undefined)).toBeUndefined();
+});
+
+const WEIGHT: Dimension = { id: "weight", label: "Page weight" };
+const SPEED: Dimension = { id: "speed", label: "Speed score" };
+
+/** What each budget of the ranked export measures and where, in the export's own order. */
+const RANKED: {
+  unit: string;
+  dimension: Dimension;
+  set: Pick<BudgetRow, "direction" | "measure_unit"> & { current?: number; over_limit?: boolean };
+}[] = [
+  { unit: "Cart", dimension: WEIGHT, set: { direction: "max", measure_unit: "kb", current: 50 } },
+  { unit: "Home", dimension: WEIGHT, set: { direction: "max", measure_unit: "kb", current: 300 } },
+  { unit: "Home", dimension: SPEED, set: { direction: "min", measure_unit: "score", current: 90 } },
+  {
+    unit: "Home",
+    dimension: SPEED,
+    set: { direction: "min", measure_unit: "score", current: 40, over_limit: true },
+  },
+  { unit: "Blog", dimension: SPEED, set: { direction: "min", measure_unit: "score", current: 55 } },
+  {
+    unit: "About",
+    dimension: SPEED,
+    set: { direction: "min", measure_unit: "score", current: 55 },
+  },
+  { unit: "Draft", dimension: SPEED, set: { direction: "min", measure_unit: "score" } },
+  { unit: "Cart", dimension: SPEED, set: { direction: "min", measure_unit: "score", current: 99 } },
+  { unit: "Docs", dimension: SPEED, set: { direction: "min", measure_unit: "score", current: 70 } },
+  { unit: "Home", dimension: WEIGHT, set: { direction: "max", measure_unit: "mb", current: 2 } },
+  { unit: "Docs", dimension: WEIGHT, set: { direction: "min", measure_unit: "kb", current: 8 } },
+  { unit: "Docs", dimension: WEIGHT, set: { direction: "max", measure_unit: "kb", current: 100 } },
+  { unit: "Blog", dimension: WEIGHT, set: { direction: "max", measure_unit: "kb", current: 200 } },
+  { unit: "Blog", dimension: WEIGHT, set: { direction: "max", measure_unit: "kb", current: 120 } },
+  { unit: "Draft", dimension: WEIGHT, set: { direction: "max", measure_unit: "kb" } },
+];
+
+/** The export's index, its generated `metric-NN-ms` budgets measuring what {@link RANKED} says
+ * and one more that names no dimension. */
+function rankedIndex(): HistoryIndex {
+  const index = documents["index.json"] as HistoryIndex;
+  const metrics = index.rows.filter((row) => row.id.startsWith("metric-"));
+  const rows = [...RANKED, undefined].map((ranked, at): IndexRow => {
+    const { current, over_limit: _over, ...row } = metrics[at] as IndexRow;
+    return ranked
+      ? { ...row, over_limit: false, ...ranked.set }
+      : { ...row, ...(current ? { current } : {}) };
+  });
+  return { ...index, rows };
+}
+
+const byRanked: GroupBy = (row) => {
+  const at = RANKED[Number(/^metric-(\d+)-ms$/.exec(row.id)?.[1])];
+  if (!at) return { unit: "page/other", label: "Other", path: row.path };
+  return {
+    unit: `page/${at.unit.toLowerCase()}`,
+    label: at.unit,
+    path: row.path,
+    dimension: at.dimension,
+  };
+};
+
+/** The figure of `RANKED[at]` as a summary names it. */
+function ranked(at: number) {
+  const { unit, set } = RANKED[at] as (typeof RANKED)[number];
+  const row = rankedIndex().rows[at] as IndexRow;
+  return {
+    unit: `page/${unit.toLowerCase()}`,
+    label: unit,
+    file: row.file,
+    id: row.id,
+    value: set.current as number,
+    over_limit: set.over_limit ?? false,
+  };
+}
+
+describe("the static source summarises dimensions", () => {
+  const ways = [
+    {
+      name: "in memory",
+      source: () =>
+        createStaticSource(
+          { documents: { ...documents, "index.json": rankedIndex() } },
+          { groupBy: byRanked },
+        ),
+    },
+    {
+      name: "over HTTP",
+      source: () =>
+        createStaticSource(
+          { baseUrl: `${served.url}/ranked`, fetch: nativeFetch },
+          { groupBy: byRanked },
+        ),
+    },
+  ];
+  /** Page weight in kb under `max`, in mb, in kb under `min`, then the speed score. */
+  const summaries = (): DimensionSummary[] => [
+    {
+      dimension: WEIGHT,
+      measure_unit: "kb",
+      direction: "max",
+      measured: 4,
+      median: 150,
+      worst: [ranked(1), ranked(12), ranked(11)],
+    },
+    {
+      dimension: WEIGHT,
+      measure_unit: "mb",
+      direction: "max",
+      measured: 1,
+      median: 2,
+      worst: [ranked(9)],
+    },
+    {
+      dimension: WEIGHT,
+      measure_unit: "kb",
+      direction: "min",
+      measured: 1,
+      median: 8,
+      worst: [ranked(10)],
+    },
+    {
+      dimension: SPEED,
+      measure_unit: "score",
+      direction: "min",
+      measured: 5,
+      median: 55,
+      worst: [ranked(3), ranked(5), ranked(4)],
+    },
+  ];
+
+  for (const { name, source } of ways) {
+    test(`${name}, each by its median and its worst units under its own direction`, async () => {
+      asked.length = 0;
+      expect(await source().dimensions({})).toEqual(summaries());
+      expect(asked).toEqual(name === "over HTTP" ? ["/ranked/index.json"] : []);
+    });
+
+    test(`${name}, for the worst count, units and days a question names`, async () => {
+      const [weight, , , speed] = summaries();
+      const held = source();
+      const all = await held.dimensions({ worst: 10 });
+      expect(all[0]?.worst.map(({ label }) => label)).toEqual(["Home", "Blog", "Docs", "Cart"]);
+      expect(all[3]?.worst.map(({ value }) => value)).toEqual([40, 55, 55, 70, 99]);
+      expect((await held.dimensions({ worst: 0 })).map(({ worst }) => worst)).toEqual([
+        [],
+        [],
+        [],
+        [],
+      ]);
+      // Draft measures nothing, so it adds neither a unit nor a summary; the order stands.
+      expect(await held.dimensions({ unit: ["page/draft"] })).toEqual([]);
+      expect(await held.dimensions({ unit: ["page/cart", "page/blog", "page/draft"] })).toEqual([
+        { ...weight, measured: 2, median: 125, worst: [ranked(12), ranked(0)] },
+        { ...speed, measured: 2, median: 77, worst: [ranked(4), ranked(7)] },
+      ] as DimensionSummary[]);
+      await expect(held.dimensions({ unit: ["page/none"] })).rejects.toThrow(
+        "this export holds no unit page/none",
+      );
+      await expect(held.dimensions({ worst: 1.5 })).rejects.toThrow("not 1.5");
+      await expect(held.dimensions({ days: 0 })).rejects.toThrow("not 0");
+    });
+  }
+
+  test("each figure is the one the list shows over the same window, whatever its days and end", async () => {
+    const source = createStaticSource({ documents }, { groupBy: byRanked });
+    const shown = async (days: number) => {
+      const { rows } = await source.list({ ...lastDays(days), limit: 1000 });
+      const speeds = rows.filter(
+        (row) => row.dimension?.id === "speed" && row.unit === "page/home",
+      );
+      return Math.max(...speeds.map((row) => row.current as number));
+    };
+    const worstOf = async (days?: number) => {
+      const answer = await source.dimensions({
+        unit: ["page/home"],
+        ...(days === undefined ? {} : { days }),
+      });
+      return answer.find(({ dimension }) => dimension.id === "speed")?.worst[0]?.value;
+    };
+    const now = await worstOf();
+    try {
+      // A page whose clock stands before the newest results shows the ones it had by then.
+      setSystemTime(new Date(PAST));
+      for (const days of [1, 7, 30]) expect(await worstOf(days)).toBe(await shown(days));
+      expect(await worstOf()).toBe(await shown(7));
+      expect(await worstOf()).not.toBe(now as number);
+    } finally {
+      setSystemTime();
+    }
+    expect(await worstOf(365)).toBe(now as number);
+  });
+
+  test("a listed row and its own story carry the dimension, and a change's rows do not", async () => {
+    const source = createStaticSource({ documents }, { groupBy: byRanked });
+    const { rows } = await source.list({ limit: 1000 });
+    const named = rows.filter((row) => row.dimension);
+    expect(named).toHaveLength(RANKED.length);
+    expect(rows.find((row) => row.id === "lcp-ms")).not.toHaveProperty("dimension");
+    const [first] = named as [BudgetRow];
+    const { unit, file, id } = first;
+    expect((await source.budget({ unit, file, id })).row.dimension).toEqual(first.dimension);
+    const change = await source.change({ unit: SITE, ...PULL, limit: 1000 });
+    expect(change.rows.some((row) => row.id === id)).toBe(true);
+    for (const row of change.rows) expect(row).not.toHaveProperty("dimension");
+  });
+
+  test("a source none of whose units has its history says so, as its budgets do", async () => {
+    const index = documents["index.json"] as HistoryIndex;
+    const units = index.units.map((unit) => ({ ...unit, listing_incomplete: {} }));
+    const source = createStaticSource({
+      documents: { "index.json": { ...index, units, rows: [] } },
+    });
+    await expect(source.dimensions({})).rejects.toMatchObject({ code: "history_unavailable" });
+  });
 });
 
 /** Render `node` and wait until `ready` says its rows are in. */

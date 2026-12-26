@@ -270,7 +270,7 @@ test("a fixed and an accepted budget count nowhere as worse, and their pages sho
   );
   const accepted = page.locator("li.obs-regression[data-state=accepted]");
   await expect(accepted).toContainText("Accepted");
-  await expect(accepted).toContainText("limit 12.0 score → 30.0 score");
+  await expect(accepted).toContainText("limit 12 score → 30 score");
   await expect(
     accepted
       .locator(".obs-regression-commits")

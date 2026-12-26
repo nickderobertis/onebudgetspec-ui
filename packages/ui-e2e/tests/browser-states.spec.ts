@@ -223,7 +223,7 @@ test("a result's own link stands in place of its budget's, only an http address 
 test("a budget that was always 0 reads From 0 to, explained in its hint", async ({ page }) => {
   await openGallery(page, consumer, "view=explorer&source=static");
   const change = page.locator("li.obs-row[data-id=requests] .obs-row-desktop .obs-change");
-  await expect(change).toContainText("From 0 to 3.00 requests");
+  await expect(change).toContainText("From 0 to 3 requests");
   await change.getByRole("button", { name: "About a change from 0" }).focus();
   await expect(page.getByRole("tooltip")).toContainText("It was 0 at every measurement before");
   await expect(change).not.toContainText("%");

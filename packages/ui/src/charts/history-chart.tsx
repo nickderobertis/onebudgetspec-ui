@@ -4,7 +4,16 @@ import { scaleLinear, scaleTime } from "@visx/scale";
 import { Line, LinePath } from "@visx/shape";
 import { type ReactNode, useState } from "react";
 import type { BudgetPoint, BudgetStep, Commit, HistoryBudget, Suspects } from "../data/types";
-import { formatDay, formatTime, formatValue, safeUrl, shortSha, toneOf } from "../shared/format";
+import { IdHint } from "../lists/id-hint";
+import {
+  formatDay,
+  formatTime,
+  formatValue,
+  nameOf,
+  safeUrl,
+  shortSha,
+  toneOf,
+} from "../shared/format";
 import { cx, type PartClassNames, part } from "../shared/ui";
 import { extent, padded, type TextProps, timeOf, timeTick, useWidth } from "./measure";
 
@@ -163,6 +172,7 @@ export function HistoryChart({
   if (parts.length === 0) {
     return (
       <div ref={ref} className={cx("obs-history-chart", className)}>
+        <ChartName budget={budget} />
         <p className="obs-quiet">No measurement in this window.</p>
       </div>
     );
@@ -185,6 +195,7 @@ export function HistoryChart({
 
   return (
     <figure ref={ref} className={cx("obs-history-chart", className)} data-stretches={parts.length}>
+      <ChartName budget={budget} />
       <div className={part("obs-chart-legend", "legend", classNames)}>
         <span className="obs-legend-item">
           <span className="obs-legend-swatch obs-legend-measurement" aria-hidden="true" />{" "}
@@ -208,7 +219,7 @@ export function HistoryChart({
         </span>
       </div>
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
-        <title>{`History of ${budget.row.id}: ${budget.points.length} measurements, ${budget.steps.length} baseline steps`}</title>
+        <title>{`History of ${nameOf(budget.row)}: ${budget.points.length} measurements, ${budget.steps.length} baseline steps`}</title>
         {placed.map((each, index) => {
           const stretch = budget.stretches[each.stretch];
           if (!stretch) return null;
@@ -496,6 +507,18 @@ export function HistoryChart({
         </figcaption>
       ) : null}
     </figure>
+  );
+}
+
+/** The dimension a chart is of; a budget without one is named by the view around its chart. */
+function ChartName({ budget }: { budget: HistoryBudget }): ReactNode {
+  const { row } = budget;
+  if (!row.dimension) return null;
+  return (
+    <p className="obs-chart-name">
+      {row.dimension.label}
+      <IdHint row={row} />
+    </p>
   );
 }
 

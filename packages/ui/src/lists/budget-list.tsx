@@ -12,7 +12,7 @@ import { RangeStrip } from "../charts/range-strip";
 import { TrendSpark } from "../charts/trend-spark";
 import { useBudgetPages } from "../data/provider";
 import type { BudgetRow, ListQuery } from "../data/types";
-import { formatTime, formatValue, linkOf } from "../shared/format";
+import { formatTime, formatValue, linkOf, nameOf } from "../shared/format";
 import {
   cx,
   type PartClassNames,
@@ -23,6 +23,7 @@ import {
 } from "../shared/ui";
 import { unavailableReason } from "../shared/unavailable";
 import { Hint } from "./hint";
+import { IdHint } from "./id-hint";
 import {
   changeText,
   OwnLink,
@@ -162,11 +163,11 @@ export function BudgetList(props: BudgetListProps): ReactNode {
   const repeated = useMemo(() => {
     const units = new Map<string, Set<string>>();
     for (const row of rows) {
-      const seen = units.get(row.id) ?? new Set<string>();
+      const seen = units.get(nameOf(row)) ?? new Set<string>();
       seen.add(row.unit);
-      units.set(row.id, seen);
+      units.set(nameOf(row), seen);
     }
-    return new Set([...units].filter(([, seen]) => seen.size > 1).map(([id]) => id));
+    return new Set([...units].filter(([, seen]) => seen.size > 1).map(([name]) => name));
   }, [rows]);
 
   const top = useRef<HTMLLIElement>(null);
@@ -216,7 +217,7 @@ export function BudgetList(props: BudgetListProps): ReactNode {
           <BudgetListRow
             key={`${row.unit}\n${row.file}\n${row.id}`}
             row={row}
-            showUnit={repeated.has(row.id)}
+            showUnit={repeated.has(nameOf(row))}
             unitLabel={props.unitLabels?.[row.unit] ?? listedLabels.get(row.unit) ?? row.unit}
             href={props.hrefFor?.(row)}
             renderLink={settings.renderLink}
@@ -275,7 +276,8 @@ function BudgetListRow({
   const detail = useId();
   const change = changeText(row);
   const where = [unitLabel, row.path.join("/")].filter(Boolean).join(" / ");
-  const name = href ? renderLink({ href, children: row.id, className: "obs-row-link" }) : row.id;
+  const called = nameOf(row);
+  const name = href ? renderLink({ href, children: called, className: "obs-row-link" }) : called;
   const unit = row.measure_unit;
   const current =
     row.current === undefined || row.current === null ? undefined : formatValue(row.current, unit);
@@ -292,7 +294,10 @@ function BudgetListRow({
     >
       <div className="obs-row-desktop">
         <div className={part("obs-row-name", "name", classNames)}>
-          <span className="obs-name">{name}</span>
+          <span className="obs-name">
+            {name}
+            <IdHint row={row} />
+          </span>
           <span className="obs-quiet obs-where">{where}</span>
         </div>
         <div className={part("obs-row-values", "values", classNames)}>
@@ -317,7 +322,7 @@ function BudgetListRow({
           ) : null}
           <span className="obs-verdict">
             {verdictText(row)}
-            <Reason row={row} />
+            <Reason row={row} name={called} />
           </span>
           <SavedSteps row={row} />
         </div>
@@ -329,7 +334,7 @@ function BudgetListRow({
               renderCommitExtra={renderCommitExtra}
             />
           ) : suspectsUnavailable(row) ? (
-            <SuspectsUnavailable row={row} />
+            <SuspectsUnavailable row={row} name={called} />
           ) : null}
           <OwnLink link={link} renderLink={renderLink} />
         </div>
@@ -345,7 +350,7 @@ function BudgetListRow({
           <StepGlyph state={row.state} direction={row.direction} />
           <span className="obs-row-heading">
             <span className="obs-name">
-              {row.id}
+              {called}
               {showUnit ? <span className="obs-quiet"> · {unitLabel}</span> : null}
             </span>
             <span className="obs-row-summary">
@@ -358,6 +363,7 @@ function BudgetListRow({
             </span>
           </span>
         </button>
+        <IdHint row={row} />
         <div id={detail} className="obs-row-detail" hidden={!open}>
           <p className="obs-row-values-phone">
             {row.baseline ? formatValue(row.baseline.mean) : "No baseline"} →{" "}
@@ -391,7 +397,7 @@ function BudgetListRow({
               <div>
                 <dt>Suspected</dt>
                 <dd>
-                  <SuspectsUnavailable row={row} />
+                  <SuspectsUnavailable row={row} name={called} />
                 </dd>
               </div>
             ) : null}
