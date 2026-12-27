@@ -63,6 +63,7 @@ import {
   linkOf,
 } from "../shared/format";
 import {
+  type BudgetIcons,
   cx,
   type PartClassNames,
   part,
@@ -93,6 +94,8 @@ export interface BudgetExplorerProps {
   title?: string;
   renderLink?: RenderLink;
   renderCommitExtra?: RenderCommitExtra;
+  /** Your own icons in place of the library's arrows and steps. */
+  icons?: BudgetIcons;
   /** The consumer's own controls, drawn in the header inside the explorer's data provider, so
    * they can use its hooks, such as `useBudgetRefresh()`. */
   children?: ReactNode;
@@ -113,6 +116,7 @@ export function BudgetExplorer(props: BudgetExplorerProps): ReactNode {
     unitNoun = "repository",
     renderLink,
     renderCommitExtra,
+    icons,
   } = props;
   return (
     <BudgetDataProvider
@@ -121,6 +125,7 @@ export function BudgetExplorer(props: BudgetExplorerProps): ReactNode {
       {...(days === undefined ? {} : { days })}
       {...(renderLink ? { renderLink } : {})}
       {...(renderCommitExtra ? { renderCommitExtra } : {})}
+      {...(icons ? { icons } : {})}
       unitNoun={unitNoun}
     >
       <Explorer {...props} />

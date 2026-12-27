@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "../shared/ui";
+import { VerdictArrow } from "./parts";
 
 /** Props of {@link WorseBadge}. */
 export interface WorseBadgeProps {
@@ -29,9 +30,7 @@ export function WorseBadge({ count, className }: WorseBadgeProps): ReactNode {
       aria-label={sentence}
       title={sentence}
     >
-      <span className="obs-glyph obs-glyph-worse" aria-hidden="true">
-        ▲
-      </span>
+      <VerdictArrow state="worse" />
       <span className="obs-count" aria-hidden="true">
         {count.toLocaleString("en-US")}
       </span>

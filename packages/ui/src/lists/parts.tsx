@@ -9,7 +9,7 @@ import {
   stateWord,
   toneOf,
 } from "../shared/format";
-import { ExternalLink, type RenderCommitExtra, type RenderLink } from "../shared/ui";
+import { ExternalLink, type RenderCommitExtra, type RenderLink, useUiSettings } from "../shared/ui";
 import { Hint } from "./hint";
 
 /** A commit: its short hash as a link to its host where it has an http or https address, its
@@ -154,12 +154,22 @@ export function verdictText(row: Pick<BudgetRow, "change" | "state">): string {
   return row.change ? `${word} · ${formatSigma(row.change.noise_ratio)}` : word;
 }
 
-/** A small step drawn in the verdict's colour: a rise for worse, a fall for better. */
+/** A small step in the verdict's colour, the consumer's own icon where it gives one: a rise
+ * where the figure rose, a fall where it fell. */
 export function StepGlyph({ state, direction }: Pick<BudgetRow, "state" | "direction">): ReactNode {
   const tone = toneOf(state);
   // The glyph rises where the figure rose: worse under max and better under min rise.
   const rises = (tone === "worse") === (direction === "max");
   const flat = tone === "neutral";
+  const { icons } = useUiSettings();
+  const Icon = flat ? icons?.stepFlat : rises ? icons?.stepUp : icons?.stepDown;
+  if (Icon) {
+    return (
+      <span className={`obs-step-icon obs-glyph-${tone}`} aria-hidden="true">
+        <Icon tone={tone} />
+      </span>
+    );
+  }
   const d = flat ? "M1 9 H19" : rises ? "M1 13 H7 L10 4 H19" : "M1 4 H7 L10 13 H19";
   return (
     <svg
@@ -175,13 +185,16 @@ export function StepGlyph({ state, direction }: Pick<BudgetRow, "state" | "direc
   );
 }
 
-/** The arrow of a verdict, the one coloured mark where no chart stands. */
+/** The arrow of a verdict, the consumer's own icon where it gives one: the one coloured mark
+ * where no chart stands. */
 export function VerdictArrow({ state }: Pick<BudgetRow, "state">): ReactNode {
   const tone = toneOf(state);
+  const { icons } = useUiSettings();
   if (tone === "neutral") return null;
+  const Icon = icons?.[tone];
   return (
     <span className={`obs-glyph obs-glyph-${tone}`} aria-hidden="true">
-      {tone === "worse" ? "▲" : "▼"}
+      {Icon ? <Icon tone={tone} /> : tone === "worse" ? "▲" : "▼"}
     </span>
   );
 }

@@ -13,6 +13,8 @@ export {
   MINUS,
 } from "./shared/format";
 export {
+  type BudgetIconProps,
+  type BudgetIcons,
   type BudgetUiSettings,
   BudgetUiSettingsProvider,
   type LinkProps,

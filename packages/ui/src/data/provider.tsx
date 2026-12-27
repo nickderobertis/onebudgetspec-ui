@@ -136,6 +136,8 @@ export interface BudgetDataProviderProps {
    * first, in this order. Any it does not name follow in the order they first appear, as all do
    * without it; an id no budget names is ignored. */
   dimensionOrder?: BudgetUiSettings["dimensionOrder"];
+  /** Your own icons in place of the library's arrows and steps, everywhere it draws them. */
+  icons?: BudgetUiSettings["icons"];
   children?: ReactNode;
 }
 
@@ -153,6 +155,7 @@ export function BudgetDataProvider({
   renderCommitExtra,
   unitNoun,
   dimensionOrder,
+  icons,
   children,
 }: BudgetDataProviderProps): ReactNode {
   const [days, setDaysState] = useState(initialDays);
@@ -256,6 +259,7 @@ export function BudgetDataProvider({
         renderCommitExtra={renderCommitExtra}
         unitNoun={unitNoun}
         dimensionOrder={dimensionOrder}
+        icons={icons}
       >
         {children}
       </BudgetUiSettingsProvider>
