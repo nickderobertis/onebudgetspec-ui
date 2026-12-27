@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0] - 2026-12-27
+
+### Added
+
+- let a consumer supply the icons for verdict arrows and step marks (#38)
+
 ## [0.5.0] - 2026-12-26
 
 ### Added
