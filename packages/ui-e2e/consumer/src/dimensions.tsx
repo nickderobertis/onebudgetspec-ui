@@ -9,7 +9,8 @@
 //   &source=own|none|failing|wordy   a source answering for itself, without summaries, refusing,
 //                              or whose commits have summaries of a sentence
 //   &order=                    a dimension's id, once for each the consumer puts first
-//   &names=no                  the same pages, no budget naming a dimension
+//   &names=no|each             the same pages, no budget naming a dimension, or every one its own
+//   &count=                    the first that many of the budgets and dimensions alone
 //   &brand=yes                 the consumer's own card colour
 //   &theme=dark                the dark palette
 import "@onebudgetspec/ui/styles.css";
@@ -73,7 +74,9 @@ function pageOf(path: readonly string[]): { unit: string; label: string } {
 }
 
 const byMeasure: GroupBy = (row) => {
-  const dimension = params.get("names") === "no" ? undefined : MEASURES[row.id];
+  const names = params.get("names");
+  const own = { id: row.id, label: `The ${row.id}` };
+  const dimension = names === "no" ? undefined : names === "each" ? own : MEASURES[row.id];
   return { ...pageOf(row.path), path: row.path, ...(dimension ? { dimension } : {}) };
 };
 
@@ -92,7 +95,21 @@ function wordy(list: HistoryList): HistoryList {
   return { ...list, rows };
 }
 
+/** `exported`, answering with its first `count` rows and dimensions alone. */
+function first(count: number): BudgetDataSource {
+  return {
+    ...exported,
+    list: async (query, options) => {
+      const { next_cursor: _, ...list } = await exported.list(query, options);
+      return { ...list, rows: list.rows.slice(0, count) };
+    },
+    dimensions: async (query) => (await exported.dimensions(query)).slice(0, count),
+  };
+}
+
 function sourceOf(): BudgetDataSource {
+  const count = params.get("count");
+  if (count !== null) return first(Number(count));
   const { dimensions: _, ...without } = exported;
   const refused = () => Promise.reject(new Error("The budget host is down."));
   switch (params.get("source")) {

@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { HistoryChart } from "../charts/history-chart";
+import { useEvenColumns } from "../charts/measure";
 import { TrendSpark } from "../charts/trend-spark";
 import { inDimensionOrder, summaryKey } from "../data/dimensions";
 import { useBudgetDimensions, useBudgetStory, useEveryBudget } from "../data/provider";
@@ -64,6 +65,7 @@ function UnitCards({ unit, label, className }: BudgetCardsProps): ReactNode {
   const { list, rows, error, loading } = useNamedBudgets(unit);
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const panel = useId();
+  const [grid, columns] = useEvenColumns<HTMLDivElement>(rows.length, 160);
   const listed = list?.units.find((each) => each.unit === unit);
   const name = label ?? listed?.label ?? unit;
   const reason = error?.message ?? (listed && unavailableReason(listed));
@@ -83,7 +85,7 @@ function UnitCards({ unit, label, className }: BudgetCardsProps): ReactNode {
       aria-label={name}
       aria-busy={loading || undefined}
     >
-      <div className="obs-budget-cards-row">
+      <div ref={grid} className="obs-budget-cards-row" style={columns}>
         {rows.map((row) => (
           <Card
             key={keyOf(row)}

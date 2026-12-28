@@ -64,7 +64,7 @@ const card = (container: HTMLElement, label: string) => {
   return found;
 };
 const titles = (container: HTMLElement) =>
-  [...container.querySelectorAll("figure > svg > title")].map(
+  [...container.querySelectorAll("figure svg > title")].map(
     (title) => title.textContent?.split(":")[0],
   );
 
@@ -383,4 +383,40 @@ test("a consumer's order puts the dimensions it names first in the summaries and
   expect((await drawnIn(without, ["script", "size", "delay"])).cards.slice(0, 4)).toEqual(
     ordered.cards.slice(0, 4),
   );
+});
+
+test("cards stand in even rows for the width their grid is given", async () => {
+  const labels = ["lcp-ms", "ttfb-ms", "gap-up-ms", "render-ms"];
+  const source = createStaticSource(
+    { documents },
+    {
+      groupBy: (row) => ({
+        unit: "all",
+        label: "All",
+        path: [],
+        ...(row.unit === SITE && labels.includes(row.id)
+          ? { dimension: { id: row.id, label: row.id } }
+          : {}),
+      }),
+    },
+  );
+  const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  // This document lays nothing out, so the width a browser would measure is given: room for three.
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, value: 520 });
+  try {
+    const page = render(
+      <BudgetDataProvider source={source} days={3650} autoRefresh={false}>
+        <BudgetCards unit="all" />
+      </BudgetDataProvider>,
+    );
+    const grid = () => page.querySelector<HTMLElement>(".obs-budget-cards-row");
+    await until(grid);
+    const cards = page.querySelectorAll("button.obs-budget-card").length;
+    expect(cards).toBeGreaterThan(3);
+    const columns = Math.ceil(cards / Math.ceil(cards / 3));
+    expect(grid()?.style.gridTemplateColumns).toBe(`repeat(${columns}, minmax(0, 1fr))`);
+  } finally {
+    if (own) Object.defineProperty(HTMLElement.prototype, "clientWidth", own);
+    else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+  }
 });
