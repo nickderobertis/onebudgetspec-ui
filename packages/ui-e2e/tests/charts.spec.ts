@@ -1254,6 +1254,20 @@ test.describe("read far from UTC", () => {
       expect(tick.text).toBe(at.endsWith("T00:00:00.000Z") ? "Jan 9" : at.slice(11, 16));
     }
   });
+
+  test("an axis with room for few ticks still has two days to read every time off", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    // Two ticks over these eight days would be a week apart, and only one Sunday is among them.
+    await open(page, LCP.file, LCP.id, { since: "2026-01-01T12:00:00Z" });
+    const { xTicks } = present((await drawn(page)).parts[0], "chart part");
+    expect(xTicks).toHaveLength(2);
+    for (const tick of xTicks) {
+      expect(tick.time % (24 * HOUR)).toBe(0);
+      expect(tick.text).toBe(`Jan ${new Date(tick.time).getUTCDate()}`);
+    }
+  });
 });
 
 const percentage = (page: Page) =>

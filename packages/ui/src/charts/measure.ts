@@ -21,14 +21,13 @@ const atOf = (value: unknown): number => (value instanceof Date ? value.getTime(
 /** A time axis's ticks, on the UTC clock the library prints. At least two, so every time can be
  * read off its axis. */
 export function timeTicks(x: ReturnType<typeof scaleUtc<number>>, count: number): Date[] {
-  const ticks = x.ticks(count);
-  if (ticks.length >= 2) return ticks;
-  for (let finer = count * 2; finer <= count * 16; finer *= 2) {
+  let ticks = x.ticks(count);
+  for (let finer = count * 2; ticks.length < 2 && finer <= count * 16; finer *= 2) {
     const more = x.ticks(finer);
-    const [first, last] = [more[0], more[more.length - 1]];
-    if (first && last && first !== last) return [first, last];
+    // The outermost two: a finer axis has more than its width has room to label.
+    ticks = more.length > 2 ? [...more.slice(0, 1), ...more.slice(-1)] : more;
   }
-  return x.domain();
+  return ticks;
 }
 
 /** A tick's label: its day where it stands at that day's midnight, else its time of day, the
