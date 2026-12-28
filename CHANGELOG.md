@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0] - 2026-12-28
+
+### Added
+
+- open a commit from any chart point, read values at a cursor and choose the expected range's confidence (#43)
+
 ## [0.6.1] - 2026-12-28
 
 ### Performance
