@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.1] - 2026-12-28
+
+### Performance
+
+- keep jemalloc out of what a library consumer compiles, and link one onevcs (#41)
+
 ## [0.6.0] - 2026-12-27
 
 ### Added
