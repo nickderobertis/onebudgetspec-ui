@@ -7,9 +7,9 @@ import { createRoot } from "react-dom/client";
 import { HistoryChart } from "../src/charts/history-chart";
 import { BudgetDataProvider } from "../src/data/provider";
 import { createStaticSource } from "../src/data/static";
-import type { BudgetPoint, HistoryBudget, HistoryIndex } from "../src/data/types";
+import type { BudgetPoint, HistoryBudget } from "../src/data/types";
 import { formatTime } from "../src/shared/format";
-import { documentsOf, FixtureHistory, SITE } from "./fixtures/history";
+import { documentsOf, FixtureHistory, indexOf, SITE } from "./fixtures/history";
 import { render } from "./render";
 
 let history: FixtureHistory;
@@ -22,8 +22,8 @@ beforeAll(() => {
 afterAll(() => history.dispose());
 
 function story(id: string): HistoryBudget {
-  const { rows } = documents["index.json"] as HistoryIndex;
-  const row = rows.find((each) => each.id === id && each.unit === SITE);
+  const row = indexOf(documents).rows.find((each) => each.id === id && each.unit === SITE);
+  // The released command line wrote this document, whose kind its path under the export names.
   return documents[`budgets/${row?.key}.json`] as HistoryBudget;
 }
 
@@ -85,6 +85,9 @@ test("the keyboard walks the cursor along the measurements, opens one's commit a
   expect(popoverOf(chart)).toBeNull();
   expect(document.activeElement).toBe(slider);
   expect(at(chart)).toBe(times[0]);
+  await press(slider, " ");
+  expect(popoverOf(chart)?.textContent).toContain(budget.points[0]?.commit?.summary ?? "none");
+  await press(document, "Escape");
 
   // Leaving the chart rests the cursor on the latest again.
   await act(async () => slider?.blur());
@@ -138,15 +141,17 @@ test("the hash on the time axis opens and closes its commit, with what the consu
   expect(popoverOf(chart)).toBeNull();
 });
 
-test("a measurement with no commit opens its own time alone, and one with no address links nowhere", async () => {
+test("a measurement with no commit opens its own time alone, and one with no address or title shows its hash", async () => {
   const budget = story("lcp-ms");
-  const [first, second] = budget.points;
-  if (!first?.commit || !second?.commit) throw new Error("the fixture's first points lost theirs");
+  const [first, second, third] = budget.points;
+  if (!first?.commit || !second?.commit || !third?.commit)
+    throw new Error("the fixture's first points lost theirs");
   const { url: _, ...unaddressed } = second.commit;
   const points: BudgetPoint[] = [
     { ...first, commit: null },
     { ...second, commit: unaddressed },
-    ...budget.points.slice(2),
+    { ...third, commit: { ...third.commit, summary: "" } },
+    ...budget.points.slice(3),
   ];
   const chart = render(<HistoryChart budget={{ ...budget, points }} />);
   await choose(chart, 0, "touch");
@@ -154,6 +159,8 @@ test("a measurement with no commit opens its own time alone, and one with no add
   await choose(chart, 1, "touch");
   expect(popoverOf(chart)?.textContent).toContain(second.commit.summary);
   expect(popoverOf(chart)?.querySelector("a, svg")).toBeNull();
+  await choose(chart, 2, "touch");
+  expect(popoverOf(chart)?.querySelector("a")?.textContent).toBe(third.commit.sha.slice(0, 7));
 });
 
 test("a suspected commit's mark opens by keyboard, and closes with the window that held it", async () => {
@@ -166,9 +173,12 @@ test("a suspected commit's mark opens by keyboard, and closes with the window th
     const mark = container.querySelector("[data-part=range]")?.closest("[role=button]") ?? null;
     await press(mark, "a");
     expect(popoverOf(container)).toBeNull();
-    await press(mark, "Enter");
     const suspect = budget.row.suspects?.commits.at(-1);
-    expect(popoverOf(container)?.textContent).toContain(suspect?.summary ?? "no suspect");
+    for (const key of ["Enter", " "]) {
+      await press(mark, key);
+      expect(popoverOf(container)?.textContent).toContain(suspect?.summary ?? "no suspect");
+      if (key === "Enter") await press(document, "Escape");
+    }
     await act(async () => root.render(<HistoryChart budget={story("lcp-ms")} />));
     expect(popoverOf(container)).toBeNull();
     expect(at(container)).toBe(story("lcp-ms").points.at(-1)?.measured_at);

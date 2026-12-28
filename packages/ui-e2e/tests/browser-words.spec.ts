@@ -34,7 +34,7 @@ test("a measurement with samples shows its Sample range beside a separate Expect
     budgetHash("pages/home/budgets.yaml", "lcp-ms"),
   );
   // Two labels, each its own: the legend names both, apart.
-  const legend = page.locator(".obs-chart-legend");
+  const legend = page.getByRole("figure");
   await expect(legend.getByText("Sample range", { exact: true })).toHaveCount(1);
   await expect(legend.getByText("Expected range", { exact: true })).toHaveCount(1);
   expect(await page.locator(".obs-history-chart [data-part=samples]").count()).toBeGreaterThan(100);

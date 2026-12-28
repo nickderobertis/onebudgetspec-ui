@@ -9,6 +9,7 @@ import { act, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import {
   AnalysisSettings,
+  type BudgetConfidence,
   BudgetDataProvider,
   BudgetExplorer,
   BudgetList,
@@ -215,8 +216,25 @@ test("a chart outside a provider works its own select, and the hook says it need
     expect(() => renderToString(<HostControl />)).toThrow("BudgetDataProvider");
   }));
 
-test("a percentage that is no fraction is refused by name", () => {
+/** Hands what the hook answers to a caller outside the page. */
+function Handing({ take }: { take: (given: BudgetConfidence) => void }): ReactNode {
+  take(useBudgetConfidence());
+  return null;
+}
+
+test("a percentage that is no fraction is refused by name, given or set", () => {
   const source = createStaticSource({ documents });
+  let setConfidence: BudgetConfidence["setConfidence"] = () => {};
+  renderToString(
+    <BudgetDataProvider source={source}>
+      <Handing
+        take={(given) => {
+          setConfidence = given.setConfidence;
+        }}
+      />
+    </BudgetDataProvider>,
+  );
+  expect(() => setConfidence(95)).toThrow("such as 0.95, not 95");
   for (const wrong of [95, 0, 1, Number.NaN])
     expect(() => renderToString(<BudgetDataProvider source={source} confidence={wrong} />)).toThrow(
       `confidence must be a fraction between 0 and 1, such as 0.95, not ${wrong}`,

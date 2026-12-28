@@ -13,6 +13,8 @@ export interface Consumer {
   url: string;
   history: FixtureHistory;
   served: Served;
+  /** Export files answered in place of those written, by their path under the server. */
+  changed: Map<string, string>;
   /** Stop the server, and start it again at the same address when the answer is called. */
   stop: () => Promise<() => Promise<void>>;
   close: () => Promise<void>;
@@ -23,12 +25,19 @@ export interface Consumer {
 export async function serveConsumer(given: { exported?: string } = {}): Promise<Consumer> {
   const history = new FixtureHistory();
   const exported = given.exported ?? history.export(join(history.root, "export"));
-  const files = (path: string) => consumerFile(path, exported);
+  const changed = new Map<string, string>();
+  const files = (path: string) => {
+    const body = changed.get(path);
+    return body === undefined
+      ? consumerFile(path, exported)
+      : { body: Buffer.from(body), type: "application/json" };
+  };
   const consumer = { served: await serveHistory(history, { files }) };
   const { url } = consumer.served;
   return Object.assign(consumer, {
     url,
     history,
+    changed,
     stop: async () => {
       await consumer.served.close();
       return async () => {

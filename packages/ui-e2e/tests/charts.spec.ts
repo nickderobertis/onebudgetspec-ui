@@ -12,7 +12,6 @@ import type {
   HistoryList,
   HistoryShifts,
 } from "../../ui/src/data/types";
-import { formatTime, formatValue } from "../../ui/src/shared/format";
 import { exported, keyOf, serveChanged } from "../support/gallery";
 import { type Consumer, NOW, SITE, serveConsumer } from "../support/serve";
 
@@ -212,6 +211,14 @@ function forward(ticks: { at: number; value: number }[]): (value: number) => num
 
 const ms = (at: string) => Date.parse(at);
 
+/** A value and a time as a reader should meet them, written here apart from the library's own
+ * formatter: three significant figures, whole from 100 up; to the minute, in UTC. */
+function reading(value: number, unit: string): string {
+  const whole = Number.isInteger(value) || value >= 100;
+  return `${whole ? Math.round(value).toLocaleString("en-US") : value.toPrecision(3)} ${unit}`;
+}
+const clock = (at: string) => `${at.slice(0, 10)} ${at.slice(11, 16)} UTC`;
+
 /** Hold one part to its stretch of the story: every point, step, band and limit. */
 function holds(part: Drawn, budget: HistoryBudget, stretch: number) {
   const yOf = inverse(part.yTicks);
@@ -349,7 +356,7 @@ const short = (commit: Commit) => commit.sha.slice(0, 7);
 /** That `shown` says `commit` and its own time, and links only where an address is recorded. */
 async function saysCommit(shown: Locator, commit: Commit) {
   await expect(shown).toContainText(commit.summary);
-  await expect(shown).toContainText(`Committed ${formatTime(commit.committed_at)}`);
+  await expect(shown).toContainText(`Committed ${clock(commit.committed_at)}`);
   await expect(shown.getByText(short(commit), { exact: true })).toBeVisible();
   await expect(shown).not.toContainText("Measured");
   const title = shown.getByRole("link", { name: commit.summary, exact: true });
@@ -922,7 +929,7 @@ const present = <T>(value: T | undefined, what: string): T => {
  * axis under them or outside the chart. */
 async function restsOn(page: Page, point: BudgetPoint, at: At) {
   const sha = point.commit ? ` · ${short(point.commit)}` : "";
-  const said = [formatValue(point.value, "ms"), `Measured ${formatTime(point.measured_at)}${sha}`];
+  const said = [reading(point.value, "ms"), `Measured ${clock(point.measured_at)}${sha}`];
   await expect
     .poll(async () => (await cursorOf(page)).labels.map((label) => label.text))
     .toEqual(said);
@@ -945,12 +952,9 @@ async function restsOn(page: Page, point: BudgetPoint, at: At) {
 }
 
 /** Serve lcp-ms's story over the export as `change` makes it; answers what the page then holds. */
-async function changedStory(
-  page: Page,
-  change: (story: HistoryBudget) => HistoryBudget,
-): Promise<HistoryBudget> {
+function changedStory(page: Page, change: (story: HistoryBudget) => HistoryBudget): HistoryBudget {
   const path = `budgets/${keyOf(consumer, LCP.id)}.json`;
-  await serveChanged<HistoryBudget>(page, consumer, path, change);
+  serveChanged<HistoryBudget>(page, consumer, path, change);
   return change(exported<HistoryBudget>(consumer, path));
 }
 
@@ -1003,7 +1007,7 @@ test.describe("the commit behind a measurement", () => {
     test(`by ${way}, any measurement opens its own commit, and Escape and a press outside close it`, async ({
       page,
     }) => {
-      const { points } = await changedStory(page, awkward);
+      const { points } = changedStory(page, awkward);
       await open(page, LCP.file, LCP.id);
       const last = points.length - 1;
       for (const index of [20, 0, last, PAIR - 1, PAIR, BARE, UNLINKED]) {
@@ -1011,7 +1015,7 @@ test.describe("the commit behind a measurement", () => {
         await choose(page, way, index, points.length);
         await expect(popover(page)).toHaveCount(1);
         if (point.commit) await saysCommit(popover(page), point.commit);
-        else await expect(popover(page)).toHaveText(`Measured ${formatTime(point.measured_at)}`);
+        else await expect(popover(page)).toHaveText(`Measured ${clock(point.measured_at)}`);
         if (index % 2 === 0) {
           await page.keyboard.press("Escape");
           await expect(slider(page)).toBeFocused();
@@ -1036,6 +1040,7 @@ test.describe("the commit behind a measurement", () => {
     const commit = present(known.points[20]?.commit ?? undefined, "commit");
     await open(page, LCP.file, LCP.id);
     await choose(page, "pointer", 20, known.points.length);
+    // llmlint: ignore[e2e_uses_accessible_selectors] The mark is hidden from assistive technology on purpose, so it has no role or name.
     await expect(popover(page).getByRole("link").locator("svg")).toHaveCount(1);
     expect(await follow(page)).toBe(commit.url);
 
@@ -1043,6 +1048,7 @@ test.describe("the commit behind a measurement", () => {
     await choose(page, "pointer", 20, known.points.length);
     const title = popover(page).getByRole("link", { name: commit.summary, exact: true });
     await expect(title).toContainText("↗");
+    // llmlint: ignore[e2e_uses_accessible_selectors] The library's mark, hidden from assistive technology on purpose, is what must be gone.
     await expect(title.locator("svg")).toHaveCount(0);
     await expect(popover(page).getByRole("link", { name: `Build ${short(commit)}` })).toBeVisible();
   });
@@ -1069,7 +1075,7 @@ test.describe("the commit behind a measurement", () => {
           })),
         };
       };
-      const known = await changedStory(page, moved);
+      const known = changedStory(page, moved);
       const suspect = present(known.row.suspects?.commits[0], "suspect");
       await open(page, LCP.file, LCP.id);
       const mark = page.getByRole("button", { name: `Suspected commit ${short(suspect)}` });
@@ -1106,7 +1112,7 @@ test.describe("the cursor reads a measurement off both axes", () => {
   test("it rests on the latest, follows the pointer and the arrow keys, and its hash opens the commit", async ({
     page,
   }) => {
-    const known = await changedStory(page, (budget) => budget);
+    const known = changedStory(page, (budget) => budget);
     await open(page, LCP.file, LCP.id, WEEK);
     const points = known.points.filter((point) => ms(point.measured_at) >= ms(WEEK.since));
     const drawnAt = await dots(page);
@@ -1142,7 +1148,7 @@ test.describe("the cursor reads a measurement off both axes", () => {
     const spoken = present(points[last - 1], "measurement");
     await expect(slider(page)).toHaveAttribute(
       "aria-valuetext",
-      `${formatValue(spoken.value, "ms")}, measured ${formatTime(spoken.measured_at)}, commit ${short(present(spoken.commit ?? undefined, "commit"))}`,
+      `${reading(spoken.value, "ms")}, measured ${clock(spoken.measured_at)}, commit ${short(present(spoken.commit ?? undefined, "commit"))}`,
     );
     await page.keyboard.press("Home");
     await page.keyboard.press("ArrowLeft");
@@ -1172,7 +1178,7 @@ test.describe("the cursor reads a measurement off both axes", () => {
   test("a value whose unit is long is read whole, clear of the first measurement", async ({
     page,
   }) => {
-    const known = await changedStory(page, (budget) => ({
+    const known = changedStory(page, (budget) => ({
       ...budget,
       stretches: budget.stretches.map((stretch) => ({ ...stretch, measure_unit: "requests" })),
     }));
@@ -1182,7 +1188,7 @@ test.describe("the cursor reads a measurement off both axes", () => {
     const first = present(known.points[0], "point");
     await expect
       .poll(async () => (await cursorOf(page)).labels[0]?.text)
-      .toBe(formatValue(first.value, "requests"));
+      .toBe(reading(first.value, "requests"));
     const { labels, figure } = await cursorOf(page);
     expect(labels[0]?.left).toBeGreaterThanOrEqual(figure.left);
     expect(labels[0]?.right).toBeLessThan(present((await dots(page))[0], "dot").x - 3);
@@ -1194,7 +1200,7 @@ test.describe("on a phone", () => {
   test("a tap moves the cursor and opens the commit, and the cursor stays there once it closes, until another tap", async ({
     page,
   }) => {
-    const known = await changedStory(page, (budget) => budget);
+    const known = changedStory(page, (budget) => budget);
     await open(page, LCP.file, LCP.id, WEEK);
     const points = known.points.filter((point) => ms(point.measured_at) >= ms(WEEK.since));
     const drawnAt = await dots(page);
@@ -1218,7 +1224,7 @@ test.describe("read far from UTC", () => {
   test("every day's tick stands at its midnight UTC, left of what was measured just after it", async ({
     page,
   }) => {
-    const known = await changedStory(page, (budget) => budget);
+    const known = changedStory(page, (budget) => budget);
     await open(page, LCP.file, LCP.id, WEEK);
     const part = present((await drawn(page)).parts[0], "chart part");
     const days = part.xTicks.filter((tick) => /^[A-Z][a-z]{2} \d+$/.test(tick.text));
@@ -1257,7 +1263,7 @@ test("nothing about a measurement is written under the plot", async ({ page }) =
   await open(page, LCP.file, LCP.id);
   const known = story(LCP.file, LCP.id);
   const latest = present(known.points.at(-1), "measurement");
-  await expect(chart(page)).toContainText(formatValue(latest.value, "ms"));
+  await expect(chart(page)).toContainText(reading(latest.value, "ms"));
   expect(await chart(page).innerText()).not.toMatch(/(Sample|Expected) range [\d−]/);
   const { labels, figure } = await cursorOf(page);
   // The cursor's time is the last thing the chart shows.
@@ -1292,7 +1298,7 @@ for (const { own, offered } of [
   test(`with a repository's own setting of ${own}, the tooltip alone says what the range is and at which percentage`, async ({
     page,
   }) => {
-    await changedStory(page, (budget) => ({
+    changedStory(page, (budget) => ({
       ...budget,
       analysis: {
         ...budget.analysis,
@@ -1325,7 +1331,7 @@ test("a percentage chosen in the chart redraws every range on the page and moves
     ...step,
     ...expectedRange(step, 0.95),
   });
-  const known = await changedStory(page, (budget) => ({
+  const known = changedStory(page, (budget) => ({
     ...budget,
     analysis: {
       ...budget.analysis,
@@ -1338,7 +1344,7 @@ test("a percentage chosen in the chart redraws every range on the page and moves
     },
   }));
   // A page's rows come from the export's index.
-  await serveChanged<HistoryIndex>(page, consumer, "index.json", (index) => ({
+  serveChanged<HistoryIndex>(page, consumer, "index.json", (index) => ({
     ...index,
     rows: index.rows.map((row) =>
       row.unit === SITE && row.id === LCP.id && row.baseline
@@ -1402,7 +1408,7 @@ test("a percentage chosen in the chart redraws every range on the page and moves
       near(shown.chart[index]?.low ?? Number.NaN, rangeOf(step).low);
       near(shown.chart[index]?.high ?? Number.NaN, rangeOf(step).high);
       await expect(steps.nth(known.steps.length - 1 - index)).toContainText(
-        `Expected range ${formatValue(rangeOf(step).low, "ms")} to ${formatValue(rangeOf(step).high, "ms")}`,
+        `Expected range ${reading(rangeOf(step).low, "ms")} to ${reading(rangeOf(step).high, "ms")}`,
       );
     }
     const newest = present(
@@ -1445,7 +1451,7 @@ test("a range far wider than the recorded one is cut at the plot's edge", async 
     high: step.mean + step.sd / 100,
   });
   // One measurement a step: at 99.7% its range is hundreds of standard deviations wide.
-  await changedStory(page, (budget) => ({
+  changedStory(page, (budget) => ({
     ...budget,
     steps: budget.steps.map((step) => ({ ...narrow(step), measurements: 2 })),
   }));
@@ -1455,10 +1461,8 @@ test("a range far wider than the recorded one is cut at the plot's edge", async 
   const wide = await drawn(page);
   expect(wide.parts[0]?.points).toEqual(known.parts[0]?.points);
   // llmlint: ignore[e2e_uses_accessible_selectors] The value axis's line has no role or name, and its ends are the plot's edges.
-  const axis = present(
-    (await chart(page).locator(".obs-axis-y .visx-axis-line").boundingBox()) ?? undefined,
-    "value axis",
-  );
+  const line = chart(page).locator(".obs-axis-y .visx-axis-line");
+  const axis = present((await line.boundingBox()) ?? undefined, "value axis");
   for (const band of wide.parts[0]?.bands ?? []) {
     expect(Math.min(band.y1, band.y2)).toBeLessThan(axis.y + 1.5);
     expect(Math.max(band.y1, band.y2)).toBeGreaterThan(axis.y + axis.height - 1.5);

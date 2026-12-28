@@ -181,7 +181,8 @@ test("a percentage chosen in one chart redraws the range in every part that show
   holds(({ low, high }) => ({ low, high }));
   const before = rest();
   expect(before.marks.length).toBeGreaterThan(100);
-  const select = page.querySelector("figure select") as HTMLSelectElement;
+  const select = page.querySelector<HTMLSelectElement>("figure select");
+  if (!select) throw new Error("the chart offers no percentage");
   for (const confidence of [0.8, 0.99]) {
     await act(async () => {
       select.value = String(confidence);

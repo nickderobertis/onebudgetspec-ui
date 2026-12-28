@@ -21,10 +21,7 @@ function checked(confidence: number | undefined): number | undefined {
 
 function useConfidenceState(first: number | undefined): BudgetConfidence {
   const [confidence, setState] = useState(() => checked(first));
-  const setConfidence = useCallback(
-    (next: number | undefined) => setState(() => checked(next)),
-    [],
-  );
+  const setConfidence = useCallback((next: number | undefined) => setState(checked(next)), []);
   return useMemo(() => ({ confidence, setConfidence }), [confidence, setConfidence]);
 }
 

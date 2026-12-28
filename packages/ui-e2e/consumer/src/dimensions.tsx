@@ -109,7 +109,10 @@ function first(count: number): BudgetDataSource {
 
 function sourceOf(): BudgetDataSource {
   const count = params.get("count");
-  if (count !== null) return first(Number(count));
+  if (count !== null) {
+    if (!/^[1-9]\d{0,2}$/.test(count)) throw new Error(`count is 1 to 999, not ${count}`);
+    return first(Number(count));
+  }
   const { dimensions: _, ...without } = exported;
   const refused = () => Promise.reject(new Error("The budget host is down."));
   switch (params.get("source")) {
