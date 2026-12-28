@@ -146,7 +146,7 @@ test("every component that shows a value shows the date and time it was measured
     `${consumer.url}/gallery.html?view=explorer&source=static${budgetHash("pages/home/budgets.yaml", "lcp-ms")}`,
   );
   await expect(page.locator(".obs-budget-facts")).toContainText(TIME);
-  await expect(page.locator(".obs-chart-readout")).toContainText(TIME);
+  await expect(page.getByRole("figure").getByText(/^Measured \d{4}-/)).toHaveText(TIME);
   const items = page
     .getByRole("list", { name: "Measurements", includeHidden: true })
     .getByRole("listitem", { includeHidden: true });
@@ -230,7 +230,7 @@ test("a budget that was always 0 reads From 0 to, explained in its hint", async 
 });
 
 test("a unit judged on 20 commits says so, explained in its hint", async ({ page }) => {
-  await serveChanged<HistoryIndex>(page, consumer, "index.json", (index) => ({
+  serveChanged<HistoryIndex>(page, consumer, "index.json", (index) => ({
     ...index,
     units: index.units.map((unit) =>
       unit.unit === "example.test/acme/shop" ? { ...unit, limited: true } : unit,
@@ -254,7 +254,7 @@ test("a unit judged on 20 commits says so, explained in its hint", async ({ page
 test("a budget whose compact file left links, older steps and limit changes out reads Shortened, with the numbers", async ({
   page,
 }) => {
-  await serveChanged<HistoryBudget>(
+  serveChanged<HistoryBudget>(
     page,
     consumer,
     `budgets/${keyOf(consumer, "lcp-ms")}.json`,
@@ -310,7 +310,7 @@ test("a result later base results did not confirm reads Normal in ChangeBudgets,
   const key = exportedIndex(consumer).exported_changes[0]?.key;
   if (!key) throw new Error("the export holds the pull request");
   let worse = 0;
-  await serveChanged<HistoryChange>(page, consumer, `changes/${key}.json`, (change) => {
+  serveChanged<HistoryChange>(page, consumer, `changes/${key}.json`, (change) => {
     worse = change.totals.worse;
     return {
       ...change,
@@ -348,7 +348,7 @@ test("a result later base results did not confirm reads Normal in ChangeBudgets,
 test("a regression found under saved steps carries their label, explained in its hint", async ({
   page,
 }) => {
-  await serveChanged<HistoryIndex>(page, consumer, "index.json", (index) => ({
+  serveChanged<HistoryIndex>(page, consumer, "index.json", (index) => ({
     ...index,
     rows: index.rows.map((row) =>
       row.id === "lcp-ms" && row.unit === SITE && row.regression

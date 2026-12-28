@@ -8,6 +8,7 @@ import {
   chooseWindow,
   expectAccessible,
   historyImage,
+  holdsEvenRows,
   idBehind,
   labelsOnScreen,
   listedRows,
@@ -105,6 +106,12 @@ test("in the consumer's order, the summaries and the cards show the dimensions i
     ]);
     expect(await visitedByTab(page, items())).toEqual(shown);
   }
+});
+
+test("however many summaries and however wide the page, they fill the fewest rows evenly", async ({
+  page,
+}) => {
+  await holdsEvenRows(page, consumer, "summaries", 240, () => summaryItems(page));
 });
 
 test("a source's own answer is drawn for the provider's window, and drawn again once it changes", async ({
@@ -320,7 +327,7 @@ test("a budget's history is named by its dimension, its id in a tooltip, and one
 
   await openChart(page, "pages/docs/budgets.yaml", "ttfb-ms");
   await expect(history).toHaveAccessibleName(/^History of ttfb-ms: /);
-  await expect(chart(page).getByRole("button")).toHaveCount(0);
+  await expect(chart(page).getByRole("button", { name: /^Id of/ })).toHaveCount(0);
 });
 
 test("a consumer that names no dimension sees its budgets by their ids and nothing more", async ({

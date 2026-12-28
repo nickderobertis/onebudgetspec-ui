@@ -3,6 +3,7 @@ import { scaleLinear } from "@visx/scale";
 import { Line } from "@visx/shape";
 import type { ReactNode } from "react";
 import type { BudgetRow } from "../data/types";
+import { rangeOf, useChosenConfidence } from "../shared/confidence";
 import { formatTime, formatValue, toneOf, worseBy } from "../shared/format";
 import { cx, type PartClassNames, part } from "../shared/ui";
 
@@ -39,6 +40,7 @@ export function RangeStrip({
   className,
   classNames,
 }: RangeStripProps): ReactNode {
+  const confidence = useChosenConfidence();
   const baseline = row.baseline ?? undefined;
   const unit = row.measure_unit;
   if (!baseline || row.current === undefined || row.current === null) {
@@ -72,14 +74,17 @@ export function RangeStrip({
   const reach = Math.max(3, ...marks.map((mark) => Math.abs(mark))) * 1.15;
   const x = scaleLinear<number>({ domain: [-reach, reach], range: [6, width - 6] });
   const middle = height / 2;
-  const ends = [x(units(baseline.low)), x(units(baseline.high))];
+  // Scaled to the recorded range, so a wider one is cut at the edge and no mark moves.
+  const range = rangeOf(baseline, confidence);
+  const within = (value: number) => Math.min(reach, Math.max(-reach, units(value)));
+  const ends = [x(within(range.low)), x(within(range.high))];
   const left = Math.min(...ends);
   const right = Math.max(...ends);
   const tone = toneOf(row.state);
   const label = [
     `${formatValue(row.current, unit)}${row.measured_at ? ` at ${formatTime(row.measured_at)}` : ""}`,
     `${Math.abs(position).toFixed(1)}σ ${position >= 0 ? "toward worse" : "toward better"} from its baseline ${formatValue(baseline.mean, unit)}`,
-    `Expected range ${formatValue(baseline.low, unit)} to ${formatValue(baseline.high, unit)}`,
+    `Expected range ${formatValue(range.low, unit)} to ${formatValue(range.high, unit)}`,
     samples
       ? `Sample range ${formatValue(samples.low, unit)} to ${formatValue(samples.high, unit)}`
       : undefined,
@@ -108,8 +113,8 @@ export function RangeStrip({
         <rect
           className={part("obs-range-expected", "expected", classNames)}
           data-part="expected"
-          data-low={baseline.low}
-          data-high={baseline.high}
+          data-low={range.low}
+          data-high={range.high}
           x={left}
           width={Math.max(1, right - left)}
           y={middle - 5}

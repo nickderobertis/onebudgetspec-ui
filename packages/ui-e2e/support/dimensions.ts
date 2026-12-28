@@ -3,6 +3,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { BudgetRow, DimensionSummary, DimensionsQuery } from "../../ui/src/data/types";
+import { scrollsSideways } from "./gallery";
 import { type Consumer, NOW } from "./serve";
 
 /** Open `dimensions.html` with `query` at the journeys' time. */
@@ -98,4 +99,49 @@ export async function idBehind(page: Page, within: Locator, label: string): Prom
   await expect(tooltip).toHaveCount(0);
   await button.blur();
   return byPointer;
+}
+
+/** The space the library leaves between cards. */
+const GAP = 12;
+
+/** Hold `view`'s cards, `least` pixels wide or more, to the fewest rows their container's width
+ * allows, spread evenly: 1 to 8 of them, from a phone's width to a wide desktop's. */
+export async function holdsEvenRows(
+  page: Page,
+  consumer: Consumer,
+  view: "summaries" | "cards",
+  least: number,
+  cards: () => Locator,
+) {
+  const layouts = new Set<string>();
+  for (let count = 1; count <= 8; count++) {
+    await openDimensions(page, consumer, `view=${view}&names=each&count=${count}`);
+    await expect(cards()).toHaveCount(count);
+    for (const width of [240, 320, 390, 560, 720, 900, 1100, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const main = await page.getByRole("main").boundingBox();
+      const room = main?.width ?? 0;
+      const fit = Math.max(1, Math.floor((room + GAP) / (least + GAP)));
+      const columns = Math.ceil(count / Math.ceil(count / fit));
+      const laid = async () => {
+        const boxes = await cards().evaluateAll((all) =>
+          all.map((card) => {
+            const { left, right, top } = card.getBoundingClientRect();
+            return { left, right, top, cut: card.scrollWidth > card.clientWidth };
+          }),
+        );
+        return {
+          columns: new Set(boxes.map(({ left }) => Math.round(left))).size,
+          rows: new Set(boxes.map(({ top }) => Math.round(top))).size,
+          cut: boxes.some(({ left, right, cut }) => cut || left < 0 || right > width),
+        };
+      };
+      const expected = { columns, rows: Math.ceil(count / columns), cut: false };
+      await expect.poll(laid, { message: `${count} cards in ${room} pixels` }).toEqual(expected);
+      expect(await scrollsSideways(page)).toBe(false);
+      if (count === 6) layouts.add(`${expected.columns} by ${expected.rows}`);
+    }
+  }
+  // Six were seen in a row, in halves and one to a row, and never five and one.
+  for (const each of ["6 by 1", "3 by 2", "1 by 6"]) expect([...layouts]).toContain(each);
 }

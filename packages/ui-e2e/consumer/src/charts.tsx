@@ -1,17 +1,22 @@
 // Each chart of the library over one budget's story, as a consumer would place them, with the
 // shipped stylesheet: `?source=static|live&unit=&file=&id=&since=&until=`; `&view=shifts` draws
-// the window's shifts instead.
+// the window's shifts instead. `&page=yes` sets the charts among the other views of the same
+// budget, under one provider whose consumer brings its own link mark and commit additions, and
+// `&confidence=` is that provider's first choice.
 import "@onebudgetspec/ui/styles.css";
 import { HistoryChart, RangeStrip, ShiftTimeline, TrendSpark } from "@onebudgetspec/ui/charts";
 import {
+  BudgetDataProvider,
   type BudgetDataSource,
   createHttpSource,
   createStaticSource,
   type HistoryBudget,
   type HistoryShifts,
 } from "@onebudgetspec/ui/data";
+import { AnalysisSettings, BudgetList, StepList } from "@onebudgetspec/ui/lists";
 import { type ReactNode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { commitExtra } from "./consumer";
 
 const params = new URLSearchParams(window.location.search);
 const source: BudgetDataSource =
@@ -46,7 +51,7 @@ function Story(): ReactNode {
   if (!budget) return <p>Loading</p>;
   return (
     <main className="obs-root">
-      <section aria-label="History" style={{ width: 960 }}>
+      <section aria-label="History" style={{ width: 960, maxWidth: "100%" }}>
         <HistoryChart budget={budget} />
       </section>
       <section aria-label="Range" style={{ padding: 16 }}>
@@ -61,6 +66,13 @@ function Story(): ReactNode {
           height={80}
         />
       </section>
+      {params.get("page") === "yes" ? (
+        <section aria-label="Page">
+          <StepList budget={budget} />
+          <BudgetList rows={[budget.row]} label="Rows" />
+          <AnalysisSettings analysis={budget.analysis} />
+        </section>
+      ) : null}
     </main>
   );
 }
@@ -130,9 +142,33 @@ function Strips(): ReactNode {
   );
 }
 
+/** The story as a consumer embeds it, with what that consumer brings. */
+function Page(): ReactNode {
+  const confidence = params.get("confidence");
+  return (
+    <BudgetDataProvider
+      source={source}
+      autoRefresh={false}
+      renderCommitExtra={commitExtra}
+      icons={{ external: <i data-icon="external">↗</i> }}
+      {...(confidence === null ? {} : { confidence: Number(confidence) })}
+    >
+      <Story />
+    </BudgetDataProvider>
+  );
+}
+
 const view = params.get("view");
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
-    view === "shifts" ? <Shifts /> : view === "strips" ? <Strips /> : <Story />,
+    view === "shifts" ? (
+      <Shifts />
+    ) : view === "strips" ? (
+      <Strips />
+    ) : params.get("page") === "yes" ? (
+      <Page />
+    ) : (
+      <Story />
+    ),
   );

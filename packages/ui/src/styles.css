@@ -99,6 +99,7 @@
 .obs-step-list a,
 .obs-change-budgets a,
 .obs-dimensions a,
+.obs-history-chart a,
 .obs-tree a {
   color: var(--obs-color-link);
 }
@@ -598,8 +599,12 @@
   stroke-width: 2;
 }
 
+/* Its clear edge gives a finger room round it. */
 .obs-chart-suspect-diamond {
   fill: var(--obs-color-suspect);
+  stroke: transparent;
+  stroke-width: 10;
+  pointer-events: all;
 }
 
 .obs-chart-span rect {
@@ -672,17 +677,109 @@
   background: var(--obs-color-text);
 }
 
-.obs-legend-limit {
-  height: 0;
-  border-top: 2px dashed var(--obs-color-text-quiet);
+/* Its explanation opens as wide as the entry, so no edge of the page cuts it off. */
+.obs-legend-range {
+  position: relative;
 }
 
-.obs-chart-readout {
-  margin: var(--obs-space-2) 0 0;
+.obs-legend-range .obs-hint {
+  position: static;
+  margin-left: 0;
 }
 
-.obs-readout-value {
+.obs-legend-range .obs-hint-panel {
+  left: 0;
+  right: 0;
+  width: auto;
+  transform: none;
+}
+
+.obs-legend-range .obs-select {
+  min-height: 24px;
+  padding: 0 var(--obs-space-1);
+}
+
+.obs-chart-slider {
+  border-radius: var(--obs-radius-small);
+}
+
+.obs-chart-drawing svg {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.obs-chart-cursor line {
+  stroke: var(--obs-color-text-quiet);
+  stroke-width: 1;
+}
+
+.obs-chart-cursor circle {
+  fill: none;
+  stroke: var(--obs-color-text);
+  stroke-width: 1.5;
+}
+
+.obs-cursor-label {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0 3px;
+  background: var(--obs-color-surface);
+  border: 1px solid var(--obs-color-border);
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.obs-cursor-sha {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--obs-color-link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Room for a finger round the hash. */
+.obs-cursor-sha::after {
+  content: "";
+  position: absolute;
+  inset: -5px -4px;
+}
+
+.obs-chart-popover {
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: min(320px, 100%);
+  padding: var(--obs-space-2) var(--obs-space-3);
+  background: var(--obs-color-surface);
+  border: 1px solid var(--obs-color-border);
+  border-radius: var(--obs-radius-small);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  font-size: var(--obs-font-size-small);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* It takes focus only to hand it on; what is inside shows its own. */
+.obs-chart-popover:focus {
+  outline: none;
+}
+
+.obs-popover-title {
   font-weight: 600;
+}
+
+.obs-external {
+  display: inline-flex;
+  margin-left: var(--obs-space-1);
+  vertical-align: middle;
 }
 
 .obs-tree-level {
@@ -1078,7 +1175,6 @@
   min-width: 0;
 }
 
-/* Six cards of 160px and their gaps fit 1,100px. */
 .obs-budget-cards-row {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));

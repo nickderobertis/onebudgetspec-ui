@@ -501,3 +501,50 @@ test("a change that worsened a lower-is-better and a higher-is-better budget is 
     expect((await centre("value")) - (await centre("baseline")), id).toBeGreaterThan(8);
   }
 });
+
+test("from the overview to a budget's chart, a point leads to its commit on the host, and a percentage chosen there redraws the range there and in the lists", async ({
+  page,
+  context,
+}) => {
+  await hostPages(context);
+  await open(page, explorer);
+  const list = main(page).getByRole("list", { name: "Open regressions", exact: true });
+  const top = list.getByRole("listitem").first();
+  await expect(top).toBeVisible();
+  const strip = () => top.getByRole("img", { name: /Expected range/ }).first();
+  const recorded = await strip().getAttribute("aria-label");
+  const row = present(openRegressions(since(explorer.corpus.until))[0], "open regression");
+  await top.getByRole("link", { name: row.id }).first().click();
+  const story = await explorer.api(
+    `budget?unit=${part(row.unit)}&file=${part(row.file)}&id=${part(row.id)}&since=${since(explorer.corpus.until)}`,
+    isStory,
+  );
+
+  const chart = page.getByRole("figure");
+  const at = Math.floor(story.points.length / 2);
+  const { commit, measured_at } = present(story.points[at], "measurement");
+  const dot = present(
+    (await chart.locator(`[data-part=point][data-at="${measured_at}"] circle`).boundingBox()) ??
+      undefined,
+    "its dot",
+  );
+  await page.mouse.click(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  const popover = chart.getByRole("dialog", { name: `Commit ${commit?.sha.slice(0, 7)}` });
+  expect(await follow(page, popover.getByRole("link").first())).toMatch(
+    new RegExp(`^https://github\\.com/acme/\\w+/commit/${commit?.sha}$`),
+  );
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
+
+  const ranges = page.getByRole("list", { name: "Baseline steps" });
+  const before = await ranges.innerText();
+  const verdict = await page.locator(".obs-budget-facts").innerText();
+  await chart.getByRole("combobox", { name: "Expected range" }).selectOption("80%");
+  await expect(ranges).not.toHaveText(before);
+  expect(await page.locator(".obs-budget-facts").innerText()).toBe(verdict);
+  await nav(page)
+    .getByRole("link", { name: /^All repositories/ })
+    .click();
+  await expect(top).toHaveAttribute("data-id", row.id);
+  expect(await strip().getAttribute("aria-label")).not.toBe(recorded);
+});

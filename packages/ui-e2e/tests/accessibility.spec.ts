@@ -77,3 +77,34 @@ test("an open hint and an open phone row pass too", async ({ page }) => {
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations.map((violation) => violation.id)).toEqual([]);
 });
+
+for (const theme of ["light", "dark"] as const) {
+  test(`a chart with a commit open, its tooltip open and a percentage chosen passes in ${theme}`, async ({
+    page,
+  }) => {
+    const budget = PAGES.find(({ name }) => name === "one budget");
+    if (!budget) throw new Error("no page of one budget");
+    await open(page, budget.path, budget.ready, theme);
+    const passes = async () => {
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(
+        results.violations.map(({ id, nodes }) => ({
+          id,
+          nodes: nodes.map((node) => `${node.target.join(" ")}: ${node.failureSummary ?? ""}`),
+        })),
+      ).toEqual([]);
+    };
+    const chart = page.getByRole("figure");
+    await chart.getByRole("combobox", { name: "Expected range" }).selectOption("90%");
+    await chart.getByRole("slider").focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    await expect(chart.getByRole("dialog")).toBeVisible();
+    await passes();
+    // Hovered, so that the popover stays open beside it.
+    await chart.getByRole("button", { name: "About the expected range" }).hover();
+    await expect(page.getByRole("tooltip")).toBeVisible();
+    await expect(chart.getByRole("dialog")).toBeVisible();
+    await passes();
+  });
+}

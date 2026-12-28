@@ -1,13 +1,13 @@
 import { AxisBottom } from "@visx/axis";
 import { Group } from "@visx/group";
-import { scaleLinear, scaleTime } from "@visx/scale";
+import { scaleLinear, scaleUtc } from "@visx/scale";
 import { Line } from "@visx/shape";
 import type { ReactNode } from "react";
 import type { HistoryShifts } from "../data/types";
-import { formatDay, formatSigma, formatTime, shortSha, toneOf } from "../shared/format";
+import { formatSigma, formatTime, shortSha, toneOf } from "../shared/format";
 import { cx, type PartClassNames, part } from "../shared/ui";
 import { unavailableReason } from "../shared/unavailable";
-import { timeOf, timeTick, useWidth } from "./measure";
+import { formatTick, timeOf, timeTick, timeTicks, useWidth } from "./measure";
 
 /** Props of {@link ShiftTimeline}. */
 export interface ShiftTimelineProps {
@@ -42,7 +42,7 @@ export function ShiftTimeline({
     }),
   );
   const height = units.length * ROW + 28;
-  const x = scaleTime<number>({
+  const x = scaleUtc<number>({
     domain: [new Date(shifts.window.since), new Date(shifts.window.until)],
     range: [MARGIN, Math.max(MARGIN + 40, width - MARGIN)],
   });
@@ -106,8 +106,8 @@ export function ShiftTimeline({
         <AxisBottom
           top={units.length * ROW}
           scale={x}
-          numTicks={Math.max(2, Math.floor((width - 2 * MARGIN) / 110))}
-          tickFormat={(value) => formatDay(value instanceof Date ? value.getTime() : Number(value))}
+          tickValues={timeTicks(x, Math.max(2, Math.floor((width - 2 * MARGIN) / 110)))}
+          tickFormat={formatTick}
           axisClassName={part("obs-axis", "axis", classNames)}
           tickLabelProps={(value) => timeTick(value, "obs-chart-label")}
         />

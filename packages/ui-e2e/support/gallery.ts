@@ -39,17 +39,17 @@ export function keyOf(consumer: Consumer, id: string, unit = "example.test/acme/
   return row.key;
 }
 
-/** Serve `path` of the export as `change` makes it: the real document, a field added. */
-export async function serveChanged<T>(
+/** Have the server answer `path` of the export as `change` makes it, the real document with a
+ * field added, until `page` closes. */
+export function serveChanged<T>(
   page: Page,
   consumer: Consumer,
   path: string,
   change: (document: T) => T,
-): Promise<void> {
-  const changed = change(exported<T>(consumer, path));
-  await page.route(`**/export/${path}`, (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(changed) }),
-  );
+): void {
+  const at = `/export/${path}`;
+  consumer.changed.set(at, JSON.stringify(change(exported<T>(consumer, path))));
+  page.once("close", () => consumer.changed.delete(at));
 }
 
 /** Hand the documents view `documents` before it loads. */

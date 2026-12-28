@@ -40,6 +40,8 @@ export interface BudgetIcons {
   stepDown?: ComponentType<BudgetIconProps> | undefined;
   /** A budget now neither worse nor better. */
   stepFlat?: ComponentType<BudgetIconProps> | undefined;
+  /** Drawn beside a link that leaves the page, such as a commit's title in a chart's popover. */
+  external?: ReactNode;
 }
 
 /** What every component reads from its surroundings, which any one also takes as props. */
@@ -50,7 +52,7 @@ export interface BudgetUiSettings {
   unitNoun?: string | undefined;
   /** The ids of the dimensions shown first, in this order; any other follows in its own. */
   dimensionOrder?: readonly string[] | undefined;
-  /** The icons drawn in place of the library's own arrows and steps. */
+  /** The icons drawn in place of the library's own arrows, steps and link mark. */
   icons?: BudgetIcons | undefined;
 }
 

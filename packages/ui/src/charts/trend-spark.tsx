@@ -3,6 +3,7 @@ import { scaleLinear } from "@visx/scale";
 import { LinePath } from "@visx/shape";
 import type { ReactNode } from "react";
 import type { BudgetRow, Step } from "../data/types";
+import { rangeOf, useChosenConfidence } from "../shared/confidence";
 import { formatTime, formatValue } from "../shared/format";
 import { cx, type PartClassNames, part } from "../shared/ui";
 import { extent, padded, timeOf } from "./measure";
@@ -32,6 +33,7 @@ export function TrendSpark({
   className,
   classNames,
 }: TrendSparkProps): ReactNode {
+  const confidence = useChosenConfidence();
   const first = trend[0];
   const last = trend[trend.length - 1];
   const label =
@@ -56,6 +58,10 @@ export function TrendSpark({
     range: [3, width - 3],
   });
   const y = scaleLinear<number>({ domain: padded(values), range: [height - 3, 3] });
+  // Scaled to the recorded range, so a wider one is cut at the edge and no point moves.
+  const range = baseline ? rangeOf(baseline, confidence) : undefined;
+  const top = range ? Math.max(3, y(range.high)) : 0;
+  const bottom = range ? Math.min(height - 3, y(range.low)) : 0;
   const stepped = baseline
     ? trend.filter((point) => timeOf(point.at) >= timeOf(baseline.from))
     : [];
@@ -73,10 +79,12 @@ export function TrendSpark({
           <rect
             className={part("obs-trend-band", "band", classNames)}
             data-part="band"
+            data-low={range?.low}
+            data-high={range?.high}
             x={x(Math.max(timeOf(baseline.from), times[0]))}
             width={Math.max(1, x(times[1]) - x(Math.max(timeOf(baseline.from), times[0])))}
-            y={y(baseline.high)}
-            height={Math.max(1, y(baseline.low) - y(baseline.high))}
+            y={top}
+            height={Math.max(1, bottom - top)}
           />
         ) : null}
         <LinePath

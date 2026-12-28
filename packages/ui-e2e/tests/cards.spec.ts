@@ -8,6 +8,7 @@ import {
   chooseWindow,
   expectAccessible,
   historyImage,
+  holdsEvenRows,
   idBehind,
   listedRows,
   openDimensions,
@@ -196,6 +197,12 @@ test("the group is named as the consumer says, and six cards share a row at 1,10
     each.filter((card) => card.scrollWidth > card.clientWidth).map((card) => card.textContent),
   );
   expect(cut).toEqual([]);
+});
+
+test("however many cards and however wide the page, they fill the fewest rows evenly", async ({
+  page,
+}) => {
+  await holdsEvenRows(page, consumer, "cards", 160, () => cards(page));
 });
 
 test("the cards take the consumer's own colour, and are marked unavailable where the source cannot answer", async ({

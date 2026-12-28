@@ -1,3 +1,4 @@
+export { type BudgetConfidence, useBudgetConfidence } from "../shared/confidence";
 export { createHttpSource, type Fetch, type HttpSourceOptions } from "./http";
 export { compareBudgets, DEFAULT_SORT, sortBudgets } from "./order";
 export {

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useEvenColumns } from "../charts/measure";
 import { summaryKey } from "../data/dimensions";
 import { useBudgetDimensions } from "../data/provider";
 import type { DimensionSummary, DimensionUnit } from "../data/types";
@@ -33,6 +34,7 @@ export function DimensionSummaries(props: DimensionSummariesProps): ReactNode {
     ...(unit?.length ? { unit } : {}),
     ...(worst === undefined ? {} : { worst }),
   });
+  const [grid, columns] = useEvenColumns<HTMLUListElement>(data?.length ?? 0, 240);
   if (error) {
     return (
       <p className={cx("obs-dimensions-unavailable", className)}>
@@ -44,6 +46,8 @@ export function DimensionSummaries(props: DimensionSummariesProps): ReactNode {
   if (data.length === 0) return null;
   return (
     <ul
+      ref={grid}
+      style={columns}
       className={cx("obs-dimensions", className)}
       aria-label="Dimensions"
       aria-busy={loading || undefined}
