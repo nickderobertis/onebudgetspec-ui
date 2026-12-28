@@ -1255,6 +1255,14 @@ test.describe("read far from UTC", () => {
     }
   });
 
+  test("an axis within one day names it once, on the first of its hours", async ({ page }) => {
+    await open(page, LCP.file, LCP.id, { since: "2026-01-09T01:00:00Z" });
+    const { xTicks } = present((await drawn(page)).parts[0], "chart part");
+    expect(xTicks.length).toBeGreaterThan(2);
+    const hours = xTicks.map((tick) => new Date(tick.time).toISOString().slice(11, 16));
+    expect(xTicks.map((tick) => tick.text)).toEqual([`Jan 9 ${hours[0]}`, ...hours.slice(1)]);
+  });
+
   test("an axis with room for few ticks still has two days to read every time off", async ({
     page,
   }) => {
