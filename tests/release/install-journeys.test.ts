@@ -64,9 +64,10 @@ test.skipIf(!LINUX)(
   },
 );
 
-test.skipIf(!LINUX)(
-  "the crate installs from its registry with a binary at the release's version",
-  async () => {
+let crateInstall: Promise<string> | undefined;
+/** The binary `cargo install` puts in place from the release's registry, installed once. */
+function crateBinary(): Promise<string> {
+  crateInstall ??= (async () => {
     const clone = release.workflow?.clone;
     if (!clone) throw new Error("the release workflow did not run");
     const home = scratch("crate-user");
@@ -84,13 +85,31 @@ test.skipIf(!LINUX)(
       ),
       "cargo install",
     );
-    expect(run(join(home, "bin", "onebudgetspec-ui"), ["--version"])).toEqual({
+    return join(home, "bin", "onebudgetspec-ui");
+  })();
+  return crateInstall;
+}
+
+test.skipIf(!LINUX)(
+  "the crate installs from its registry with a binary at the release's version",
+  async () => {
+    expect(run(await crateBinary(), ["--version"])).toEqual({
       status: 0,
       stdout: `onebudgetspec-ui ${release.version}\n`,
       stderr: "",
     });
   },
 );
+
+// Asked to in its own variable, jemalloc prints its statistics as a program running on it exits;
+// a binary on another allocator prints nothing.
+test.skipIf(!LINUX)("the installed onebudgetspec-ui binaries run on jemalloc", async () => {
+  for (const installed of [await crateBinary(), binary]) {
+    const ran = run(installed, ["--version"], root, { _RJEM_MALLOC_CONF: "stats_print:true" });
+    expect(ran.status).toBe(0);
+    expect(ran.stderr).toContain("Begin jemalloc statistics");
+  }
+});
 
 test("the wheel installs the binary, which prints the release's version", () => {
   expect(run(binary, ["--version"])).toEqual({

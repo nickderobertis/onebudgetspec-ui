@@ -18,13 +18,19 @@ include = ["/src/**/*.rs", "/build.rs", "/page/**/*", "/Cargo.toml", "/README.md
 name = "onebudgetspec-ui"
 path = "src/main.rs"
 
+[features]
+default = ["jemalloc"]
+# The binary's allocator. On by default, so `cargo install` and the wheels carry it; a crate
+# linking the library turns the defaults off (README.md) and compiles no jemalloc.
+jemalloc = ["dep:tikv-jemallocator"]
+
 [dependencies]
 clap.workspace = true
 # The history questions and their documents, the settings and the cache: onebudgetspec's own.
 # The widest requirement its tests prove; onepipeline-ui links it beside its own pin.
 onebudgetspec-core = "0.4.5"
 # The default provider, linked: version control and GitHub reached through onevcs alone.
-onebudgetspec-plugin-onevcs = "0.5.0"
+onebudgetspec-plugin-onevcs = "0.5.1"
 axum = { version = "0.8.4", default-features = false, features = ["http1", "json", "query", "tokio"] }
 tokio = { version = "1.47", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 serde = { version = "1.0.219", features = ["derive"] }
@@ -34,7 +40,7 @@ chrono = { version = "0.4.41", default-features = false, features = ["std", "clo
 
 # The binary's allocator on Linux (src/main.rs), configured in .cargo/config.toml.
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-tikv-jemallocator = { version = "0.6", features = ["background_threads"] }
+tikv-jemallocator = { version = "0.6", features = ["background_threads"], optional = true }
 
 [dev-dependencies]
 assert_cmd.workspace = true

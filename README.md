@@ -86,6 +86,12 @@ repositories:
 
 ## Mount the API in your own server
 
+Add the crate without its default features, which only choose the binary's allocator:
+
+```sh
+cargo add onebudgetspec-ui --no-default-features
+```
+
 `BudgetApi::router` answers `/units`, `/list`, `/tree`, `/budget`, `/shifts`, `/change` and
 `POST /refresh`, relative to wherever it is nested:
 
