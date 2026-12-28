@@ -46,12 +46,13 @@ beforeAll(async () => {
   change = await source.change({ unit: SITE, ...PULL });
 });
 
-type Mark = keyof BudgetIcons;
+/** The marks drawn beside words; a chart's popover alone draws the one beside a link. */
+type Mark = Exclude<keyof BudgetIcons, "external">;
 
 const Icon = ({ mark, tone }: BudgetIconProps & { mark: Mark }): ReactNode => (
   <i data-icon={mark} data-tone={tone} />
 );
-const ICONS: Required<BudgetIcons> = {
+const ICONS: Required<Omit<BudgetIcons, "external">> = {
   worse: (props) => <Icon mark="worse" {...props} />,
   better: (props) => <Icon mark="better" {...props} />,
   stepUp: (props) => <Icon mark="stepUp" {...props} />,

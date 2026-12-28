@@ -5,6 +5,11 @@ export const MINUS = "\u2212";
 
 const grouping = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
+/** A confidence as its percentage, such as `99.7%`. */
+export function formatConfidence(confidence: number): string {
+  return `${Number((confidence * 100).toPrecision(6))}%`;
+}
+
 /** `value`'s magnitude at the precision a reader compares by: a whole number as it is, any other
  * at three significant figures, whole from 100 up; thousands separated. */
 function magnitude(value: number): string {

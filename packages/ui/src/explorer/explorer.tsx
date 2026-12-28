@@ -86,6 +86,9 @@ export interface BudgetExplorerProps {
   autoRefresh?: boolean;
   /** The days the window covers at first; 7 by default. */
   days?: number;
+  /** The percentage every expected range is drawn at to begin with, as a fraction such as 0.95;
+   * each repository's own setting by default. */
+  confidence?: number;
   /** What a unit is called, such as "repository" or "page". */
   unitNoun?: string;
   /** The plural of `unitNoun`. */
@@ -94,7 +97,7 @@ export interface BudgetExplorerProps {
   title?: string;
   renderLink?: RenderLink;
   renderCommitExtra?: RenderCommitExtra;
-  /** Your own icons in place of the library's arrows and steps. */
+  /** Your own icons in place of the library's arrows, steps and link mark. */
   icons?: BudgetIcons;
   /** The consumer's own controls, drawn in the header inside the explorer's data provider, so
    * they can use its hooks, such as `useBudgetRefresh()`. */
@@ -113,6 +116,7 @@ export function BudgetExplorer(props: BudgetExplorerProps): ReactNode {
     source,
     autoRefresh = true,
     days,
+    confidence,
     unitNoun = "repository",
     renderLink,
     renderCommitExtra,
@@ -123,6 +127,7 @@ export function BudgetExplorer(props: BudgetExplorerProps): ReactNode {
       source={source}
       autoRefresh={autoRefresh}
       {...(days === undefined ? {} : { days })}
+      {...(confidence === undefined ? {} : { confidence })}
       {...(renderLink ? { renderLink } : {})}
       {...(renderCommitExtra ? { renderCommitExtra } : {})}
       {...(icons ? { icons } : {})}

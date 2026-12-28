@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ConfidenceProvider } from "../shared/confidence";
 import {
   type BudgetUiSettings,
   BudgetUiSettingsProvider,
@@ -128,6 +129,9 @@ export interface BudgetDataProviderProps {
   autoRefresh?: boolean;
   /** The days the window covers at first. */
   days?: number;
+  /** The percentage every expected range is drawn at to begin with, as a fraction such as 0.95;
+   * absent, each is drawn as recorded, at its repository's own setting. */
+  confidence?: number;
   renderLink?: RenderLink;
   renderCommitExtra?: RenderCommitExtra;
   /** What a unit is called, such as "repository" or "page". */
@@ -136,7 +140,7 @@ export interface BudgetDataProviderProps {
    * first, in this order. Any it does not name follow in the order they first appear, as all do
    * without it; an id no budget names is ignored. */
   dimensionOrder?: BudgetUiSettings["dimensionOrder"];
-  /** Your own icons in place of the library's arrows and steps, everywhere it draws them. */
+  /** Your own icons in place of the library's arrows, steps and link mark, everywhere it draws them. */
   icons?: BudgetUiSettings["icons"];
   children?: ReactNode;
 }
@@ -151,6 +155,7 @@ export function BudgetDataProvider({
   source,
   autoRefresh = true,
   days: initialDays = DEFAULT_WINDOW_DAYS,
+  confidence,
   renderLink,
   renderCommitExtra,
   unitNoun,
@@ -261,7 +266,7 @@ export function BudgetDataProvider({
         dimensionOrder={dimensionOrder}
         icons={icons}
       >
-        {children}
+        <ConfidenceProvider first={confidence}>{children}</ConfidenceProvider>
       </BudgetUiSettingsProvider>
     </DataContext.Provider>
   );

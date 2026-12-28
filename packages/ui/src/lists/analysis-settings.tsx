@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Analysis, AnalysisSetting } from "../data/types";
+import { formatConfidence } from "../shared/format";
 import { cx } from "../shared/ui";
 import { Hint } from "./hint";
 
@@ -14,7 +15,7 @@ export interface AnalysisSettingsProps {
 
 const KEYS: { key: keyof Analysis; label: string; show: (value: number) => string }[] = [
   { key: "min_noise_ratio", label: "Smallest shift", show: (value) => `${value}σ` },
-  { key: "confidence", label: "Expected range", show: (value) => `${+(value * 100).toFixed(2)}%` },
+  { key: "confidence", label: "Expected range", show: formatConfidence },
   { key: "min_measurements", label: "Measurements before a baseline", show: String },
   { key: "min_measurements_after", label: "Measurements after a shift", show: String },
   { key: "noise_floor_percent", label: "Least noise", show: (value) => `${value}% of the mean` },

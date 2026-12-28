@@ -24,7 +24,7 @@ test.afterAll(async () => consumer.close());
 const budgetHash = (file: string, id: string) =>
   `#/budget/${SITE_PART}/${encodeURIComponent(file)}/${encodeURIComponent(id)}`;
 
-test("a measurement with samples shows its Sample range beside a separate Expected range, one without a dot alone", async ({
+test("a measurement with samples shows its Sample range beside a separate Expected range in its legend, one without a dot alone", async ({
   page,
 }) => {
   await openGallery(
@@ -33,9 +33,6 @@ test("a measurement with samples shows its Sample range beside a separate Expect
     "view=explorer&source=static",
     budgetHash("pages/home/budgets.yaml", "lcp-ms"),
   );
-  const readout = page.locator(".obs-chart-readout");
-  await expect(readout).toContainText(/Sample range \d+ ms to \d+ ms \(5 samples\)/);
-  await expect(readout).toContainText(/Expected range \d+ ms to \d+ ms/);
   // Two labels, each its own: the legend names both, apart.
   const legend = page.locator(".obs-chart-legend");
   await expect(legend.getByText("Sample range", { exact: true })).toHaveCount(1);
@@ -47,8 +44,7 @@ test("a measurement with samples shows its Sample range beside a separate Expect
   await page.goto(
     `${consumer.url}/gallery.html?view=explorer&source=static${budgetHash("pages/docs/budgets.yaml", "ttfb-ms")}`,
   );
-  await expect(page.locator(".obs-chart-readout")).toContainText(/Expected range/);
-  await expect(page.locator(".obs-chart-readout")).not.toContainText("Sample range");
+  await expect(legend.getByText("Expected range", { exact: true })).toHaveCount(1);
   await expect(page.locator(".obs-chart-legend")).not.toContainText("Sample range");
   await expect(page.locator(".obs-history-chart [data-part=samples]")).toHaveCount(0);
   // The strip draws the value as a dot alone, beside its expected range.

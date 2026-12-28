@@ -32,6 +32,7 @@ const PATHS: Record<keyof BudgetIcons, string> = {
   stepUp: "M3 17l6-6 4 4 8-8",
   stepDown: "M3 7l6 6 4-4 8 8",
   stepFlat: "M5 12h14",
+  external: "M7 17L17 7M8 7h9v9",
 };
 
 /** An icon of the consumer's set: one stroked path on its 24-unit grid. */
@@ -58,6 +59,7 @@ const ICONS: BudgetIcons = {
   stepUp: (props) => <Icon name="stepUp" {...props} />,
   stepDown: (props) => <Icon name="stepDown" {...props} />,
   stepFlat: (props) => <Icon name="stepFlat" {...props} />,
+  external: <Icon name="external" tone="neutral" />,
 };
 const icons = params.get("icons") === "no" ? undefined : ICONS;
 

@@ -4,9 +4,13 @@
 // source answering windows that pick another change, end before a budget's latest result or
 // equal the export's own.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { expectedRange } from "@onebudgetspec/sdk/range";
 import { act } from "react";
 import { renderToString } from "react-dom/server";
 import { HistoryChart } from "../src/charts/history-chart";
+import { RangeStrip } from "../src/charts/range-strip";
+import { ShiftTimeline } from "../src/charts/shift-timeline";
+import { TrendSpark } from "../src/charts/trend-spark";
 import { createHttpSource } from "../src/data/http";
 import {
   BudgetDataProvider,
@@ -28,7 +32,8 @@ import { BudgetTree } from "../src/lists/budget-tree";
 import { ChangeBudgets, ChangeSummary } from "../src/lists/change";
 import { Hint } from "../src/lists/hint";
 import { SavedSteps } from "../src/lists/parts";
-import { formatChange, formatPercent, safeUrl, verdictOf } from "../src/shared/format";
+import { StepList } from "../src/lists/step-list";
+import { formatChange, formatPercent, formatValue, safeUrl, verdictOf } from "../src/shared/format";
 import { documentsOf, FixtureHistory, PULL, predating, SITE } from "./fixtures/history";
 import { argumentsOf, type Served, serveHistory } from "./fixtures/server";
 import { render } from "./render";
@@ -69,15 +74,28 @@ async function until(ready: () => boolean) {
   expect(ready()).toBe(true);
 }
 
-test("a chart marks an unmeasured range, previews the point pointed at, and says when a window holds nothing", async () => {
+test("a chart marks an unmeasured range, reads the point pointed at, and says when a window holds nothing", async () => {
   const gap = render(<HistoryChart budget={story("gap-up-ms")} />);
   const range = gap.querySelector("[data-part=range]");
   expect(range?.getAttribute("data-sha")).toBeTruthy();
-  expect(range?.closest("a")?.getAttribute("href")).toContain("/commit/");
-  const points = gap.querySelectorAll("[data-part=point]");
-  const first = points[0] as Element;
-  await act(async () => first.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
-  expect(gap.querySelector(".obs-chart-readout")?.textContent).toContain("2026-01-01");
+  const suspect = story("gap-up-ms").row.suspects?.commits.at(-1);
+  await act(async () => range?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  const opened = gap.querySelector("[role=dialog]");
+  expect(opened?.querySelector("a")?.getAttribute("href")).toBe(suspect?.url ?? "");
+  expect(opened?.textContent).toContain(suspect?.summary ?? "no suspect");
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  expect(gap.querySelector("[role=dialog]")).toBeNull();
+  const time = () => gap.querySelector("[data-cursor-label=time]")?.textContent;
+  expect(time()).toContain("2026-01-09");
+  const first = gap.querySelector("[data-part=point]");
+  await act(async () => {
+    const place = (at: "cx" | "cy") => Number(first?.querySelector("circle")?.getAttribute(at));
+    const [clientX, clientY] = [place("cx"), place("cy")];
+    first?.dispatchEvent(
+      new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX, clientY }),
+    );
+  });
+  expect(time()).toContain("Measured 2026-01-01");
   const empty = render(<HistoryChart budget={{ ...story("lcp-ms"), points: [] }} />);
   expect(empty.textContent).toBe("No measurement in this window.");
   // One measurement in a window: its part still has a span of time to stand on.
@@ -106,6 +124,72 @@ test("a chart marks an unmeasured range, previews the point pointed at, and says
   const plain = render(<HistoryChart budget={{ ...flip, stretches }} />);
   expect(plain.querySelectorAll("[data-part=divider]").length).toBe(2);
   expect(plain.querySelectorAll("[data-part=divider] a")).toHaveLength(0);
+});
+
+test("a percentage chosen in one chart redraws the range in every part that shows one, and nothing else", async () => {
+  const budget = story("lcp-ms");
+  const { baseline } = budget.row;
+  if (!baseline) throw new Error("lcp-ms has no baseline");
+  const source = createStaticSource({ documents });
+  const shifts = await source.shifts({ since: SINCE, until: UNTIL });
+  const page = render(
+    <BudgetDataProvider source={source} autoRefresh={false}>
+      <HistoryChart budget={budget} />
+      <RangeStrip row={budget.row} />
+      <TrendSpark trend={budget.row.trend} baseline={baseline} />
+      <ShiftTimeline shifts={shifts} />
+      <StepList budget={budget} />
+      <BudgetList rows={index().rows} />
+    </BudgetDataProvider>,
+  );
+  const drawn = (selector: string) =>
+    [...page.querySelectorAll(selector)].map((each) => ({
+      low: Number(each.getAttribute("data-low")),
+      high: Number(each.getAttribute("data-high")),
+    }));
+  type Ranged = Pick<typeof baseline, "mean" | "sd" | "measurements" | "low" | "high">;
+  const holds = (range: (step: Ranged) => { low: number; high: number }) => {
+    expect(drawn("figure [data-part=band]")).toEqual(budget.steps.map(range));
+    const rows = index().rows.flatMap((row) => (row.baseline ? [range(row.baseline)] : []));
+    // The strip alone, then each listed row's.
+    expect(drawn("[data-part=expected]")[0]).toEqual(range(baseline));
+    for (const each of drawn("[data-part=expected]").slice(1)) expect(rows).toContainEqual(each);
+    expect(drawn(".obs-trend-band")[0]).toEqual(range(baseline));
+    for (const each of drawn(".obs-trend-band").slice(1)) expect(rows).toContainEqual(each);
+    const listed = [...page.querySelectorAll(".obs-step-range")].map((each) => each.textContent);
+    expect(listed).toEqual(
+      [...budget.steps]
+        .reverse()
+        .map(range)
+        .map(
+          ({ low, high }) =>
+            `Expected range ${formatValue(low, "ms")} to ${formatValue(high, "ms")}`,
+        ),
+    );
+  };
+  // Verdicts, counts, order and change sizes, and every mark that is not a range.
+  const rest = () => ({
+    timeline: page.querySelector(".obs-shift-timeline")?.innerHTML,
+    // A strip's own words give its range, which is what a choice changes.
+    rows: [...page.querySelectorAll("li.obs-row")].map((row) =>
+      row.textContent?.replaceAll(/Expected range \S+ \S+ to \S+ \w+/g, ""),
+    ),
+    marks: [...page.querySelectorAll("circle, figure path, .visx-axis-tick line")].map(
+      (mark) => mark.outerHTML,
+    ),
+  });
+  holds(({ low, high }) => ({ low, high }));
+  const before = rest();
+  expect(before.marks.length).toBeGreaterThan(100);
+  const select = page.querySelector("figure select") as HTMLSelectElement;
+  for (const confidence of [0.8, 0.99]) {
+    await act(async () => {
+      select.value = String(confidence);
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    holds((step) => expectedRange(step, confidence));
+    expect(rest()).toEqual(before);
+  }
 });
 
 test("a list pages on as its end comes into view, keeps the rows it draws bounded, and reads back as it scrolls up", async () => {

@@ -146,7 +146,7 @@ test("every component that shows a value shows the date and time it was measured
     `${consumer.url}/gallery.html?view=explorer&source=static${budgetHash("pages/home/budgets.yaml", "lcp-ms")}`,
   );
   await expect(page.locator(".obs-budget-facts")).toContainText(TIME);
-  await expect(page.locator(".obs-chart-readout")).toContainText(TIME);
+  await expect(page.getByRole("figure").getByText(/^Measured \d{4}-/)).toHaveText(TIME);
   const items = page
     .getByRole("list", { name: "Measurements", includeHidden: true })
     .getByRole("listitem", { includeHidden: true });

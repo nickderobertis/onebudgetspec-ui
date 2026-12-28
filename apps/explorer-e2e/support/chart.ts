@@ -78,7 +78,6 @@ export async function drawn(page: Page) {
         suspects: [...part.querySelectorAll("[data-part=suspect]")].map((mark) => ({
           x: line(within(mark, "line")).x1,
           sha: mark.getAttribute("data-sha"),
-          href: mark.closest("a")?.getAttribute("href") ?? null,
         })),
       };
     });
@@ -164,11 +163,16 @@ export async function holdsChart(page: Page, story: Story): Promise<void> {
   expect(
     corners.some((corner) => Math.abs(corner.x - x.to(Date.parse(changed.measured_at))) < 1),
   ).toBe(true);
-  // The suspected commit, at its time, linking to its page on the host.
+  // The suspected commit, at its time, opening the commit whose title links to its page on the host.
   const suspect = story.row.suspects?.commits[0];
   if (!suspect) throw new Error("no suspected commit");
   const marks = part.suspects.filter((mark) => mark.sha === suspect.sha);
   expect(marks.length).toBe(1);
   expect(Math.abs((marks[0]?.x ?? 0) - x.to(Date.parse(suspect.committed_at)))).toBeLessThan(1);
-  expect(marks[0]?.href).toBe(suspect.url);
+  await page
+    .getByRole("button", { name: new RegExp(`^Suspected commit ${suspect.sha.slice(0, 7)}`) })
+    .click();
+  const popover = page.getByRole("figure").getByRole("dialog");
+  await expect(popover.getByRole("link").first()).toHaveAttribute("href", suspect.url ?? "");
+  await page.keyboard.press("Escape");
 }

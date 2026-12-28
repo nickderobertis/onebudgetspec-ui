@@ -1,9 +1,11 @@
 // Every component renders on a server, with no document, no stylesheet and no design system:
-// `react-dom/server` over documents onebudgetspec's own export wrote of the fixture history.
+// `react-dom/server` over documents onebudgetspec's own export wrote of the fixture history. A
+// host's percentage for the expected ranges is held in a document of its own.
 
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { ReactNode } from "react";
+import { expectedRange } from "@onebudgetspec/sdk/range";
+import { act, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import {
   AnalysisSettings,
@@ -23,16 +25,19 @@ import {
   HistoryChart,
   type HistoryList,
   type HistoryShifts,
+  hrefOf,
   RangeStrip,
   ShiftTimeline,
   SortControl,
   StepList,
   TrendSpark,
+  useBudgetConfidence,
   WindowPicker,
   WorseBadge,
 } from "../src/index";
 import { registerDocument } from "./dom";
 import { documentsOf, FixtureHistory, PULL, SITE, UNTIL } from "./fixtures/history";
+import { cleanup, render } from "./render";
 
 setDefaultTimeout(60_000);
 
@@ -108,6 +113,114 @@ test("the lists render on a server", () => {
   expect(rendered(<BudgetUiRoot label="Budgets">x</BudgetUiRoot>)).toContain(
     'aria-label="Budgets"',
   );
+});
+
+/** Run `drawing` in a document, as a browser has one, which the tests of a server go without. */
+async function inDocument(drawing: () => Promise<void>) {
+  registerDocument();
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await drawing();
+  } finally {
+    cleanup();
+    await GlobalRegistrator.unregister();
+  }
+}
+
+const percentage = (page: Element) => {
+  const select = page.querySelector<HTMLSelectElement>("figure select");
+  if (!select) throw new Error("the chart offers no percentage");
+  return select;
+};
+const choose = async (select: HTMLSelectElement, confidence: number) =>
+  act(async () => {
+    select.value = String(confidence);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+const bands = (page: Element) =>
+  [...page.querySelectorAll("figure [data-part=band]")].map((band) => ({
+    low: Number(band.getAttribute("data-low")),
+    high: Number(band.getAttribute("data-high")),
+  }));
+const recorded = () => budget.steps.map(({ low, high }) => ({ low, high }));
+const at = (confidence: number) => budget.steps.map((step) => expectedRange(step, confidence));
+
+function HostControl(): ReactNode {
+  const { confidence, setConfidence } = useBudgetConfidence();
+  return (
+    <>
+      <output>{String(confidence)}</output>
+      <button type="button" onClick={() => setConfidence(0.9)}>
+        Ninety
+      </button>
+      <button type="button" onClick={() => setConfidence(undefined)}>
+        Own
+      </button>
+    </>
+  );
+}
+
+test("a host's percentage is the first choice, and its hook reads and sets it", () =>
+  inDocument(async () => {
+    const source = createStaticSource({ documents });
+    const page = render(
+      <BudgetDataProvider source={source} confidence={0.95} autoRefresh={false}>
+        <HostControl />
+        <HistoryChart budget={budget} />
+      </BudgetDataProvider>,
+    );
+    const said = () => page.querySelector("output")?.textContent;
+    const press = (name: string) =>
+      act(async () =>
+        [...page.querySelectorAll("button")].find((each) => each.textContent === name)?.click(),
+      );
+    expect([said(), percentage(page).value]).toEqual(["0.95", "0.95"]);
+    expect(bands(page)).toEqual(at(0.95));
+    await choose(percentage(page), 0.8);
+    expect(said()).toBe("0.8");
+    await press("Ninety");
+    expect(percentage(page).value).toBe("0.9");
+    expect(bands(page)).toEqual(at(0.9));
+    await press("Own");
+    expect(percentage(page).value).toBe(String(budget.analysis.confidence.value));
+    expect(bands(page)).toEqual(recorded());
+  }));
+
+test("the explorer takes a host's percentage too", () =>
+  inDocument(async () => {
+    window.location.hash = hrefOf({
+      page: "budget",
+      unit: SITE,
+      file: "pages/home/budgets.yaml",
+      id: "lcp-ms",
+    });
+    const page = render(
+      <BudgetExplorer source={createStaticSource({ documents })} confidence={0.9} days={3650}>
+        <HostControl />
+      </BudgetExplorer>,
+    );
+    for (let tries = 0; tries < 400 && !page.querySelector("figure select"); tries++)
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    expect(percentage(page).value).toBe("0.9");
+    expect(page.querySelector("output")?.textContent).toBe("0.9");
+  }));
+
+test("a chart outside a provider works its own select, and the hook says it needs one", () =>
+  inDocument(async () => {
+    const page = render(<HistoryChart budget={budget} />);
+    expect(bands(page)).toEqual(recorded());
+    await choose(percentage(page), 0.8);
+    expect(percentage(page).value).toBe("0.8");
+    expect(bands(page)).toEqual(at(0.8));
+    expect(() => renderToString(<HostControl />)).toThrow("BudgetDataProvider");
+  }));
+
+test("a percentage that is no fraction is refused by name", () => {
+  const source = createStaticSource({ documents });
+  for (const wrong of [95, 0, 1, Number.NaN])
+    expect(() => renderToString(<BudgetDataProvider source={source} confidence={wrong} />)).toThrow(
+      `confidence must be a fraction between 0 and 1, such as 0.95, not ${wrong}`,
+    );
 });
 
 test("the components that read a source render on a server before any answer", () => {

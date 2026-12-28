@@ -2,8 +2,18 @@
 // drawn elements in screen coordinates and turned back into a number through the chart's own
 // axes (each tick's position and the value or time its label stands for), then held to what
 // the released onebudgetspec says of the same budget.
-import { expect, type Page, test } from "@playwright/test";
-import type { HistoryBudget, HistoryList, HistoryShifts } from "../../ui/src/data/types";
+import { expectedRange } from "@onebudgetspec/sdk/range";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import type {
+  BudgetPoint,
+  Commit,
+  HistoryBudget,
+  HistoryIndex,
+  HistoryList,
+  HistoryShifts,
+} from "../../ui/src/data/types";
+import { formatTime, formatValue } from "../../ui/src/shared/format";
+import { exported, keyOf, serveChanged } from "../support/gallery";
 import { type Consumer, NOW, SITE, serveConsumer } from "../support/serve";
 
 let consumer: Consumer;
@@ -11,6 +21,7 @@ test.beforeAll(async () => {
   consumer = await serveConsumer();
 });
 test.afterAll(async () => consumer.close());
+test.use({ viewport: { width: 1200, height: 900 } });
 
 const SINCE = "2025-11-10T06:00:00Z";
 const UNTIL = NOW.toISOString().replace(".000Z", "Z");
@@ -32,10 +43,17 @@ function story(file: string, id: string): HistoryBudget {
   ]);
 }
 
-async function open(page: Page, file: string, id: string, source = "static") {
+async function open(page: Page, file: string, id: string, more: Record<string, string> = {}) {
   await page.clock.install({ time: NOW });
-  await page.setViewportSize({ width: 1200, height: 900 });
-  const query = new URLSearchParams({ source, unit: SITE, file, id, since: SINCE, until: UNTIL });
+  const query = new URLSearchParams({
+    source: "static",
+    unit: SITE,
+    file,
+    id,
+    since: SINCE,
+    until: UNTIL,
+    ...more,
+  });
   await page.goto(`${consumer.url}/charts.html?${query}`);
   await expect(page.locator("[data-part=stretch]").first()).toBeVisible();
 }
@@ -65,8 +83,8 @@ interface Drawn {
   steps: { step: number; x1: number; x2: number; y: number }[];
   bands: ({ step: number } & Box)[];
   limits: { x: number; y: number }[][];
-  suspects: { x: number; sha: string | null; href: string | null }[];
-  spans: ({ kind: string; href: string | null } & Box)[];
+  suspects: { x: number; sha: string | null }[];
+  spans: ({ kind: string } & Box)[];
 }
 
 /** Everything each part of the history chart drew, in screen coordinates. */
@@ -154,11 +172,9 @@ async function drawn(
         suspects: [...part.querySelectorAll("[data-part=suspect]")].map((mark) => ({
           x: line(mark.querySelector("line") as Element).x1,
           sha: mark.getAttribute("data-sha"),
-          href: mark.closest("a")?.getAttribute("href") ?? null,
         })),
         spans: [...part.querySelectorAll("[data-part=range], [data-part=gradual]")].map((span) => ({
           kind: span.getAttribute("data-part") ?? "",
-          href: span.closest("a")?.getAttribute("href") ?? null,
           ...rect(span.querySelector("rect") as Element),
         })),
       };
@@ -314,6 +330,37 @@ async function hostCommits(page: Page) {
     );
 }
 
+/** The address the popover's title leads to, opened in a new tab as a person opens it. */
+async function follow(page: Page): Promise<string> {
+  await hostCommits(page);
+  const [tab] = await Promise.all([
+    page.waitForEvent("popup"),
+    popover(page).getByRole("link").first().click(),
+  ]);
+  await tab.waitForLoadState();
+  return tab.url();
+}
+
+const chart = (page: Page) => page.getByRole("figure");
+const popover = (page: Page) => chart(page).getByRole("dialog");
+const slider = (page: Page) => chart(page).getByRole("slider");
+const short = (commit: Commit) => commit.sha.slice(0, 7);
+
+/** That `shown` says `commit` and its own time, and links only where an address is recorded. */
+async function saysCommit(shown: Locator, commit: Commit) {
+  await expect(shown).toContainText(commit.summary);
+  await expect(shown).toContainText(`Committed ${formatTime(commit.committed_at)}`);
+  await expect(shown.getByText(short(commit), { exact: true })).toBeVisible();
+  await expect(shown).not.toContainText("Measured");
+  const title = shown.getByRole("link", { name: commit.summary, exact: true });
+  if (commit.url) {
+    await expect(title).toHaveAttribute("href", commit.url);
+    await expect(title).toHaveAttribute("target", "_blank");
+  } else {
+    await expect(shown.getByRole("link")).toHaveCount(0);
+  }
+}
+
 test.describe("HistoryChart draws what the documents say", () => {
   for (const budget of SUDDEN) {
     test(`a sudden change ${budget.direction}: ${budget.id}, its points, steps and suspected commit`, async ({
@@ -333,21 +380,16 @@ test.describe("HistoryChart draws what the documents say", () => {
       const marks = part.suspects.filter((mark) => mark.sha === suspect.sha);
       expect(marks.length).toBe(1);
       expect(Math.abs((marks[0]?.x ?? 0) - xOf(ms(suspect.committed_at)))).toBeLessThan(1);
-      expect(marks[0]?.href).toBe(suspect.url);
       if (budget.id === "lcp-ms") {
         expect(part.points.filter((point) => point.samples).length).toBe(
           known.points.filter((point) => point.low !== undefined).length,
         );
         expect(part.points.filter((point) => point.samples).length).toBeGreaterThan(100);
       }
-      // Following the mark opens the commit's link.
-      await hostCommits(page);
-      const [popup] = await Promise.all([
-        page.waitForEvent("popup"),
-        page.locator(`a[href="${suspect.url}"]`).first().click(),
-      ]);
-      await popup.waitForLoadState();
-      expect(popup.url()).toBe(suspect.url);
+      // The mark opens the commit's popover, whose title leads to it.
+      await page.getByRole("button", { name: `Suspected commit ${short(suspect)}` }).click();
+      await saysCommit(popover(page), suspect);
+      expect(await follow(page)).toBe(suspect.url);
     });
   }
 
@@ -376,7 +418,8 @@ test.describe("HistoryChart draws what the documents say", () => {
           Math.max(gradual[0]?.x1 ?? 0, gradual[0]?.x2 ?? 0) - clamp(ms(span.last.committed_at)),
         ),
       ).toBeLessThan(2);
-      expect(gradual[0]?.href).toBeNull();
+      // It names no commit, so it opens none.
+      await expect(page.getByRole("button", { name: /^Gradual/ })).toHaveCount(0);
       expect(part.suspects).toEqual([]);
     });
   }
@@ -406,15 +449,10 @@ test.describe("HistoryChart draws what the documents say", () => {
       expect(ranges.length).toBe(1);
       expect(Math.abs(Math.min(ranges[0]?.x1 ?? 0, ranges[0]?.x2 ?? 0) - xBefore)).toBeLessThan(1);
       expect(Math.abs(Math.max(ranges[0]?.x1 ?? 0, ranges[0]?.x2 ?? 0) - xAfter)).toBeLessThan(1);
-      expect(ranges[0]?.href).toBe(last.url);
       expect(part.suspects).toEqual([]);
-      await hostCommits(page);
-      const [popup] = await Promise.all([
-        page.waitForEvent("popup"),
-        page.locator("a:has([data-part=range])").click(),
-      ]);
-      await popup.waitForLoadState();
-      expect(popup.url()).toBe(last.url);
+      await page.getByRole("button", { name: /commits, none measured between/ }).click();
+      await saysCommit(popover(page), last);
+      expect(await follow(page)).toBe(last.url);
     });
   }
 
@@ -813,4 +851,616 @@ test.describe("RangeStrip, TrendSpark and ShiftTimeline", () => {
     }
     expect(drawnShifts).toBe(known.shifts.length);
   });
+});
+
+const LCP = { file: "pages/home/budgets.yaml", id: "lcp-ms" };
+const WEEK = { since: "2026-01-02T06:00:00Z" };
+const HOUR = 3_600_000;
+
+interface At {
+  x: number;
+  y: number;
+}
+interface Edges {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+// llmlint: ignore-block[e2e_uses_accessible_selectors] What this reads is where the cursor, its labels and the axes' labels were drawn, which no role or name says; what a person acts on is found by role.
+/** Where the cursor's lines, its labels and every visible axis label stand on screen. */
+async function cursorOf(page: Page) {
+  return chart(page).evaluate((figure) => {
+    const edges = (element: Element): Edges => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left, right, top, bottom };
+    };
+    const one = (selector: string): Element => {
+      const found = figure.querySelector(selector);
+      if (!found) throw new Error(`the chart draws no ${selector}`);
+      return found;
+    };
+    const time = edges(one("[data-part=cursor] line[data-axis=time]"));
+    const value = edges(one("[data-part=cursor] line[data-axis=value]"));
+    const labels = (["value", "time"] as const).map((axis) => {
+      const label = one(`[data-cursor-label=${axis}]`);
+      return { axis, text: label.textContent ?? "", ...edges(label) };
+    });
+    const ticks = [...figure.querySelectorAll("text")]
+      .filter((text) => getComputedStyle(text).visibility === "visible")
+      .map((text) => ({ text: text.textContent ?? "", ...edges(text) }));
+    return {
+      x: (time.left + time.right) / 2,
+      y: (value.top + value.bottom) / 2,
+      labels,
+      ticks,
+      figure: edges(figure),
+    };
+  });
+}
+
+/** Each measurement's dot on screen, in the order drawn. */
+async function dots(page: Page): Promise<At[]> {
+  return chart(page)
+    .locator("[data-part=point] circle")
+    .evaluateAll((circles) =>
+      circles.map((circle) => {
+        const box = circle.getBoundingClientRect();
+        return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+      }),
+    );
+}
+// llmlint: ignore-end[e2e_uses_accessible_selectors]
+
+const present = <T>(value: T | undefined, what: string): T => {
+  if (value === undefined) throw new Error(`no ${what}`);
+  return value;
+};
+
+/** Hold the cursor to `point`, drawn at `at`: both lines, both labels, and no label of either
+ * axis under them or outside the chart. */
+async function restsOn(page: Page, point: BudgetPoint, at: At) {
+  const sha = point.commit ? ` · ${short(point.commit)}` : "";
+  const said = [formatValue(point.value, "ms"), `Measured ${formatTime(point.measured_at)}${sha}`];
+  await expect
+    .poll(async () => (await cursorOf(page)).labels.map((label) => label.text))
+    .toEqual(said);
+  const cursor = await cursorOf(page);
+  expect(Math.abs(cursor.x - at.x)).toBeLessThan(1);
+  expect(Math.abs(cursor.y - at.y)).toBeLessThan(1);
+  for (const label of cursor.labels) {
+    expect(label.left).toBeGreaterThanOrEqual(cursor.figure.left - 0.5);
+    expect(label.right).toBeLessThanOrEqual(cursor.figure.right + 0.5);
+    expect(label.bottom).toBeLessThanOrEqual(cursor.figure.bottom + 0.5);
+    const covered = cursor.ticks.filter(
+      (tick) =>
+        tick.left < label.right &&
+        tick.right > label.left &&
+        tick.top < label.bottom &&
+        tick.bottom > label.top,
+    );
+    expect(covered, `under ${label.text}`).toEqual([]);
+  }
+}
+
+/** Serve lcp-ms's story over the export as `change` makes it; answers what the page then holds. */
+async function changedStory(
+  page: Page,
+  change: (story: HistoryBudget) => HistoryBudget,
+): Promise<HistoryBudget> {
+  const path = `budgets/${keyOf(consumer, LCP.id)}.json`;
+  await serveChanged<HistoryBudget>(page, consumer, path, change);
+  return change(exported<HistoryBudget>(consumer, path));
+}
+
+const later = (at: string, by: number) => new Date(ms(at) + by).toISOString().replace(".000Z", "Z");
+
+/** The story with a measurement almost on top of the one before it, one with no commit and one
+ * whose commit has no address. */
+const PAIR = 5;
+const BARE = 8;
+const UNLINKED = 11;
+function awkward(story: HistoryBudget): HistoryBudget {
+  const points = story.points.map((point, at): BudgetPoint => {
+    if (at === PAIR) {
+      const before = present(story.points[PAIR - 1], "point before the pair");
+      return { ...point, measured_at: later(before.measured_at, 10 * 60_000), value: before.value };
+    }
+    if (at === BARE) return { ...point, commit: null };
+    if (at === UNLINKED && point.commit)
+      return { ...point, commit: { ...point.commit, url: null } };
+    return point;
+  });
+  return { ...story, points };
+}
+
+type Way = "pointer" | "touch" | "keyboard";
+
+/** Open the popover of the measurement at `index`, reaching it as `way` does. */
+async function choose(page: Page, way: Way, index: number, count: number) {
+  if (way !== "keyboard") {
+    const { x, y } = present((await dots(page))[index], `dot ${index}`);
+    if (way === "pointer") await page.mouse.click(x, y);
+    else await page.touchscreen.tap(x, y);
+    return;
+  }
+  for (let tabs = 0; tabs < 20; tabs++) {
+    if (await slider(page).evaluate((plot) => plot === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(slider(page)).toBeFocused();
+  const fromEnd = count - 1 - index;
+  await page.keyboard.press(fromEnd < index ? "End" : "Home");
+  for (let steps = 0; steps < Math.min(index, fromEnd); steps++)
+    await page.keyboard.press(fromEnd < index ? "ArrowLeft" : "ArrowRight");
+  await page.keyboard.press("Enter");
+}
+
+test.describe("the commit behind a measurement", () => {
+  test.use({ hasTouch: true });
+  for (const way of ["pointer", "touch", "keyboard"] as const) {
+    test(`by ${way}, any measurement opens its own commit, and Escape and a press outside close it`, async ({
+      page,
+    }) => {
+      const { points } = await changedStory(page, awkward);
+      await open(page, LCP.file, LCP.id);
+      const last = points.length - 1;
+      for (const index of [20, 0, last, PAIR - 1, PAIR, BARE, UNLINKED]) {
+        const point = present(points[index], `point ${index}`);
+        await choose(page, way, index, points.length);
+        await expect(popover(page)).toHaveCount(1);
+        if (point.commit) await saysCommit(popover(page), point.commit);
+        else await expect(popover(page)).toHaveText(`Measured ${formatTime(point.measured_at)}`);
+        if (index % 2 === 0) {
+          await page.keyboard.press("Escape");
+          await expect(slider(page)).toBeFocused();
+        } else if (way === "touch") await page.touchscreen.tap(5, 890);
+        else await page.mouse.click(5, 890);
+        await expect(popover(page)).toHaveCount(0);
+      }
+      // Another measurement's popover takes the place of the one open.
+      if (way === "keyboard") return;
+      await choose(page, way, 20, points.length);
+      await expect(popover(page)).toHaveCount(1);
+      await choose(page, way, last, points.length);
+      await expect(popover(page)).toHaveCount(1);
+      await saysCommit(popover(page), present(points[last]?.commit ?? undefined, "last commit"));
+    });
+  }
+
+  test("its title leads to the recorded address in a new tab, beside the consumer's own mark and additions", async ({
+    page,
+  }) => {
+    const known = story(LCP.file, LCP.id);
+    const commit = present(known.points[20]?.commit ?? undefined, "commit");
+    await open(page, LCP.file, LCP.id);
+    await choose(page, "pointer", 20, known.points.length);
+    await expect(popover(page).getByRole("link").locator("svg")).toHaveCount(1);
+    expect(await follow(page)).toBe(commit.url);
+
+    await open(page, LCP.file, LCP.id, { page: "yes" });
+    await choose(page, "pointer", 20, known.points.length);
+    const title = popover(page).getByRole("link", { name: commit.summary, exact: true });
+    await expect(title).toContainText("↗");
+    await expect(title.locator("svg")).toHaveCount(0);
+    await expect(popover(page).getByRole("link", { name: `Build ${short(commit)}` })).toBeVisible();
+  });
+
+  for (const way of ["pointer", "touch", "keyboard"] as const) {
+    test(`by ${way}, a suspected commit's mark opens that commit, though another's measurement is nearer`, async ({
+      page,
+    }) => {
+      const moved = (budget: HistoryBudget): HistoryBudget => {
+        const suspect = present(budget.row.suspects?.commits[0], "suspect");
+        const own = budget.points.findIndex((point) => point.commit?.sha === suspect.sha);
+        const before = present(budget.points[own - 1], "measurement before the suspect's");
+        const at = later(before.measured_at, 60_000);
+        const earlier = (commit: Commit) =>
+          commit.sha === suspect.sha ? { ...commit, committed_at: at } : commit;
+        const inside = <S extends { commits: Commit[] }>(suspects: S | null | undefined) =>
+          suspects ? { ...suspects, commits: suspects.commits.map(earlier) } : null;
+        return {
+          ...budget,
+          row: { ...budget.row, suspects: inside(budget.row.suspects) },
+          regressions: budget.regressions.map((each) => ({
+            ...each,
+            suspects: inside(each.suspects),
+          })),
+        };
+      };
+      const known = await changedStory(page, moved);
+      const suspect = present(known.row.suspects?.commits[0], "suspect");
+      await open(page, LCP.file, LCP.id);
+      const mark = page.getByRole("button", { name: `Suspected commit ${short(suspect)}` });
+      // llmlint: ignore[e2e_uses_accessible_selectors] The mark is found by role; its diamond, above the plot, is one shape of it.
+      const diamond = await mark.locator("path").boundingBox();
+      const box = present(diamond ?? undefined, "diamond");
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      const nearest = (await dots(page)).reduce(
+        (best, dot, index) =>
+          Math.abs(dot.x - x) < best.away ? { index, away: Math.abs(dot.x - x) } : best,
+        { index: -1, away: Number.POSITIVE_INFINITY },
+      );
+      expect(known.points[nearest.index]?.commit?.sha).not.toBe(suspect.sha);
+      if (way === "pointer") await page.mouse.click(x, y);
+      else if (way === "touch") await page.touchscreen.tap(x, y);
+      else {
+        await slider(page).focus();
+        for (let tabs = 0; tabs < 10; tabs++) {
+          if (await mark.evaluate((each) => each === document.activeElement)) break;
+          await page.keyboard.press("Tab");
+        }
+        await expect(mark).toBeFocused();
+        await page.keyboard.press("Enter");
+      }
+      await saysCommit(popover(page), suspect);
+      await page.keyboard.press("Escape");
+      await expect(popover(page)).toHaveCount(0);
+      await expect(mark).toBeFocused();
+    });
+  }
+});
+
+test.describe("the cursor reads a measurement off both axes", () => {
+  test("it rests on the latest, follows the pointer and the arrow keys, and its hash opens the commit", async ({
+    page,
+  }) => {
+    const known = await changedStory(page, (budget) => budget);
+    await open(page, LCP.file, LCP.id, WEEK);
+    const points = known.points.filter((point) => ms(point.measured_at) >= ms(WEEK.since));
+    const drawnAt = await dots(page);
+    expect(drawnAt).toHaveLength(points.length);
+    const last = points.length - 1;
+    const holdsAt = (index: number) =>
+      restsOn(
+        page,
+        present(points[index], `point ${index}`),
+        present(drawnAt[index], `dot ${index}`),
+      );
+    await holdsAt(last);
+
+    const box = present((await chart(page).boundingBox()) ?? undefined, "chart");
+    for (let x = box.x + 1; x < box.x + box.width; x += 37) {
+      await page.mouse.move(x, box.y + box.height / 2);
+      await holdsAt(
+        drawnAt.reduce(
+          (best, dot, index) =>
+            Math.abs(dot.x - x) < Math.abs(present(drawnAt[best], "dot").x - x) ? index : best,
+          0,
+        ),
+      );
+    }
+    await page.mouse.move(0, 0);
+    await holdsAt(last);
+
+    await slider(page).focus();
+    await page.keyboard.press("ArrowRight");
+    await holdsAt(last);
+    await page.keyboard.press("ArrowLeft");
+    await holdsAt(last - 1);
+    const spoken = present(points[last - 1], "measurement");
+    await expect(slider(page)).toHaveAttribute(
+      "aria-valuetext",
+      `${formatValue(spoken.value, "ms")}, measured ${formatTime(spoken.measured_at)}, commit ${short(present(spoken.commit ?? undefined, "commit"))}`,
+    );
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowLeft");
+    await holdsAt(0);
+
+    for (const index of [last, 30]) {
+      await page.mouse.move(0, 0);
+      if (index !== last) {
+        await slider(page).focus();
+        await page.keyboard.press("Home");
+        for (let steps = 0; steps < index; steps++) await page.keyboard.press("ArrowRight");
+      } else await slider(page).blur();
+      const commit = present(points[index]?.commit ?? undefined, `commit of ${index}`);
+      const hash = chart(page).getByRole("button", { name: `Commit ${short(commit)}` });
+      if (index === last) await hash.click();
+      else {
+        await hash.focus();
+        await page.keyboard.press("Enter");
+      }
+      await saysCommit(popover(page), commit);
+      await page.keyboard.press("Escape");
+      await expect(hash).toBeFocused();
+      await holdsAt(index);
+    }
+  });
+
+  test("a value whose unit is long is read whole, clear of the first measurement", async ({
+    page,
+  }) => {
+    const known = await changedStory(page, (budget) => ({
+      ...budget,
+      stretches: budget.stretches.map((stretch) => ({ ...stretch, measure_unit: "requests" })),
+    }));
+    await open(page, LCP.file, LCP.id);
+    await slider(page).focus();
+    await page.keyboard.press("Home");
+    const first = present(known.points[0], "point");
+    await expect
+      .poll(async () => (await cursorOf(page)).labels[0]?.text)
+      .toBe(formatValue(first.value, "requests"));
+    const { labels, figure } = await cursorOf(page);
+    expect(labels[0]?.left).toBeGreaterThanOrEqual(figure.left);
+    expect(labels[0]?.right).toBeLessThan(present((await dots(page))[0], "dot").x - 3);
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("a tap moves the cursor and opens the commit, and the cursor stays there once it closes, until another tap", async ({
+    page,
+  }) => {
+    const known = await changedStory(page, (budget) => budget);
+    await open(page, LCP.file, LCP.id, WEEK);
+    const points = known.points.filter((point) => ms(point.measured_at) >= ms(WEEK.since));
+    const drawnAt = await dots(page);
+    for (const index of [Math.floor(points.length / 2), 0]) {
+      const point = present(points[index], `point ${index}`);
+      const at = present(drawnAt[index], `dot ${index}`);
+      await page.touchscreen.tap(at.x, at.y);
+      await saysCommit(popover(page), present(point.commit ?? undefined, "commit"));
+      const box = present((await popover(page).boundingBox()) ?? undefined, "popover");
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      await page.touchscreen.tap(200, 830);
+      await expect(popover(page)).toHaveCount(0);
+      await restsOn(page, point, at);
+    }
+  });
+});
+
+test.describe("read far from UTC", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+  test("every day's tick stands at its midnight UTC, left of what was measured just after it", async ({
+    page,
+  }) => {
+    const known = await changedStory(page, (budget) => budget);
+    await open(page, LCP.file, LCP.id, WEEK);
+    const part = present((await drawn(page)).parts[0], "chart part");
+    const days = part.xTicks.filter((tick) => /^[A-Z][a-z]{2} \d+$/.test(tick.text));
+    expect(days.length).toBeGreaterThan(3);
+    for (const tick of days) expect(tick.time % (24 * HOUR)).toBe(0);
+    let held = 0;
+    for (const tick of days) {
+      const after = known.points.find(
+        (point) => ms(point.measured_at) > tick.time && ms(point.measured_at) < tick.time + HOUR,
+      );
+      if (!after) continue;
+      const dot = present(
+        part.points.find((point) => point.at === after.measured_at),
+        "its dot",
+      );
+      expect(dot.x).toBeGreaterThan(tick.at);
+      held += 1;
+    }
+    expect(held).toBeGreaterThan(0);
+
+    // Over a day the ticks between midnights give their hour, not a day they do not start.
+    await open(page, LCP.file, LCP.id, { since: "2026-01-08T06:00:00Z" });
+    const { xTicks } = present((await drawn(page)).parts[0], "chart part");
+    expect(xTicks.length).toBeGreaterThan(2);
+    for (const tick of xTicks) {
+      const at = new Date(tick.time).toISOString();
+      expect(tick.text).toBe(at.endsWith("T00:00:00.000Z") ? "Jan 9" : at.slice(11, 16));
+    }
+  });
+});
+
+const percentage = (page: Page) =>
+  chart(page).getByRole("combobox", { name: "Expected range", exact: true });
+
+test("nothing about a measurement is written under the plot", async ({ page }) => {
+  await open(page, LCP.file, LCP.id);
+  const known = story(LCP.file, LCP.id);
+  const latest = present(known.points.at(-1), "measurement");
+  await expect(chart(page)).toContainText(formatValue(latest.value, "ms"));
+  expect(await chart(page).innerText()).not.toMatch(/(Sample|Expected) range [\d−]/);
+  const { labels, figure } = await cursorOf(page);
+  // The cursor's time is the last thing the chart shows.
+  const time = present(labels[1], "time label");
+  expect(figure.bottom - time.bottom).toBeLessThan(6);
+});
+
+// llmlint: ignore-block[e2e_uses_accessible_selectors] A line's dashes have no role or name; the library names the parts it draws for exactly this.
+test("the limit's swatch is the chart's own dashed line, at least two dashes of it", async ({
+  page,
+}) => {
+  await open(page, LCP.file, LCP.id);
+  const dashes = (line: Locator) =>
+    line.evaluate((each) => {
+      const { strokeDasharray, strokeWidth, stroke } = getComputedStyle(each);
+      return { strokeDasharray, strokeWidth, stroke };
+    });
+  const swatch = chart(page).getByText("Limit", { exact: true }).locator("line");
+  const drawnLine = await dashes(chart(page).locator("[data-part=limit]"));
+  expect(await dashes(swatch)).toEqual(drawnLine);
+  const [dash = 0, gap = 0] = drawnLine.strokeDasharray.split(",").map(Number.parseFloat);
+  const width = present((await swatch.boundingBox()) ?? undefined, "swatch").width;
+  expect(dash).toBeGreaterThan(0);
+  expect(width).toBeGreaterThanOrEqual(2 * dash + gap);
+});
+// llmlint: ignore-end[e2e_uses_accessible_selectors]
+
+for (const { own, offered } of [
+  { own: 0.997, offered: ["80%", "90%", "95%", "99%", "99.7%"] },
+  { own: 0.985, offered: ["80%", "90%", "95%", "98.5%", "99%", "99.7%"] },
+]) {
+  test(`with a repository's own setting of ${own}, the tooltip alone says what the range is and at which percentage`, async ({
+    page,
+  }) => {
+    await changedStory(page, (budget) => ({
+      ...budget,
+      analysis: {
+        ...budget.analysis,
+        confidence: { ...budget.analysis.confidence, value: own },
+      },
+    }));
+    await open(page, LCP.file, LCP.id);
+    await expect(percentage(page).getByRole("option")).toHaveText(offered);
+    const about = chart(page).getByRole("button", { name: "About the expected range" });
+    const says = async (percent: string) => {
+      await expect(page.getByText(/prediction interval/i)).toHaveCount(0);
+      await about.hover();
+      await expect(page.getByRole("tooltip")).toHaveText(
+        `Prediction interval at ${percent}: where the next result should fall ${percent} of the time if nothing changed.`,
+      );
+      await page.mouse.move(0, 0);
+      await expect(page.getByRole("tooltip")).toHaveCount(0);
+    };
+    await says(`${own * 100}%`);
+    await percentage(page).selectOption("90%");
+    await says("90%");
+  });
+}
+
+test("a percentage chosen in the chart redraws every range on the page and moves nothing else", async ({
+  page,
+}) => {
+  // Recorded at 95%, so that one choice narrows it and another widens it.
+  const recorded = <S extends { mean: number; sd: number; measurements: number }>(step: S): S => ({
+    ...step,
+    ...expectedRange(step, 0.95),
+  });
+  const known = await changedStory(page, (budget) => ({
+    ...budget,
+    analysis: {
+      ...budget.analysis,
+      confidence: { ...budget.analysis.confidence, value: 0.95 },
+    },
+    steps: budget.steps.map(recorded),
+    row: {
+      ...budget.row,
+      baseline: budget.row.baseline ? recorded(budget.row.baseline) : null,
+    },
+  }));
+  // A page's rows come from the export's index.
+  await serveChanged<HistoryIndex>(page, consumer, "index.json", (index) => ({
+    ...index,
+    rows: index.rows.map((row) =>
+      row.unit === SITE && row.id === LCP.id && row.baseline
+        ? { ...row, baseline: recorded(row.baseline) }
+        : row,
+    ),
+  }));
+  await open(page, LCP.file, LCP.id, { page: "yes" });
+  const baseline = present(known.row.baseline ?? undefined, "baseline");
+  // llmlint: ignore-block[e2e_uses_accessible_selectors] Which range each part draws and where every other mark stands have no role or name; the library publishes them as data attributes and positions.
+  const ranges = () =>
+    page.evaluate(() => {
+      const read = (selector: string) =>
+        [...document.querySelectorAll(selector)].map((each) => ({
+          low: Number(each.getAttribute("data-low")),
+          high: Number(each.getAttribute("data-high")),
+          height: each.getBoundingClientRect().height,
+          width: each.getBoundingClientRect().width,
+        }));
+      return {
+        chart: read("figure [data-part=band]"),
+        strips: read("[data-part=expected]"),
+        trends: read(".obs-trend-band"),
+      };
+    });
+  /** Everything a choice must leave as it was. */
+  const rest = () =>
+    page.evaluate(() => {
+      const where = (selector: string) =>
+        [...document.querySelectorAll(selector)].map((each) => {
+          const { x, y, width, height } = each.getBoundingClientRect();
+          return [x, y, width, height].map((side) => Math.round(side * 10));
+        });
+      return {
+        marks: where(
+          "circle, [data-part=limit], [data-part=step], [data-part=samples], [data-part=baseline], [data-part=suspect], .visx-axis-tick line, .obs-trend-line",
+        ),
+        // A strip's own words give its range, which is what a choice changes.
+        rows: [...document.querySelectorAll("li.obs-row")].map((row) =>
+          row.textContent?.replaceAll(/Expected range \S+ \S+ to \S+ \w+/g, ""),
+        ),
+      };
+    });
+  // llmlint: ignore-end[e2e_uses_accessible_selectors]
+  const settings = async () => {
+    const button = page.getByRole("button", { name: "Settings", exact: true });
+    await button.focus();
+    const text = await page.getByRole("tooltip").innerText();
+    await button.blur();
+    return text;
+  };
+  const steps = page.getByRole("list", { name: "Baseline steps" }).getByRole("listitem");
+  const near = (shown: number, expected: number) =>
+    expect(Math.abs(shown - expected)).toBeLessThan(1e-6 * Math.max(1, Math.abs(expected)));
+  const holdsRange = async (
+    rangeOf: (step: HistoryBudget["steps"][number]) => { low: number; high: number },
+  ) => {
+    const shown = await ranges();
+    expect(shown.chart).toHaveLength(known.steps.length);
+    for (const [index, step] of known.steps.entries()) {
+      near(shown.chart[index]?.low ?? Number.NaN, rangeOf(step).low);
+      near(shown.chart[index]?.high ?? Number.NaN, rangeOf(step).high);
+      await expect(steps.nth(known.steps.length - 1 - index)).toContainText(
+        `Expected range ${formatValue(rangeOf(step).low, "ms")} to ${formatValue(rangeOf(step).high, "ms")}`,
+      );
+    }
+    const newest = present(
+      known.steps.find((step) => step.mean === baseline.mean),
+      "newest step",
+    );
+    for (const each of [...shown.strips, ...shown.trends]) {
+      near(each.low, rangeOf(newest).low);
+      near(each.high, rangeOf(newest).high);
+    }
+    // The strip and trend beside the chart, and the row's own.
+    expect(shown.strips.length).toBeGreaterThanOrEqual(2);
+    expect(shown.trends.length).toBeGreaterThanOrEqual(2);
+    return shown;
+  };
+
+  const asRecorded = await holdsRange((step) => ({ low: step.low, high: step.high }));
+  const before = { ...(await rest()), settings: await settings() };
+  expect(before.marks.length).toBeGreaterThan(300);
+  for (const [percent, confidence] of [
+    ["80%", 0.8],
+    ["99.7%", 0.997],
+  ] as const) {
+    await percentage(page).selectOption(percent);
+    const drawnNow = await holdsRange((step) => expectedRange(step, confidence));
+    for (const part of ["chart", "strips", "trends"] as const) {
+      const side = part === "strips" ? "width" : "height";
+      const [was, now] = [asRecorded[part][0]?.[side] ?? 0, drawnNow[part][0]?.[side] ?? 0];
+      if (confidence > 0.95) expect(now, part).toBeGreaterThanOrEqual(was);
+      else expect(now, part).toBeLessThan(was);
+    }
+    expect({ ...(await rest()), settings: await settings() }).toEqual(before);
+  }
+});
+
+test("a range far wider than the recorded one is cut at the plot's edge", async ({ page }) => {
+  const narrow = <S extends { mean: number; sd: number }>(step: S): S => ({
+    ...step,
+    low: step.mean - step.sd / 100,
+    high: step.mean + step.sd / 100,
+  });
+  // One measurement a step: at 99.7% its range is hundreds of standard deviations wide.
+  await changedStory(page, (budget) => ({
+    ...budget,
+    steps: budget.steps.map((step) => ({ ...narrow(step), measurements: 2 })),
+  }));
+  await open(page, LCP.file, LCP.id);
+  const known = await drawn(page);
+  await percentage(page).selectOption("99.7%");
+  const wide = await drawn(page);
+  expect(wide.parts[0]?.points).toEqual(known.parts[0]?.points);
+  // llmlint: ignore[e2e_uses_accessible_selectors] The value axis's line has no role or name, and its ends are the plot's edges.
+  const axis = present(
+    (await chart(page).locator(".obs-axis-y .visx-axis-line").boundingBox()) ?? undefined,
+    "value axis",
+  );
+  for (const band of wide.parts[0]?.bands ?? []) {
+    expect(Math.min(band.y1, band.y2)).toBeLessThan(axis.y + 1.5);
+    expect(Math.max(band.y1, band.y2)).toBeGreaterThan(axis.y + axis.height - 1.5);
+  }
 });
