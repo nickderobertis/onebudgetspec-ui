@@ -1,4 +1,4 @@
-//! What a crate linking `onebudgetspec-ui` as a library compiles, declared as the READMEs say to.
+//! What a crate linking `onebudgetspec-ui` as a library depends on, declared as the READMEs say to.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -17,7 +17,6 @@ fn declaration(readme: &Path) -> Vec<String> {
     command.split_whitespace().map(str::to_owned).collect()
 }
 
-/// Run cargo in `directory`, answering what it printed.
 fn cargo(directory: &Path, args: &[&str]) -> String {
     let output = Command::new(env!("CARGO"))
         .args(args)
@@ -32,9 +31,9 @@ fn cargo(directory: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// Every package a new crate compiles on Linux once `flags` declare this one as its dependency.
+/// Every package a new crate depends on, on Linux, once `flags` declare this one as its dependency.
 /// It starts from the workspace's lockfile, so it resolves what is already downloaded.
-fn compiled(flags: &[String]) -> Vec<String> {
+fn dependency_graph(flags: &[String]) -> Vec<String> {
     let consumer = tempfile::tempdir().unwrap();
     let root = consumer.path();
     std::fs::create_dir(root.join("src")).unwrap();
@@ -62,9 +61,9 @@ fn has(packages: &[String], name: &str) -> bool {
 }
 
 #[test]
-fn a_library_consumer_compiles_no_jemalloc() {
+fn a_library_consumer_depends_on_no_jemalloc() {
     for readme in ["README.md", "crates/onebudgetspec-ui/README.md"] {
-        let packages = compiled(&declaration(&workspace().join(readme)));
+        let packages = dependency_graph(&declaration(&workspace().join(readme)));
         assert!(has(&packages, "onebudgetspec-core"), "{packages:?}");
         for allocator in ["tikv-jemallocator", "tikv-jemalloc-sys"] {
             assert!(!has(&packages, allocator), "{readme}: {packages:?}");
@@ -75,5 +74,5 @@ fn a_library_consumer_compiles_no_jemalloc() {
 /// The default features are what `cargo install` builds the binary with.
 #[test]
 fn the_default_features_carry_the_binary_allocator() {
-    assert!(has(&compiled(&[]), "tikv-jemallocator"));
+    assert!(has(&dependency_graph(&[]), "tikv-jemallocator"));
 }
